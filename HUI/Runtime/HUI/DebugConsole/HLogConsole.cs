@@ -48,7 +48,7 @@ namespace HUI.DebugConsole {
 
         [HTitle("Runtime")]
         [SerializeField]
-        bool runInBuild = true;
+        bool runInBuild = true; // 개발 빌드 전용. 릴리스 빌드는 이 값과 무관하게 파괴된다
         [SerializeField]
         int maxConsoleEntries = 2000;
 
