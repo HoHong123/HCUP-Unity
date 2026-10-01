@@ -1,6 +1,6 @@
 # HDevice - 패키지 카드
 
-> 모듈: `HDevice/` · 소스 5파일 · `package.json` v1.0.0 (`com.hohong123.hdevice`)
+> 모듈: `HDevice/` · 소스 7파일 · `package.json` v1.0.0 (`com.hohong123.hdevice`)
 > 구성 어셈블리 1개
 > 코드 문서: **[Runtime README](Runtime/README.md)**
 
@@ -12,7 +12,7 @@
 
 | 영역 | 진입점 | 제공 값 |
 |---|---|---|
-| Display | `HDevice.Display.DeviceDisplay` | `Screen.safeArea` 측정 결과 (PixelRect / NormalizedRect / Insets), `Screen.cutouts` 항목별 위치와 크기 |
+| Display | `HDevice.Display.DeviceDisplay` | 측정 상태 `State`, `Screen.safeArea` 측정 결과 (PixelRect / NormalizedRect / Insets), `Screen.cutouts` 항목별 위치와 크기 |
 
 다른 디바이스 정보(해상도 등급, 플랫폼 정보 등)는 `Runtime/` 아래 형제 폴더로 추가한다.
 
@@ -22,9 +22,9 @@
 
 | asmdef | 범위 | 소스 | 참조 |
 |---|---|---|---|
-| `HCUP.HDevice` | Runtime | 5 | 없음 |
+| `HCUP.HDevice` | Runtime | 7 | 없음 |
 
-Runtime 5파일의 내역: `Display` 5.
+Runtime 7파일의 내역: `Display` 6 · `AssemblyInfo.cs` 1 (`AlwaysLinkAssembly`).
 
 ---
 
@@ -41,12 +41,17 @@ Runtime 5파일의 내역: `Display` 5.
 
 ## 주의할 점
 
-1. **측정은 첫 씬의 Awake 이후(`AfterSceneLoad`)에 1회 일어난다.** Awake 에서 값을 읽으면 `InvalidOperationException` 이 난다.
+1. **측정은 첫 씬의 Awake·OnEnable 이후(`AfterSceneLoad`)에 1회 일어난다.** 첫 씬의 Awake·OnEnable 에서 값을 읽으면 `InvalidOperationException` 이 난다. Start 이후에 `DeviceDisplay.State` 를 확인하고 읽는다.
 2. 이 카드는 설치·구성만 다룬다. 값의 계산식과 쓰임새는 [Runtime README](Runtime/README.md) 에 있다.
 
 ---
 
 ## 히스토리
+
+### 2026-10-01 :: 리뷰 반영 (측정 상태 공개, AlwaysLinkAssembly)
+
+- 이전: 측정 여부를 `bool IsMeasured` 로만 공개했고, 측정 실패와 측정 전을 구분할 수 없었다. 어셈블리 스트리핑 보호가 없었다.
+- 현재: `DisplayMeasureState State` (`NotMeasured` / `Measured` / `Failed`) 를 공개한다. `AssemblyInfo.cs` 에 `[assembly: AlwaysLinkAssembly]` 를 둔다.
 
 ### 2026-10-01 :: 패키지 신설 (Display 안전 영역 측정)
 
