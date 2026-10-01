@@ -1,6 +1,6 @@
 # HCUP-Unity - Hong's Custom Utility
 
-> 저장소: Unity 공용 모듈 16개 폴더 / 어셈블리 30개 (테스트 어셈블리 1개 포함) / 비샘플 소스 407파일
+> 저장소: Unity 공용 모듈 16개 폴더 / 어셈블리 31개 (테스트 어셈블리 2개 포함) / 비샘플 소스 421파일 (`Tests/` 9 포함)
 > 사용 방식: **저장소를 통째로 가져다 쓴다** (git 서브모듈 또는 폴더 복사). 개별 UPM 설치는 현재 동작하지 않는다. 아래 "설치" 참조
 > 이 문서의 성격: **모듈 지도와 진입점**. 각 어셈블리의 내부 구조·플로우는 해당 어셈블리의 README 로 간다
 
@@ -13,7 +13,7 @@
 
 설계상 지키는 규약이 셋 있다.
 
-1. **역방향 참조 금지.** 기반 계층(`HData`·`HDiagnosis`·`HInspector`)은 아무것도 참조하지 않는다.
+1. **역방향 참조 금지.** 기반 계층(`HData`·`HDiagnosis`·`HInspector`·`HDevice`)은 아무것도 참조하지 않는다.
    상위 계층이 하위를 참조할 뿐, 그 반대는 없다.
 2. **에디터 코드는 별도 어셈블리로 분리한다.** `*.Editor` asmdef 가 `includePlatforms: ["Editor"]`
    를 갖고, 런타임 어셈블리는 에디터 API 를 참조하지 않는다.
@@ -27,10 +27,10 @@
 |---|---|---|---|
 | `HData` | 9 | 인코딩·암호화·문자열/벡터 유틸. 참조 0 | [Runtime](HData/Runtime/README.md) |
 | `HDiagnosis` | 4 | `HLogger` / `HDebug`. 참조 0 | [Runtime](HDiagnosis/Runtime/README.md) |
-| `HDevice` | 5 | 앱 시작 시 1회 측정하는 디바이스 정보 (안전 영역 / 화면 cutout). 참조 0 | [Runtime](HDevice/Runtime/README.md) |
+| `HDevice` | 7 | 앱 시작 시 1회 측정하는 디바이스 정보 (안전 영역 / 화면 cutout). 참조 0 | [Runtime](HDevice/Runtime/README.md) |
 | `HInspector` | 37 | 커스텀 인스펙터 어트리뷰트 20종 + IMGUI 렌더러 | [Runtime](HInspector/Runtime/README.md) · [Editor](HInspector/Editor/README.md) |
 | `HCollection` | 9 | `HDictionary`(직렬화 딕셔너리) / `CircularList` / `EnumArray` | [Runtime](HCollection/Runtime/README.md) · [Editor](HCollection/Editor/README.md) |
-| `HResource` | 35 | 에셋 로드·캐시·소유권. Addressables/Resources 양쪽 | [Runtime](HResource/Runtime/README.md) · [Editor](HResource/Editor/README.md) |
+| `HResource` | 48 | 에셋 로드·캐시·소유권. Addressables/Resources 양쪽 | [Runtime](HResource/Runtime/README.md) · [Editor](HResource/Editor/README.md) |
 | `HUtil` | 23 | Animator 상태 라우터 / 오브젝트 풀링 / 폰트 외곽선 | [Runtime](HUtil/Runtime/README.md) · [Editor](HUtil/Editor/README.md) |
 | `HCore` | 17 | `SingletonBehaviour` / 서비스 로케이터 / 씬 로드 / 쿨다운·시간 / WebGL 수신 | [Runtime](HCore/Runtime/README.md) |
 | `HUI` | 72 | 버튼·토글·드롭다운·팝업·스피너·재활용 스크롤뷰·디버그 콘솔 | [Runtime](HUI/Runtime/README.md) · [Editor](HUI/Editor/README.md) |
@@ -39,8 +39,10 @@
 | `HDialogue` | 75 | 노드 그래프 대화 엔진 + 포트레이트 연출 + 저작 에디터 | [Runtime](HDialogue/Runtime/README.md) · [Editor](HDialogue/Editor/README.md) |
 | `HLocalization` | 7 | 자체 구현(`HcupLocalization`) / Unity Localization 연동(`HUnityLocalization` Runtime + Editor) | [Hcup](HLocalization/HcupLocalization/Runtime/README.md) · [Unity Runtime](HLocalization/HUnityLocalization/Runtime/README.md) · [Unity Editor](HLocalization/HUnityLocalization/Editor/README.md) |
 | `HWindows` | 24 | GraphView 기반 노드 그래프 에디터 + 노드 데이터 계약 | [Runtime](HWindows/Runtime/NodeWindow/README.md) · [Editor](HWindows/Editor/NodeWindow/README.md) |
-| `HExcel` | 11 | NPOI 기반 엑셀 임포트 (에디터 전용) | [Editor](HExcel/Editor/README.md) |
+| `HExcel` | 10 | NPOI 기반 엑셀 임포트 (에디터 전용) | [Editor](HExcel/Editor/README.md) |
 | `HDeploy` | 11 | WebGL 빌드 → 배포 레포 push → Vercel 자동 배포 (에디터 전용) | [Editor](HDeploy/Editor/README.md) |
+
+`소스` 열은 `Samples~` 를 뺀 `.cs` 파일 수다. `Tests/` 아래 파일을 포함한다 (`HResource` 48 중 9). 2026-10-01 `find` 실측.
 
 각 모듈 폴더의 `README.md`(이 문서와 같은 층)는 **패키지 카드**다. 설치·요구 조건·구성 어셈블리만 담는다. 코드를 고치러 왔다면 위 표의 어셈블리 문서로 바로 가는 편이 빠르다.
 
@@ -147,7 +149,7 @@ flowchart TD
 
 | 항목 | 비고 |
 |---|---|
-| Unity | 최소 2021.3 (9개 `package.json` 의 `unity` 필드). 6000.3 에서 개발·검증 |
+| Unity | 최소 2021.3 (10개 `package.json` 의 `unity` 필드). 6000.3 에서 개발·검증 |
 | UniTask | 런타임 다수가 참조. `UniTask.Addressables`, `UniTask.TextMeshPro` 포함 |
 | Addressables / ResourceManager | `HResource`, `HcupLocalization`, `HInspector.Editor`, `HUtil.Editor`, `HDialogue.Editor`. `HUnityLocalization` 은 `ResourceManager` 만 |
 | TextMeshPro | `HUI`, `HDialogue`, `HUnityLocalization.Editor` |
