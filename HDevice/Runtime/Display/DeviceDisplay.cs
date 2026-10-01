@@ -11,7 +11,8 @@
  * 주의사항 ::
  * SafeArea 가 전체 화면(IsFullScreen)이어도 정상입니다 (노치 없는 기기, 에디터 Game 뷰, WebGL).
  * Cutouts 가 빈 목록이어도 정상입니다 (노치 없는 기기, WebGL).
- * 측정은 첫 씬의 Awake 이후입니다. Awake 에서 읽으면 예외가 납니다. Start 이후에 읽습니다.
+ * 측정은 첫 씬 오브젝트의 Awake 이후입니다. 첫 씬 Awake 나 다른 AfterSceneLoad 메서드에서 읽지 말고 Start 이후에 읽습니다.
+ * 측정이 실패하면 이후 조회는 그 원인을 InnerException 으로 담은 예외를 던집니다.
  * 값은 화면 기준입니다. Canvas·카메라 기준 변환은 소비자가 합니다.
  *
  * 사용 예 ::
@@ -30,10 +31,14 @@ namespace HDevice.Display {
             "DeviceDisplay was read before measurement. "
             + "Measurement runs once after the first scene's Awake. "
             + "Read it in Start or later, or check DeviceDisplay.IsMeasured first.";
+        const string MEASURE_FAILED_MESSAGE =
+            "DeviceDisplay measurement failed at startup, so no display values are available. "
+            + "See the inner exception for the cause and fix the screen state it reports.";
 
         static bool isMeasured;
         static SafeAreaInfo cachedSafeArea;
         static IReadOnlyList<CutoutInfo> cachedCutouts;
+        static ArgumentException measureFailure;
 
         public static bool IsMeasured => isMeasured;
 
@@ -57,18 +62,27 @@ namespace HDevice.Display {
             isMeasured = false;
             cachedSafeArea = default;
             cachedCutouts = null;
+            measureFailure = null;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void _Measure() {
             var screenSize = new Vector2Int(Screen.width, Screen.height);
-            cachedSafeArea = DisplayCalculator.CalculateSafeArea(Screen.safeArea, screenSize);
-            cachedCutouts = DisplayCalculator.CalculateCutouts(Screen.cutouts, screenSize);
-            isMeasured = true;
+            try {
+                cachedSafeArea = DisplayCalculator.CalculateSafeArea(Screen.safeArea, screenSize);
+                cachedCutouts = DisplayCalculator.CalculateCutouts(Screen.cutouts, screenSize);
+                isMeasured = true;
+            }
+            catch (ArgumentException exception) {
+                // 조회 시 "측정 전" 으로 오인되지 않게 원인을 보관한 뒤 시작 시점에도 그대로 알린다.
+                measureFailure = exception;
+                throw;
+            }
         }
 
         static void _ThrowIfNotMeasured() {
             if (isMeasured) return;
+            if (measureFailure != null) throw new InvalidOperationException(MEASURE_FAILED_MESSAGE, measureFailure);
             throw new InvalidOperationException(NOT_MEASURED_MESSAGE);
         }
     }
@@ -77,6 +91,20 @@ namespace HDevice.Display {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.01 측정 실패 원인 보존
+ *
+ * # 변경
+ * - _Measure 가 ArgumentException 으로 끝나면 measureFailure 에 보관하고 다시 던진다
+ * - 이후 조회는 측정 실패 메시지 + InnerException 으로 던진다. 리셋 시 measureFailure 도 비운다
+ *
+ * # 이유
+ * - 이전에는 측정 실패 뒤 모든 조회가 "Start 이후에 읽어라" 로 실패해 실제 원인이 가려졌다
+ * - 받는 예외는 DisplayCalculator 가 던지는 ArgumentException 계열로 한정한다 (포괄 catch 금지)
+ *
+ * # 주의
+ * - 같은 AfterSceneLoad 단계의 다른 메서드와 실행 순서에 기대지 않는다. 헤더 주의사항에 명시
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.01 최초 설계
  *
