@@ -34,7 +34,11 @@ namespace HDevice.Display {
         }
 
         public static IReadOnlyList<CutoutInfo> CalculateCutouts(IReadOnlyList<Rect> cutouts, Vector2Int screenSize) {
-            if (cutouts == null) throw new ArgumentNullException(nameof(cutouts), "Pass an empty list when the display has no cutouts.");
+            if (cutouts == null) {
+                throw new ArgumentNullException(
+                    nameof(cutouts),
+                    "Cutout list is null. Pass an empty list when the display has no cutouts.");
+            }
             _ValidateScreenSize(screenSize);
 
             var results = new CutoutInfo[cutouts.Count];
@@ -44,7 +48,7 @@ namespace HDevice.Display {
             return Array.AsReadOnly(results);
         }
 
-        static Rect _Normalize(Rect rect, Vector2Int screenSize) {
+        private static Rect _Normalize(Rect rect, Vector2Int screenSize) {
             return new Rect(
                 rect.x / screenSize.x,
                 rect.y / screenSize.y,
@@ -52,14 +56,14 @@ namespace HDevice.Display {
                 rect.height / screenSize.y);
         }
 
-        static void _ValidateScreenSize(Vector2Int screenSize) {
+        private static void _ValidateScreenSize(Vector2Int screenSize) {
             if (screenSize.x >= MIN_SCREEN_LENGTH_PX && screenSize.y >= MIN_SCREEN_LENGTH_PX) return;
 
             throw new ArgumentOutOfRangeException(
                 nameof(screenSize),
                 screenSize,
-                "Screen size must be at least 1x1 px to normalize display rects. "
-                + "Measure after the first scene is loaded so Screen.width and Screen.height are valid.");
+                $"Screen size {screenSize} is smaller than {MIN_SCREEN_LENGTH_PX}x{MIN_SCREEN_LENGTH_PX} px, so display rects cannot be normalized. "
+                + "Pass the size of a screen that is already displayed.");
         }
     }
 }
@@ -67,6 +71,17 @@ namespace HDevice.Display {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.01 리뷰 반영 : 예외 문구 일반화, 표기 정리
+ *
+ * # 변경
+ * - 화면 크기 예외 문구에서 측정 시점 안내를 뺐다. 입력 크기와 MIN_SCREEN_LENGTH_PX 를 보간한다
+ * - null 검증을 같은 파일의 줄바꿈 형식으로 맞추고, private 함수에 private 을 명시했다
+ *
+ * # 이유
+ * - 이 클래스는 Screen 을 모르는 공개 순수 계산이라 "언제 측정하라" 는 호출자 문맥을 알 수 없다
+ * - 상수가 있는데 문구에 1x1 을 따로 적으면 상수만 바뀌었을 때 문구가 틀어진다
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.01 cutouts null 검증 추가
  *
