@@ -1,6 +1,6 @@
 # HCUP-Unity - Hong's Custom Utility
 
-> 저장소: Unity 공용 모듈 15개 폴더 / 어셈블리 29개 (테스트 어셈블리 1개 포함) / 비샘플 소스 402파일
+> 저장소: Unity 공용 모듈 16개 폴더 / 어셈블리 30개 (테스트 어셈블리 1개 포함) / 비샘플 소스 407파일
 > 사용 방식: **저장소를 통째로 가져다 쓴다** (git 서브모듈 또는 폴더 복사). 개별 UPM 설치는 현재 동작하지 않는다. 아래 "설치" 참조
 > 이 문서의 성격: **모듈 지도와 진입점**. 각 어셈블리의 내부 구조·플로우는 해당 어셈블리의 README 로 간다
 
@@ -27,6 +27,7 @@
 |---|---|---|---|
 | `HData` | 9 | 인코딩·암호화·문자열/벡터 유틸. 참조 0 | [Runtime](HData/Runtime/README.md) |
 | `HDiagnosis` | 4 | `HLogger` / `HDebug`. 참조 0 | [Runtime](HDiagnosis/Runtime/README.md) |
+| `HDevice` | 5 | 앱 시작 시 1회 측정하는 디바이스 정보 (안전 영역 / 화면 cutout). 참조 0 | [Runtime](HDevice/Runtime/README.md) |
 | `HInspector` | 37 | 커스텀 인스펙터 어트리뷰트 20종 + IMGUI 렌더러 | [Runtime](HInspector/Runtime/README.md) · [Editor](HInspector/Editor/README.md) |
 | `HCollection` | 9 | `HDictionary`(직렬화 딕셔너리) / `CircularList` / `EnumArray` | [Runtime](HCollection/Runtime/README.md) · [Editor](HCollection/Editor/README.md) |
 | `HResource` | 35 | 에셋 로드·캐시·소유권. Addressables/Resources 양쪽 | [Runtime](HResource/Runtime/README.md) · [Editor](HResource/Editor/README.md) |
@@ -52,6 +53,7 @@ flowchart TD
     subgraph L0["기반 - 참조 0"]
     D["HData"]
     G["HDiagnosis"]
+    DV["HDevice"]
     I["HInspector"]
     end
     subgraph L1["자료구조 · 리소스"]
@@ -116,10 +118,10 @@ flowchart TD
 
 개별 UPM 설치(`?path=/HAudio` 형태)는 **현재 동작하지 않는다.** 근거:
 
-- `package.json` 이 있는 모듈은 9개뿐이다 (`HAudio`, `HData`, `HDialogue`, `HGame`, `HUI`, `HUtil`, `HWindows`, `HcupLocalization`, `HUnityLocalization`).
+- `package.json` 이 있는 모듈은 10개뿐이다 (`HAudio`, `HData`, `HDevice`, `HDialogue`, `HGame`, `HUI`, `HUtil`, `HWindows`, `HcupLocalization`, `HUnityLocalization`).
 - 그런데 `HCUP.HAudio.asmdef` 는 `HCUP.HResource`·`HCore`·`HInspector`·`HDiagnosis`·`HCollection`
   을 참조하고, **이 다섯에는 `package.json` 이 없다.**
-- `dependencies` 를 선언한 것은 `HUnityLocalization` 하나다 (`com.unity.localization` 1.5.12, `com.hohong123.hdata` 1.0.0, `com.hohong123.hcuplocalization` 1.0.0). 나머지 8개에는 `dependencies` 필드가 없다.
+- `dependencies` 를 선언한 것은 `HUnityLocalization` 하나다 (`com.unity.localization` 1.5.12, `com.hohong123.hdata` 1.0.0, `com.hohong123.hcuplocalization` 1.0.0). 나머지 9개에는 `dependencies` 필드가 없다.
 
 즉 `HAudio` 만 설치하면 참조 어셈블리를 찾지 못해 컴파일이 실패한다. 개별 배포를 되살리려면
 누락된 `package.json` 생성과 `dependencies` 선언이 선행되어야 한다.
@@ -130,6 +132,7 @@ flowchart TD
 |---|---|---|
 | `HAudio` | `com.hohong123.haudio` | 1.0.0 |
 | `HData` | `com.hohong123.hdata` | 1.0.0 |
+| `HDevice` | `com.hohong123.hdevice` | 1.0.0 |
 | `HDialogue` | `com.hohong123.hdialogue` | 1.0.0 |
 | `HGame` | `com.hohong123.hgame` | 1.0.3 |
 | `HUI` | `com.hohong123.hui` | 1.0.2 |
