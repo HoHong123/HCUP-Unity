@@ -46,7 +46,8 @@ namespace HDevice.Display {
  *
  * # 결정
  * - IsZero 는 SafeAreaInfo.IsFullScreen 의 판정 근거. 여백 4개를 아는 쪽이 판정을 갖는다
- * - float 비교를 0f 와 직접 한다. Screen.safeArea 는 정수 픽셀 경계라 오차가 생기지 않는다
+ * - float 비교를 0f 와 직접 한다. safeArea 가 화면 가장자리와 정확히 같은 값으로 온다는 가정이다
+ *   (Unity 문서 근거 없음. Device Simulator 측정으로 확인할 항목)
  * =============================================================================
  */
 #endif
