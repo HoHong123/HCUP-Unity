@@ -115,7 +115,7 @@ sequenceDiagram
 
 **릴리즈 빌드에서 `HLogger` 는 침묵하지 않는다.** `_Publish` 는 항상 실행되므로 `OnLogPublished`
 구독자는 릴리즈에서도 로그를 받는다(`:164-170`). 사라지는 것은 `UnityEngine.Debug` 출력뿐이다
-(`:172-193`). 인게임 콘솔이 릴리즈 빌드에서도 동작하는 근거가 여기다.
+(`:172-193`). 인게임 콘솔(`HLogConsole`)은 이 이벤트로 로그를 받는다. 단 콘솔 자체는 릴리즈 빌드에서 제거된다(HUI `DebugConsole.md` §릴리스 차단).
 
 ### API 표
 

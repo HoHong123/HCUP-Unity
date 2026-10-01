@@ -60,14 +60,14 @@ public class SingletonBehaviour<T> : BehaviourBase where T : SingletonBehaviour<
 파괴 대상이 **컴포넌트가 아니라 `gameObject` 전체**라는 점이 중요하다(`:48`). 싱글톤 컴포넌트를
 다른 오브젝트에 곁다리로 붙이면 그 오브젝트의 무관한 컴포넌트까지 함께 사라진다.
 
-### 2. `Destroy` 는 즉시가 아니다 — 중복 인스턴스의 `Start` 는 여전히 실행된다
+### 2. `Destroy` 는 즉시가 아니다 - 중복 인스턴스의 `Start` 는 여전히 실행된다
 
 `Destroy(gameObject)` 는 프레임 종료 시점에 실제 파괴를 예약할 뿐이다. `Awake` 에서 파괴가 예약된
 오브젝트도 같은 프레임의 `Start` 는 호출된다. **따라서 파생 클래스는 `base.Awake()` 호출 뒤
 `instance != this` 를 직접 확인하고 초기화를 건너뛰어야 한다.**
 
 ```csharp
-// 준수 예 — Scene/BaseSceneManager.cs:42-52
+// 준수 예 - Scene/BaseSceneManager.cs:42-52
 protected override void Awake() {
     base.Awake();
     // base 가 중복 인스턴스를 Destroy 한 경우 초기화를 진행하지 않는다 (InitManager 와 동일 규약).
@@ -77,7 +77,7 @@ protected override void Awake() {
 ```
 
 ```csharp
-// 준수 예 — HAudio/Runtime/AudioManager.cs:100-110
+// 준수 예 - HAudio/Runtime/AudioManager.cs:100-110
 protected override void Awake() { base.Awake(); if (instance != this) return; ... }
 private void Start()          { if (instance != this) return; ... }   // Start 에도 같은 가드
 ```
@@ -91,8 +91,8 @@ private void Start()          { if (instance != this) return; ... }   // Start �
 반드시 `base.OnDestroy()` 를 호출해야 하며, 관례상 자신의 정리를 마친 뒤 마지막에 부른다.**
 
 ```csharp
-// 준수 예 — HGame/Runtime/HGame/H2D/Map/MapManager.cs:83-94 (주석이 결함 이력을 남기고 있다)
-// SingletonBehaviour 파생이므로 override + base 호출 — private 선언은 base 의 instance 정리를
+// 준수 예 - HGame/Runtime/HGame/H2D/Map/MapManager.cs:83-94 (주석이 결함 이력을 남기고 있다)
+// SingletonBehaviour 파생이므로 override + base 호출 - private 선언은 base 의 instance 정리를
 // 숨겨(CS0114) 싱글톤 해제가 영구 미실행된다. 감사 P1-3 과 동일 결함 유형.
 protected override void OnDestroy() { /* 구독 해제 */ base.OnDestroy(); }
 ```
@@ -104,14 +104,14 @@ protected override void OnDestroy() { /* 구독 해제 */ base.OnDestroy(); }
 ### 4. `dontDestroyOnLoad` 는 `Awake` 에서만 적용된다
 
 기본값 `false`(`:26`). 인스펙터에서 켠 경우에만 `DontDestroyOnLoad(gameObject)` 가 호출된다(`:53-55`).
-**`Instance` 게터를 통한 지연 발견 경로(`:32`)는 이 처리를 하지 않는다** — 발견된 오브젝트의 `Awake`
+**`Instance` 게터를 통한 지연 발견 경로(`:32`)는 이 처리를 하지 않는다** - 발견된 오브젝트의 `Awake`
 가 결국 실행되면서 적용되므로 최종 결과는 같지만, `Awake` 이전 프레임에는 적용돼 있지 않다.
 
 ### 5. `Instance` 게터는 비활성 오브젝트를 찾지 못한다
 
 `FindFirstObjectByType(typeof(T))`(`:32`)는 기본 인자가 `FindObjectsInactive.Exclude` 다.
 **비활성 GameObject 에 붙은 싱글톤은 발견되지 않고 `null` 이 반환된다.** 실패 시 로그는
-`HLogger.Log`(Error 아님, `:34`)이고 타입명도 남기지 않아 원인 추적이 어렵다 — 정리 대상.
+`HLogger.Log`(Error 아님, `:34`)이고 타입명도 남기지 않아 원인 추적이 어렵다 - 정리 대상.
 
 ### 6. 정적 상태 리셋 훅이 없어도 되는 이유
 
@@ -122,7 +122,7 @@ protected override void OnDestroy() { /* 구독 해제 */ base.OnDestroy(); }
 
 ---
 
-## 흐름 — 중복 인스턴스 처리
+## 흐름 - 중복 인스턴스 처리
 
 ```mermaid
 sequenceDiagram
@@ -135,7 +135,7 @@ sequenceDiagram
     A->>A: dontDestroyOnLoad 면 DontDestroyOnLoad
     U->>B: Awake
     B->>B: instance != null && instance != this
-    B->>U: Destroy(gameObject) — 프레임 종료 시 파괴 예약
+    B->>U: Destroy(gameObject) - 프레임 종료 시 파괴 예약
     Note over B: 파생 Awake 가 base 뒤에서<br/>instance != this 로 반환해야 한다
     U->>B: Start
     Note over B: ⚠ 파괴 예약 상태여도 호출된다<br/>Start 에도 동일 가드 필요
@@ -165,8 +165,8 @@ sequenceDiagram
 1. **`Instance` 실패 로그가 `HLogger.Log` 이고 타입명이 없다**(`SingletonBehaviour.cs:34`).
    `HLogger.Error($"[Singleton] {typeof(T).Name} instance not found.")` 가 맞다.
 2. **`base.Awake()` 만 부르고 `instance != this` 가드가 없는 파생이 있다.**
-   `HUI/Runtime/HUI/DebugConsole/HLogConsole.Lifecycle.cs:7-16` 은 `base.Awake()` 뒤에 곧바로
-   `_InitializePanelState()` / `_RefreshVisibleEntries()` 를 호출한다 — 중복 인스턴스에서도 실행된다.
+   `HUI/Runtime/HUI/DebugConsole/HLogConsole.Lifecycle.cs:23-39` 은 `base.Awake()` 뒤에 곧바로
+   `_InitializePanelState()` / `_RefreshVisibleEntries()` 를 호출한다 - 중복 인스턴스에서도 실행된다.
 3. **`ODIN_INSPECTOR` 정의 시 base 타입이 `Sirenix.OdinInspector.SerializedMonoBehaviour` 로 바뀌지만**
    (`:13-17`) `HCUP.HCore.asmdef` 에 `versionDefines` 도 Odin 참조도 없다. Odin 이 auto-reference 되는
    precompiled 플러그인으로 설치돼 있을 때만 컴파일된다(`overrideReferences: false` 라 성립).
