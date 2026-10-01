@@ -1,6 +1,6 @@
 # HCUP-Unity - Hong's Custom Utility
 
-> 저장소: Unity 공용 모듈 16개 폴더 / 어셈블리 31개 (테스트 어셈블리 2개 포함) / 비샘플 소스 421파일 (`Tests/` 9 포함)
+> 저장소: Unity 공용 모듈 16개 폴더 / 어셈블리 31개 (테스트 어셈블리 2개 포함) / 비샘플 소스 422파일 (`Tests/` 9 포함)
 > 사용 방식: **저장소를 통째로 가져다 쓴다** (git 서브모듈 또는 폴더 복사). 개별 UPM 설치는 현재 동작하지 않는다. 아래 "설치" 참조
 > 이 문서의 성격: **모듈 지도와 진입점**. 각 어셈블리의 내부 구조·플로우는 해당 어셈블리의 README 로 간다
 
@@ -33,7 +33,7 @@
 | `HResource` | 48 | 에셋 로드·캐시·소유권. Addressables/Resources 양쪽 | [Runtime](HResource/Runtime/README.md) · [Editor](HResource/Editor/README.md) |
 | `HUtil` | 23 | Animator 상태 라우터 / 오브젝트 풀링 / 폰트 외곽선 | [Runtime](HUtil/Runtime/README.md) · [Editor](HUtil/Editor/README.md) |
 | `HCore` | 17 | `SingletonBehaviour` / 서비스 로케이터 / 씬 로드 / 쿨다운·시간 / WebGL 수신 | [Runtime](HCore/Runtime/README.md) |
-| `HUI` | 72 | 버튼·토글·드롭다운·팝업·스피너·재활용 스크롤뷰·디버그 콘솔 | [Runtime](HUI/Runtime/README.md) · [Editor](HUI/Editor/README.md) |
+| `HUI` | 73 | 버튼·토글·드롭다운·팝업·스피너·재활용 스크롤뷰·디버그 콘솔 | [Runtime](HUI/Runtime/README.md) · [Editor](HUI/Editor/README.md) |
 | `HAudio` | 24 | token 기반 오디오 재생·카탈로그·소유권 해제 + 에디터 사운드 도구(`HCUP.HAudio.Editor`) | [Runtime](HAudio/Runtime/README.md) |
 | `HGame` | 44 | 게임 페이즈 초기화 / 플레이어 / 스킬 / 맵 / 카메라 / 월드 이벤트 | [Runtime](HGame/Runtime/README.md) |
 | `HDialogue` | 75 | 노드 그래프 대화 엔진 + 포트레이트 연출 + 저작 에디터 | [Runtime](HDialogue/Runtime/README.md) · [Editor](HDialogue/Editor/README.md) |
