@@ -9,6 +9,7 @@
  *
  * 주의사항 ::
  * 화면 크기가 1x1 px 미만이면 ArgumentOutOfRangeException 을 던집니다 (0 나눗셈 방지).
+ * cutouts 목록이 null 이면 ArgumentNullException 을 던집니다. cutout 이 없으면 빈 목록을 넘깁니다.
  * =========================================================
  */
 #endif
@@ -33,6 +34,7 @@ namespace HDevice.Display {
         }
 
         public static IReadOnlyList<CutoutInfo> CalculateCutouts(IReadOnlyList<Rect> cutouts, Vector2Int screenSize) {
+            if (cutouts == null) throw new ArgumentNullException(nameof(cutouts), "Pass an empty list when the display has no cutouts.");
             _ValidateScreenSize(screenSize);
 
             var results = new CutoutInfo[cutouts.Count];
@@ -65,6 +67,16 @@ namespace HDevice.Display {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.01 cutouts null 검증 추가
+ *
+ * # 변경
+ * - CalculateCutouts 첫 줄에서 null 이면 ArgumentNullException
+ *
+ * # 이유
+ * - 이전에는 NullReferenceException 으로 끝나 원인이 드러나지 않았고, 화면 크기 검증과 방식이 달랐다
+ * - ArgumentException 계열로 맞춰 DeviceDisplay 가 측정 실패 원인으로 보관할 수 있게 한다
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.01 최초 설계
  *
