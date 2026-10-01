@@ -87,3 +87,5 @@ sequenceDiagram
 1. `IsFullScreen == true` 와 빈 `Cutouts` 는 정상 결과다. 노치 없는 기기, 에디터 Game 뷰, WebGL 이 해당한다.
 2. `Screen.cutouts` 의 지원 플랫폼과 좌표 원점은 Unity 문서에 적혀 있지 않다. 기기에서 값을 확인한 뒤 쓴다.
 3. 값은 화면 기준이다. Canvas·카메라 기준 변환은 소비자가 한다.
+4. 측정이 실패하면(화면 크기 0 등) 시작 시점에 원래 예외가 로그에 남고, 이후 조회는 그 예외를 `InnerException` 으로 담은 `InvalidOperationException` 을 던진다.
+5. 같은 `AfterSceneLoad` 단계의 다른 메서드에서 읽지 않는다. 실행 순서에 기대지 않는다.
