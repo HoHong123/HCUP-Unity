@@ -4,7 +4,7 @@
  * 씬 전환 컨트롤러의 Cover 항목입니다. 이 씬에서 어느 씬으로 갈 때 어떤 트랜지션으로 덮을지 담습니다.
  *
  * 특징 / 지원기능 ::
- * + 목적 씬은 여러 개를 지정할 수 있습니다 (같은 연출을 여러 목적지에 공유).
+ * + 항목 하나는 목적 씬 하나입니다. 한 번의 전환에 쓰는 트랜지션은 여러 개를 동시에 실행합니다.
  * + useLoadingScene 이면 그 목적지로는 로더 씬을 거쳐 전환합니다 (정본. 전환 SO 는 사본).
  *
  * 주의사항 ::
@@ -22,7 +22,7 @@ namespace HCore.Scene.Transition {
     public sealed class HSceneCoverEntry {
         #region Fields
         [SerializeField]
-        List<SceneKey> to = new();
+        SceneKey to;
         [SerializeField]
         bool useLoadingScene;
         [SerializeField]
@@ -30,13 +30,13 @@ namespace HCore.Scene.Transition {
         #endregion
 
         #region Properties
-        public IReadOnlyList<SceneKey> To => to;
+        public SceneKey To => to;
         public bool UseLoadingScene => useLoadingScene;
         public IReadOnlyList<BaseHSceneTransition> Transitions => transitions;
         #endregion
 
         #region Public - Query
-        public bool Targets(SceneKey destination) => to.Contains(destination);
+        public bool Targets(SceneKey destination) => to == destination;
         #endregion
     }
 }
@@ -44,6 +44,15 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 목적 씬을 단일 키로 변경
+ *
+ * # 변경
+ * - to 를 List<SceneKey> 에서 SceneKey 로 바꿨다. 리스트는 transitions 하나로 통일한다 (한 전환에 트랜지션 여러 개).
+ *
+ * # 이유
+ * - 항목을 찾을 때마다 목적 씬 리스트를 다시 훑는 연산이 낭비다. 단일 키는 정수 비교 한 번이다 (사용자 결정).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 HSceneCoverEntry.cs 베이스 코드 생성
  *
