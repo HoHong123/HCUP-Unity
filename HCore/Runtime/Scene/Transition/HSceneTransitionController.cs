@@ -8,6 +8,7 @@
  * + Cover 는 목적 씬, Reveal 은 출발 씬으로 항목을 찾아 해당 트랜지션을 동시에 실행합니다.
  * + 이 씬으로 Reveal 이 예정되어 있을 때만 Awake 에서 Reveal 트랜지션의 시작 상태(덮임)를 적용합니다.
  * + 선택: waitReady 면 Reveal 전에 MarkReady 를 readyTimeout 까지 기다립니다.
+ * + Reveal 은 프레임이 안정될 때까지(연속 stableFrameCount 프레임이 stableFrameSeconds 이하) 기다린 뒤 재생합니다.
  *
  * 주의사항 ::
  * + 씬 매니저나 라우터가 없으면 등록하지 않습니다. 씬은 저작한 그대로 보입니다 (트랜지션은 옵션).
@@ -34,6 +35,11 @@ namespace HCore.Scene.Transition {
         const float DEFAULT_READY_TIMEOUT_SECONDS = 5f;
         const float MIN_READY_TIMEOUT_SECONDS = 0f;
         const int READY_TIMEOUT_TASK_INDEX = 1;
+        const int DEFAULT_STABLE_FRAME_COUNT = 3;
+        const int MIN_STABLE_FRAME_COUNT = 0;
+        const float DEFAULT_STABLE_FRAME_SECONDS = 0.05f;
+        const float DEFAULT_STABILIZE_TIMEOUT_SECONDS = 3f;
+        const float MIN_STABILIZE_SECONDS = 0f;
         #endregion
 
         #region Fields
@@ -56,6 +62,20 @@ namespace HCore.Scene.Transition {
         [SerializeField]
         float readyTimeout = DEFAULT_READY_TIMEOUT_SECONDS;
 
+        [HTitle("Reveal Stabilize")]
+        [Tooltip("Reveal 전 연속으로 안정된 프레임 수. 0 이면 기다리지 않는다.")]
+        [Min(MIN_STABLE_FRAME_COUNT)]
+        [SerializeField]
+        int stableFrameCount = DEFAULT_STABLE_FRAME_COUNT;
+        [Tooltip("이 시간(초) 이하로 그려진 프레임을 안정된 프레임으로 본다.")]
+        [Min(MIN_STABILIZE_SECONDS)]
+        [SerializeField]
+        float stableFrameSeconds = DEFAULT_STABLE_FRAME_SECONDS;
+        [Tooltip("안정 대기 상한(초). 넘으면 경고 후 Reveal 을 시작한다.")]
+        [Min(MIN_STABILIZE_SECONDS)]
+        [SerializeField]
+        float stabilizeTimeout = DEFAULT_STABILIZE_TIMEOUT_SECONDS;
+
         HSceneTransitionRouter router;
         readonly UniTaskCompletionSource readySource = new();
         #endregion
@@ -67,6 +87,7 @@ namespace HCore.Scene.Transition {
         #region Unity Life Cycle
         private void Awake() {
             _ValidateReadyTimeout();
+            _ValidateStabilizeSettings();
             router = _FindRouter();
             if (router == null) return;
 
@@ -91,8 +112,8 @@ namespace HCore.Scene.Transition {
             if (selected.Count == 0) return;
 
             float maxDuration = _GetMaxDuration(selected);
-            if (request.Stage == HSceneTransitionStageType.Reveal && waitReady) {
-                request.Accept(_PlayAfterReadyAsync(selected, destroyCancellationToken), maxDuration + readyTimeout);
+            if (request.Stage == HSceneTransitionStageType.Reveal) {
+                request.Accept(_PlayRevealAsync(selected, destroyCancellationToken), maxDuration + _GetRevealWaitLimit());
                 return;
             }
 
@@ -173,9 +194,33 @@ namespace HCore.Scene.Transition {
             return UniTask.WhenAll(plays);
         }
 
-        private async UniTask _PlayAfterReadyAsync(List<BaseHSceneTransition> transitions, CancellationToken ct) {
-            await _WaitReadyAsync(ct);
+        // Reveal 은 씬 로드 직후 시작된다. 로드 직후 몇 프레임은 Start / 첫 렌더가 몰려 길어지고, 그 사이 연출 시간이
+        // 소비되어 화면에 그려지지 않는다. 준비 신호(선택)와 프레임 안정을 기다린 뒤 재생한다. 기다리는 동안 화면은 덮여 있다.
+        private async UniTask _PlayRevealAsync(List<BaseHSceneTransition> transitions, CancellationToken ct) {
+            if (waitReady) await _WaitReadyAsync(ct);
+            await _WaitStableFramesAsync(ct);
             await _PlayAllAsync(transitions, ct);
+        }
+
+        private async UniTask _WaitStableFramesAsync(CancellationToken ct) {
+            double startTime = Time.realtimeSinceStartupAsDouble;
+            int stableFrames = 0;
+            while (stableFrames < stableFrameCount) {
+                await UniTask.NextFrame(PlayerLoopTiming.Update, ct);
+                stableFrames = Time.unscaledDeltaTime <= stableFrameSeconds ? stableFrames + 1 : 0;
+                if (Time.realtimeSinceStartupAsDouble - startTime < stabilizeTimeout) continue;
+
+                HLogger.Warning(
+                    $"[HSceneTransitionController] '{name}' ({sceneKey}) frames did not stabilize within {stabilizeTimeout:0.##}s. Revealing anyway. " +
+                    $"Raise stableFrameSeconds or stabilizeTimeout for slow devices.");
+                return;
+            }
+        }
+
+        private float _GetRevealWaitLimit() {
+            float limit = stabilizeTimeout;
+            if (waitReady) limit += readyTimeout;
+            return limit;
         }
 
         private async UniTask _WaitReadyAsync(CancellationToken ct) {
@@ -220,6 +265,22 @@ namespace HCore.Scene.Transition {
             HLogger.Error($"[HSceneTransitionController] Invalid readyTimeout {readyTimeout} on '{name}'. Reset to {DEFAULT_READY_TIMEOUT_SECONDS}. Use a finite value of 0 or more.");
             readyTimeout = DEFAULT_READY_TIMEOUT_SECONDS;
         }
+
+        // 안정 대기 값이 비정상이면 대기가 끝나지 않거나 라우터 상한 계산이 깨진다. 기본값으로 되돌린다.
+        private void _ValidateStabilizeSettings() {
+            if (stableFrameCount < MIN_STABLE_FRAME_COUNT) {
+                HLogger.Error($"[HSceneTransitionController] Invalid stableFrameCount {stableFrameCount} on '{name}'. Reset to {DEFAULT_STABLE_FRAME_COUNT}. Use 0 or more.");
+                stableFrameCount = DEFAULT_STABLE_FRAME_COUNT;
+            }
+            if (!float.IsFinite(stableFrameSeconds) || stableFrameSeconds < MIN_STABILIZE_SECONDS) {
+                HLogger.Error($"[HSceneTransitionController] Invalid stableFrameSeconds {stableFrameSeconds} on '{name}'. Reset to {DEFAULT_STABLE_FRAME_SECONDS}. Use a finite value of 0 or more.");
+                stableFrameSeconds = DEFAULT_STABLE_FRAME_SECONDS;
+            }
+            if (!float.IsFinite(stabilizeTimeout) || stabilizeTimeout < MIN_STABILIZE_SECONDS) {
+                HLogger.Error($"[HSceneTransitionController] Invalid stabilizeTimeout {stabilizeTimeout} on '{name}'. Reset to {DEFAULT_STABILIZE_TIMEOUT_SECONDS}. Use a finite value of 0 or more.");
+                stabilizeTimeout = DEFAULT_STABILIZE_TIMEOUT_SECONDS;
+            }
+        }
         #endregion
     }
 }
@@ -227,6 +288,20 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 Reveal 전 프레임 안정 대기 추가
+ *
+ * # 변경
+ * - Reveal 은 연속 stableFrameCount 프레임이 각각 stableFrameSeconds 이하로 그려질 때까지 기다린 뒤 재생한다.
+ *   stabilizeTimeout 을 넘으면 경고 후 재생한다. 대기 상한은 Accept 의 maxDuration 에 더해 라우터에 보고한다.
+ *
+ * # 이유
+ * - 씬 로드 직후 Start / 첫 렌더가 몰린 프레임이 길어져, 그 사이 Reveal 연출 시간이 소비되고 화면에는 그려지지
+ *   않았다 (검정 -> 바로 씬). 같은 길이의 Cover 는 안정된 프레임에서 재생되어 정상으로 보였다.
+ *
+ * # 주의
+ * - 대기 중에는 Reveal 시작 상태(덮임)가 유지된다. stableFrameCount 0 이면 기다리지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 HSceneTransitionController.cs 베이스 코드 생성
  *
