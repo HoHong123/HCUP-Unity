@@ -275,6 +275,23 @@ namespace HCore.Scene {
         }
         #endregion
 
+        #region Scene Key Resolve
+        /// <summary> SceneKey 를 씬 이름으로 바꿉니다 (Override -> Base). 실패 원인은 로그로 남깁니다. </summary>
+        public static bool TryResolveSceneName(SceneKey key, out string sceneName) {
+            sceneName = _ResolveSceneName(key);
+            return sceneName != null;
+        }
+
+        /// <summary> 씬 이름을 SceneKey 로 바꿉니다 (Override -> Base). 카탈로그에 없는 씬은 false 이며 로그를 남기지 않습니다. </summary>
+        public static bool TryResolveSceneKey(string sceneName, out SceneKey key) {
+            key = default;
+            if (BaseCatalog == null) return false;
+            if (OverrideCatalog != null && OverrideCatalog.TryResolveKey(sceneName, out key)) return true;
+
+            return BaseCatalog.TryResolveKey(sceneName, out key);
+        }
+        #endregion
+
         #region Private
         // 멀티캐스트 델리게이트는 구독자 하나가 던지면 뒤 구독자를 호출하지 않는다.
         // 정리(clean-up) 성격의 이벤트에서 "일부만 정리되고 중단" 은 최악의 반쪽 상태다.
@@ -313,6 +330,18 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 SceneKey 해석 API 공개
+ *
+ * # 변경
+ * - TryResolveSceneName (기존 _ResolveSceneName 래핑) 과 TryResolveSceneKey (카탈로그 역조회) 를 추가했다.
+ *
+ * # 이유
+ * - 씬 매니저의 전환 경로가 활성 씬 키를 얻고, Additive 로드한 목적 씬을 활성 씬으로 지정하려면 이름 해석이 필요하다.
+ *
+ * # 주의
+ * - TryResolveSceneKey 는 매핑되지 않은 씬에 로그를 남기지 않는다. 키를 모르는 씬은 트랜지션 없이 로드하는 정상 경로다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.07 ReloadActiveSceneAsync in-flight 순서 결함 수정
  *
