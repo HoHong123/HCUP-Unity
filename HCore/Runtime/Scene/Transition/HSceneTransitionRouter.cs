@@ -47,6 +47,10 @@ namespace HCore.Scene.Transition {
 
         readonly List<IHSceneTransitionResponder> responders = new();
         readonly List<IHSceneTransitionResponder> broadcastBuffer = new();
+
+        bool hasPendingReveal;
+        SceneKey pendingRevealFrom;
+        SceneKey pendingRevealTo;
         #endregion
 
         #region Unity Life Cycle
@@ -87,6 +91,12 @@ namespace HCore.Scene.Transition {
             return transitionData.TryGetEdge(from, to, out edge);
         }
 
+        /// <summary> 진행 중인 전환이 to 씬으로 Reveal 을 보낼 예정이면 출발 씬 키를 돌려줍니다. </summary>
+        public bool TryGetPendingRevealOrigin(SceneKey to, out SceneKey from) {
+            from = pendingRevealFrom;
+            return hasPendingReveal && pendingRevealTo == to;
+        }
+
         public bool TryGetLoadingScene(out SceneKey loadingScene) {
             loadingScene = default;
             if (transitionData == null) return false;
@@ -94,6 +104,19 @@ namespace HCore.Scene.Transition {
             loadingScene = transitionData.LoadingScene;
             return true;
         }
+        #endregion
+
+        #region Public - Pending Reveal
+        /// <summary> 간선에 Reveal 이 있으면 예정으로 기록합니다. 목적 씬 컨트롤러가 Awake 에서 시작 상태를 적용하는 근거입니다. </summary>
+        public void BeginPendingReveal(HSceneTransitionEdge edge) {
+            if (!edge.HasStage(HSceneTransitionStageType.Reveal)) return;
+
+            hasPendingReveal = true;
+            pendingRevealFrom = edge.From;
+            pendingRevealTo = edge.To;
+        }
+
+        public void EndPendingReveal() => hasPendingReveal = false;
         #endregion
 
         #region Public - Stage
@@ -207,6 +230,16 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 Reveal 예정 기록 추가
+ *
+ * # 변경
+ * - BeginPendingReveal / EndPendingReveal / TryGetPendingRevealOrigin 을 추가했다. 씬 매니저가 전환 시작과 끝에 호출한다.
+ *
+ * # 이유
+ * - 목적 씬 컨트롤러가 Awake 에서 "나에게 Reveal 이 올 예정인가" 를 알아야 덮인 시작 상태를 적용할 수 있다.
+ *   예정이 없으면 시작 상태를 적용하지 않아 화면이 덮인 채 남지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 점검 반영 (대기 시간 검증, 늦은 실패 관측)
  *
