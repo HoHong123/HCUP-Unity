@@ -1,7 +1,7 @@
 # HCore.Scene.Transition
 
 > 어셈블리: `HCUP.HCore` (네임스페이스 `HCore.Scene.Transition`)
-> 상태: 2단계 (요청 / SO / 라우터 / 씬 매니저 연결). 씬 컨트롤러 / 트랜지션 구현은 후속 단계
+> 상태: 3단계 (씬 컨트롤러) + 4단계 일부 (단색 페이드). 커버 이미지 / 캔버스 슬라이드 / 연결 도구는 후속 단계
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 타입 | 위치 | 역할 | 단계 |
 |---|---|---|---|
-| `BaseHSceneTransition` | 이 폴더 | 트랜지션 베이스. `duration`, `timing`, 시작 상태 적용, `PlayAsync` | 1 (구현) |
+| `BaseHSceneTransition` | 이 폴더 | 트랜지션 베이스. `duration`, `timing`, `ApplyInitialState`, `PlayAsync` | 1 (구현) |
 | `HSceneTransitionTimingType` | 이 폴더 | `BeforeLoad` / `AfterLoad` (Cover 에서만 의미) | 1 (구현) |
 | `HSceneTransitionStageType` | 이 폴더 | 요청 단계 `CoverBeforeLoad` / `CoverAfterLoad` / `Reveal` | 1 (구현) |
 | `HSceneTransitionStageFlags` | 이 폴더 | 간선의 단계 비트. 런타임 관문 | 1 (구현) |
@@ -35,8 +35,10 @@
 | `HSceneTransitionSO` | 이 폴더 | 간선 목록 (`from`, `to`, 로더 씬 사용, 단계 비트, 종류 미리보기). 연결 도구가 생성 | 2 (구현) |
 | `HSceneTransitionRouter` | 이 폴더 | 씬 매니저 하위 객체. 응답자 등록부, SO 관문, 방송, 완료 대기 | 2 (구현) |
 | `BaseSceneManager.TransitSceneAsync` | 상위 `Scene/` | 라우터가 있으면 단계별 전환, 없으면 일반 로드. Single / Additive / 로더 씬 경유 경로 | 2 (구현) |
-| `HSceneTransitionController` | 이 폴더 | 씬마다 1개. Awake 등록 / OnDestroy 해제. Cover / Reveal 항목 보유 | 3 |
-| `H{종류}SceneTransition` | 하위 DOTween 어셈블리 | 단색 페이드, 커버 이미지 페이드, 커버 이미지 슬라이드, 캔버스 슬라이드 | 4 |
+| `HSceneTransitionController` | 이 폴더 | 씬마다 1개. Awake 등록 / OnDestroy 해제. Cover / Reveal 항목 보유. Reveal 예정일 때만 시작 상태 적용 | 3 (구현) |
+| `HSceneCoverEntry` / `HSceneRevealEntry` | 이 폴더 | 목적지별 Cover, 출발지별 Reveal 트랜지션 목록 | 3 (구현) |
+| `HFadeSceneTransition` | `DOTween/` (asm `HCUP.HCore.Transition.DOTween`) | 단색 페이드. Graphic 알파, unscaled, 알파 0 이면 Graphic 끔 | 4 (구현) |
+| 그 밖의 `H{종류}SceneTransition` | 같은 어셈블리 | 커버 이미지 페이드, 커버 이미지 슬라이드, 캔버스 슬라이드 | 4 |
 | 연결 도구 (에디터 윈도우) | Editor | 씬 컨트롤러를 읽어 SO 간선 생성, 키 검증 | 5 |
 
 ---
@@ -77,7 +79,8 @@
 |---|---|
 | 트랜지션 명명 | `H{종류}SceneTransition`. 트랜지션마다 고유 값이 달라 ScriptableObject 로 만들지 않는다 |
 | 트랜지션 범위 | 자기 동작에 필요한 최소 구성요소만 참조한다. 색상 / 웨이브 / 셰이더 같은 부가 연출은 대상의 별도 스크립트 몫 |
-| 시작 상태 | Awake 에서 재생 시작 값을 적용한다. Reveal 대상은 덮인 상태로 시작해 첫 프레임 깜빡임을 막는다 |
+| 시작 상태 | 대상은 "트랜지션이 없을 때의 모습"(덮개 투명)으로 저작한다. 이 씬으로 Reveal 이 예정되면 컨트롤러가 Awake 에서 Reveal 시작 값(덮임)을 적용한다. 예정이 없으면 적용하지 않아 화면이 덮인 채 남지 않는다 |
+| DOTween 대기 | UniTask 의 DOTween 확장은 `UNITASK_DOTWEEN_SUPPORT` 가 UPM 설치로만 켜진다. DOTween 을 Assets 에 넣은 프로젝트를 위해 트윈 종료는 DOTween 자체 API(`IsActive`)로 기다린다 |
 | 태스크 소유 | `Accept` 로 넘긴 완료 태스크는 라우터가 한 번만 await 한다. 응답자는 다시 await 하지 않는다 |
 | 정본과 사본 | 씬 컨트롤러가 정본, SO 는 연결 도구가 만드는 사본이다. SO 를 손으로 고치지 않는다 |
 | 로더 씬 | Additive 로 띄운다. AudioListener / EventSystem 을 두지 않고 전체 화면 입력을 막는다. 렌더 순서는 개발자가 정한다 |
