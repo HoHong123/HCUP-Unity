@@ -31,6 +31,7 @@ namespace HCore.Scene.Transition {
         #region Const
         const float DEFAULT_GRACE_SECONDS = 1f;
         const float MIN_GRACE_SECONDS = 0f;
+        const float MAX_TIMEOUT_SECONDS = 60f;
         const int TIMEOUT_TASK_INDEX = 1;
         #endregion
 
@@ -48,8 +49,11 @@ namespace HCore.Scene.Transition {
         readonly List<IHSceneTransitionResponder> broadcastBuffer = new();
         #endregion
 
-        #region Properties
-        public bool HasTransitionData => transitionData != null;
+        #region Unity Life Cycle
+        private void Awake() {
+            _ValidateTransitionData();
+            _ValidateGraceSeconds();
+        }
         #endregion
 
         #region Public - Registry
@@ -75,14 +79,10 @@ namespace HCore.Scene.Transition {
         #endregion
 
         #region Public - Query
+        /// <summary> SO 가 없으면 false 입니다 (원인은 Awake 에서 한 번 로그로 남깁니다). </summary>
         public bool TryGetEdge(SceneKey from, SceneKey to, out HSceneTransitionEdge edge) {
-            if (transitionData == null) {
-                HLogger.Error(
-                    $"[HSceneTransitionRouter] '{name}' has no HSceneTransitionSO, so ({from} -> {to}) loads without transitions. " +
-                    $"Assign transitionData or remove the router.");
-                edge = null;
-                return false;
-            }
+            edge = null;
+            if (transitionData == null) return false;
 
             return transitionData.TryGetEdge(from, to, out edge);
         }
@@ -141,21 +141,13 @@ namespace HCore.Scene.Transition {
 
         #region Private - Wait
         private async UniTask _AwaitWithTimeoutAsync(HSceneTransitionRequest request, CancellationToken ct) {
-            float limitSeconds = request.MaxDuration + graceSeconds;
+            float limitSeconds = _ResolveTimeoutSeconds(request);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            UniTask timeout = UniTask.Delay(TimeSpan.FromSeconds(limitSeconds), DelayType.Realtime, PlayerLoopTiming.Update, timeoutCts.Token);
 
             int winner;
             try {
-                winner = await UniTask.WhenAny(request.Completion, timeout);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-                throw;
-            }
-            catch (Exception e) {
-                // 트랜지션 실패가 씬 전환을 멈추면 안 된다 (트랜지션은 옵션). 원인만 남기고 완료로 본다.
-                HLogger.Error($"[HSceneTransitionRouter] Transition ({request.From} -> {request.To}, {request.Stage}) failed and is treated as finished: {e}");
-                return;
+                UniTask timeout = UniTask.Delay(TimeSpan.FromSeconds(limitSeconds), DelayType.Realtime, PlayerLoopTiming.Update, timeoutCts.Token);
+                winner = await UniTask.WhenAny(_ObserveCompletionAsync(request, ct), timeout);
             }
             finally {
                 timeoutCts.Cancel();
@@ -168,6 +160,46 @@ namespace HCore.Scene.Transition {
                 $"(maxDuration {request.MaxDuration:0.##}s + grace {graceSeconds:0.##}s). Proceeding. " +
                 $"Check that the transition durations match their actual playback.");
         }
+
+        // WhenAny 는 진 쪽의 예외를 버린다. 타임아웃 뒤에 끝난 트랜지션의 실패도 남도록 완료 태스크를 직접 관측한다.
+        private static async UniTask _ObserveCompletionAsync(HSceneTransitionRequest request, CancellationToken ct) {
+            try {
+                await request.Completion;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+                throw;
+            }
+            catch (Exception e) {
+                // 트랜지션 실패가 씬 전환을 멈추면 안 된다 (트랜지션은 옵션). 원인만 남기고 완료로 본다.
+                HLogger.Error($"[HSceneTransitionRouter] Transition ({request.From} -> {request.To}, {request.Stage}) failed and is treated as finished: {e}");
+            }
+        }
+
+        private float _ResolveTimeoutSeconds(HSceneTransitionRequest request) {
+            float limitSeconds = request.MaxDuration + graceSeconds;
+            if (limitSeconds <= MAX_TIMEOUT_SECONDS) return limitSeconds;
+
+            HLogger.Error(
+                $"[HSceneTransitionRouter] Wait limit {limitSeconds:0.##}s for ({request.From} -> {request.To}, {request.Stage}) exceeds {MAX_TIMEOUT_SECONDS}s and is clamped. " +
+                $"Check the transition durations of the responder.");
+            return MAX_TIMEOUT_SECONDS;
+        }
+        #endregion
+
+        #region Private - Validate
+        private void _ValidateTransitionData() {
+            if (transitionData != null) return;
+
+            HLogger.Error($"[HSceneTransitionRouter] '{name}' has no HSceneTransitionSO, so every transit loads without transitions. Assign transitionData or remove the router.");
+        }
+
+        // [Min] 은 인스펙터 입력만 막는다. 코드로 들어온 음수 / NaN 은 Delay 생성에서 예외가 되므로 기본값으로 되돌린다.
+        private void _ValidateGraceSeconds() {
+            if (float.IsFinite(graceSeconds) && graceSeconds >= MIN_GRACE_SECONDS) return;
+
+            HLogger.Error($"[HSceneTransitionRouter] Invalid graceSeconds {graceSeconds} on '{name}'. Reset to {DEFAULT_GRACE_SECONDS}. Use a finite value of 0 or more.");
+            graceSeconds = DEFAULT_GRACE_SECONDS;
+        }
         #endregion
     }
 }
@@ -175,6 +207,16 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 점검 반영 (대기 시간 검증, 늦은 실패 관측)
+ *
+ * # 수정
+ * - 대기 상한을 MAX_TIMEOUT_SECONDS 로 제한하고, Delay 생성을 try 안으로 옮겼다.
+ *   종전에는 비정상 대기 값이 Delay 생성에서 예외를 내 씬 전환 전체가 중단될 수 있었다.
+ * - graceSeconds 를 Awake 에서 검증한다. [Min] 은 인스펙터 입력만 막는다.
+ * - 완료 태스크를 관측 래퍼로 감싼다. 타임아웃 뒤에 끝난 트랜지션의 예외가 로그 없이 사라지던 경로를 막는다.
+ * - SO 누락 로그를 전환마다가 아니라 Awake 에서 한 번 남긴다. 호출처 없는 HasTransitionData 를 제거했다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 HSceneTransitionRouter.cs 베이스 코드 생성
  *
