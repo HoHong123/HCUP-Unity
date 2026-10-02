@@ -1,0 +1,77 @@
+# HCore.Scene.Transition
+
+> 어셈블리: `HCUP.HCore` (네임스페이스 `HCore.Scene.Transition`)
+> 상태: 1단계 (기본 타입). 라우터 / 컨트롤러 / 트랜지션 구현은 후속 단계
+
+---
+
+## 목표
+
+씬 전환 연출을 **씬 단위 트랜지션**으로 구성한다. 전역 연출 클래스가 씬 오브젝트를 찾아 조작하는
+구조를 쓰지 않는다.
+
+| 번호 | 목표 |
+|---|---|
+| G1 | 트랜지션은 **옵션**이다. 라우터 / SO / 씬 컨트롤러 / 데이터 중 무엇이 없거나 어긋나도 로그만 남기고 지정한 로드는 그대로 진행한다 |
+| G2 | 한 번의 전환에 **여러 트랜지션이 동시에** 돈다. 모든 트랜지션은 공통 값 `duration`(시간)을 가지며, 전부 끝나면 전환 단계가 끝난다 |
+| G3 | **하향식 경계.** 트랜지션은 씬 로드 흐름을 모르고, 라우터는 트랜지션 구현을 모른다. 씬끼리는 서로를 모른다 |
+| G4 | 데이터가 없으면 트랜지션을 **시작하지 않는다.** 데이터가 있으면 그 `duration` 으로 **최대 대기 시간**을 정해 타임아웃한다 |
+| G5 | 로드 방식(Single / Additive)을 제약하지 않는다. 조용한 로드(트랜지션 없는 로드)는 기존 로드 API 를 그대로 쓴다 |
+
+---
+
+## 구성 (계획)
+
+| 타입 | 위치 | 역할 | 단계 |
+|---|---|---|---|
+| `BaseHSceneTransition` | 이 폴더 | 트랜지션 베이스. `duration`, `timing`, 시작 상태 적용, `PlayAsync` | 1 (구현) |
+| `HSceneTransitionTimingType` | 이 폴더 | `BeforeLoad` / `AfterLoad` (Cover 에서만 의미) | 1 (구현) |
+| `HSceneTransitionStageType` | 이 폴더 | 요청 단계 `CoverBeforeLoad` / `CoverAfterLoad` / `Reveal` | 1 (구현) |
+| `HSceneTransitionStageFlags` | 이 폴더 | 간선의 단계 비트. 런타임 관문 | 1 (구현) |
+| `HSceneTransitionKind` | 이 폴더 | 트랜지션 종류 비트. 미리보기 | 1 (구현) |
+| `HSceneTransitionRequest` | 이 폴더 | `From`, `To`, `Stage`, `Accept(completion, maxDuration)` | 2 |
+| `HSceneTransitionSO` | 이 폴더 | 간선 목록 (`from`, `to`, 로더 씬 사용, 단계 비트, 종류 미리보기). 연결 도구가 생성 | 2 |
+| `HSceneTransitionRouter` | 이 폴더 | 씬 매니저 하위 객체. 컨트롤러 등록부, SO 관문, 방송, 완료 대기 | 2 |
+| `HSceneTransitionController` | 이 폴더 | 씬마다 1개. Awake 등록 / OnDestroy 해제. Cover / Reveal 항목 보유 | 3 |
+| `H{종류}SceneTransition` | 하위 DOTween 어셈블리 | 단색 페이드, 커버 이미지 페이드, 커버 이미지 슬라이드, 캔버스 슬라이드 | 4 |
+| 연결 도구 (에디터 윈도우) | Editor | 씬 컨트롤러를 읽어 SO 간선 생성, 키 검증 | 5 |
+
+---
+
+## 전환 흐름 (요약)
+
+```
+요청 (To, mode)
+ -> 라우터 없음: 일반 로드
+ -> SO 간선 (From, To) 의 단계 비트 확인
+ -> CoverBeforeLoad 방송 -> 출발 씬 컨트롤러 동기 Accept -> 완료 또는 타임아웃
+ -> 로드 (Additive 면 목적 씬을 활성 씬으로)
+ -> CoverAfterLoad (Additive 만) + Reveal 방송 -> 완료 또는 타임아웃
+ -> Additive 면 출발 씬 언로드
+```
+
+- 방송 처리기 안에서 **동기로 Accept** 하고 실행은 비동기로 이어간다. 방송이 반환되면 응답 여부가 확정되므로 응답을 기다리지 않는다.
+- Reveal 은 기본적으로 즉시 시작한다. 씬이 원하면 준비 완료 신호를 기다린 뒤 시작한다 (이 대기도 타임아웃 대상).
+
+---
+
+## 타이밍 트레이드오프
+
+| 로드 방식 | Cover BeforeLoad | Cover AfterLoad |
+|---|---|---|
+| Single | 로드 전에 연출을 끝낸다 | 나가는 씬이 파괴되어 재생되지 않는다. 요청하지 않고 경고 |
+| Additive | 가능. 새 씬과 맞물리는 타이밍은 잃을 수 있다 | 새 씬 Reveal 과 동시 진행. 출발 씬은 대기 후 언로드 |
+| 로더 씬 경유 | 로더 씬 표시 전에 연출을 끝낸다 | 출발 씬이 먼저 내려가므로 재생되지 않는다. 요청하지 않고 경고 |
+
+---
+
+## 규약
+
+| 대상 | 규약 |
+|---|---|
+| 트랜지션 명명 | `H{종류}SceneTransition`. 트랜지션마다 고유 값이 달라 ScriptableObject 로 만들지 않는다 |
+| 트랜지션 범위 | 자기 동작에 필요한 최소 구성요소만 참조한다. 색상 / 웨이브 / 셰이더 같은 부가 연출은 대상의 별도 스크립트 몫 |
+| 시작 상태 | Awake 에서 재생 시작 값을 적용한다. Reveal 대상은 덮인 상태로 시작해 첫 프레임 깜빡임을 막는다 |
+| 정본과 사본 | 씬 컨트롤러가 정본, SO 는 연결 도구가 만드는 사본이다. SO 를 손으로 고치지 않는다 |
+| 로더 씬 | Additive 로 띄운다. AudioListener / EventSystem 을 두지 않고 전체 화면 입력을 막는다. 렌더 순서는 개발자가 정한다 |
+| 씬 식별 | 저장은 `SceneKey`, 런타임 대조는 `Scene` handle |
