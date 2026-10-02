@@ -35,6 +35,7 @@ namespace HCore.Scene {
         List<Entry> entries = new();
 
         Dictionary<SceneKey, string> scenes;
+        Dictionary<string, SceneKey> keys;
         #endregion
 
         #region Public - Resolve
@@ -42,12 +43,19 @@ namespace HCore.Scene {
             _EnsureBuilt();
             return scenes.TryGetValue(key, out sceneName);
         }
+
+        /// <summary> 씬 이름을 SceneKey 로 역조회합니다. 같은 이름이 여러 키에 매핑되면 앞의 키를 씁니다. </summary>
+        public bool TryResolveKey(string sceneName, out SceneKey key) {
+            _EnsureBuilt();
+            return keys.TryGetValue(sceneName, out key);
+        }
         #endregion
 
         #region Private - Build
         private void _EnsureBuilt() {
             if (scenes != null) return;
             scenes = new Dictionary<SceneKey, string>(entries.Count);
+            keys = new Dictionary<string, SceneKey>(entries.Count, StringComparer.Ordinal);
 
             // 조용히 스킵하면 SceneLoader 가 "매핑되지 않음" 으로 오진한다 — 실제 원인은 깨진 SceneRef 다.
             foreach (var entry in entries) {
@@ -68,6 +76,9 @@ namespace HCore.Scene {
                 }
 
                 scenes[entry.Key] = sceneName;
+                if (!keys.TryAdd(sceneName, entry.Key)) {
+                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{keys[sceneName]}' and '{entry.Key}'. Reverse lookup uses '{keys[sceneName]}'.");
+                }
             }
         }
         #endregion
@@ -77,6 +88,7 @@ namespace HCore.Scene {
         private void OnValidate() {
             foreach (var entry in entries) entry.Scene?.SyncNameFromAsset();
             scenes = null;
+            keys = null;
         }
         #endregion
 #endif
@@ -86,6 +98,18 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 씬 이름 -> SceneKey 역조회 추가
+ *
+ * # 변경
+ * - TryResolveKey 와 역방향 사전 keys 를 추가했다. 정방향 사전과 같은 빌드 경로에서 함께 만든다.
+ *
+ * # 이유
+ * - 씬 매니저가 활성 씬의 SceneKey 를 알아야 씬 전환 간선 (출발, 목적) 을 찾을 수 있다.
+ *
+ * # 주의
+ * - 같은 씬 이름을 두 키가 가리키면 역조회는 앞의 키를 쓰고 에러 로그를 남긴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.07 진단 로그를 HLogger 경유로 교정
  *
