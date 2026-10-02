@@ -1,7 +1,7 @@
 # HCore.Scene.Transition
 
 > 어셈블리: `HCUP.HCore` (네임스페이스 `HCore.Scene.Transition`)
-> 상태: 1단계 (기본 타입). 라우터 / 컨트롤러 / 트랜지션 구현은 후속 단계
+> 상태: 2단계 (요청 / SO / 라우터 / 씬 매니저 연결). 씬 컨트롤러 / 트랜지션 구현은 후속 단계
 
 ---
 
@@ -29,9 +29,12 @@
 | `HSceneTransitionStageType` | 이 폴더 | 요청 단계 `CoverBeforeLoad` / `CoverAfterLoad` / `Reveal` | 1 (구현) |
 | `HSceneTransitionStageFlags` | 이 폴더 | 간선의 단계 비트. 런타임 관문 | 1 (구현) |
 | `HSceneTransitionKind` | 이 폴더 | 트랜지션 종류 비트. 미리보기 | 1 (구현) |
-| `HSceneTransitionRequest` | 이 폴더 | `From`, `To`, `Stage`, `Accept(completion, maxDuration)` | 2 |
-| `HSceneTransitionSO` | 이 폴더 | 간선 목록 (`from`, `to`, 로더 씬 사용, 단계 비트, 종류 미리보기). 연결 도구가 생성 | 2 |
-| `HSceneTransitionRouter` | 이 폴더 | 씬 매니저 하위 객체. 컨트롤러 등록부, SO 관문, 방송, 완료 대기 | 2 |
+| `HSceneTransitionRequest` | 이 폴더 | `From`, `To`, `Stage`, `Accept(completion, maxDuration)` | 2 (구현) |
+| `IHSceneTransitionResponder` | 이 폴더 | 라우터가 아는 씬 쪽 응답 계약 (`SceneKey`, `OnTransitionRequested`). 씬 컨트롤러가 구현 | 2 (구현) |
+| `HSceneTransitionEdge` | 이 폴더 | 간선 1개. `HasStage` 로 단계 관문 판정 | 2 (구현) |
+| `HSceneTransitionSO` | 이 폴더 | 간선 목록 (`from`, `to`, 로더 씬 사용, 단계 비트, 종류 미리보기). 연결 도구가 생성 | 2 (구현) |
+| `HSceneTransitionRouter` | 이 폴더 | 씬 매니저 하위 객체. 응답자 등록부, SO 관문, 방송, 완료 대기 | 2 (구현) |
+| `BaseSceneManager.TransitSceneAsync` | 상위 `Scene/` | 라우터가 있으면 단계별 전환, 없으면 일반 로드. Single / Additive / 로더 씬 경유 경로 | 2 (구현) |
 | `HSceneTransitionController` | 이 폴더 | 씬마다 1개. Awake 등록 / OnDestroy 해제. Cover / Reveal 항목 보유 | 3 |
 | `H{종류}SceneTransition` | 하위 DOTween 어셈블리 | 단색 페이드, 커버 이미지 페이드, 커버 이미지 슬라이드, 캔버스 슬라이드 | 4 |
 | 연결 도구 (에디터 윈도우) | Editor | 씬 컨트롤러를 읽어 SO 간선 생성, 키 검증 | 5 |
