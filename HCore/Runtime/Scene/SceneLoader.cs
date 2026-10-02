@@ -109,6 +109,10 @@ namespace HCore.Scene {
         public static bool IsInitialized => isInitialized;
         public static SceneCatalogSO BaseCatalog => baseCatalog;
         public static SceneCatalogSO OverrideCatalog => overrideCatalog;
+
+        // 카탈로그가 초기화되거나 교체될 때마다 오른다. 씬 이름 -> 키 캐시를 무효화하는 기준이다.
+        static int catalogVersion;
+        public static int CatalogVersion => catalogVersion;
         #endregion
 
         #region Clean Up Events
@@ -145,6 +149,7 @@ namespace HCore.Scene {
             baseCatalog = baseRef;
             overrideCatalog = overrideRef;
             isInitialized = true;
+            catalogVersion++;
         }
 
         public static void SetOverrideCatalog(SceneCatalogSO overrideRef) {
@@ -153,6 +158,7 @@ namespace HCore.Scene {
                 return;
             }
             overrideCatalog = overrideRef;
+            catalogVersion++;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -160,6 +166,7 @@ namespace HCore.Scene {
             baseCatalog = null;
             overrideCatalog = null;
             isInitialized = false;
+            catalogVersion = 0;
             OnSceneLoaded = null;      // Domain Reload 비활성 시 이전 플레이의 구독 잔존 방지
             OnSceneUnloaded = null;
             LoadProgress = 0f;
@@ -330,6 +337,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 CatalogVersion 추가
+ *
+ * # 변경
+ * - Initialize / SetOverrideCatalog 마다 오르는 CatalogVersion 을 추가했다. 정적 리셋에서 0 으로 돌린다.
+ *
+ * # 이유
+ * - 씬 매니저가 활성 씬 키를 캐시한다. 카탈로그가 바뀐 뒤 옛 키로 전환 간선을 찾지 않도록 캐시 기준에 넣는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 SceneKey 해석 API 공개
  *
