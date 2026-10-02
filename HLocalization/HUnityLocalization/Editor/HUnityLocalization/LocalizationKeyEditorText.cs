@@ -1,7 +1,7 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 에디터에서 키 ID 가 가져올 문자열을 미리 보여주는 도우미입니다. 파일 전체가 에디터 전용입니다.
+ * 에디터에서 키 ID 가 가져올 문자열을 미리 보여주는 도우미입니다.
  *
  * 특징 / 지원기능 ::
  * + 문자열 테이블 에셋을 직접 찾아 키 ID -> 키 -> 값을 돌려줍니다. 매니저와 Play 가 필요 없습니다.
@@ -10,18 +10,20 @@
  * 주의사항 ::
  * + 인스펙터 미리보기 전용입니다. 런타임 조회는 UnityLocalizationManager.GetText(int) 를 씁니다.
  * + 호출마다 테이블 에셋을 찾습니다. OnValidate 처럼 값이 바뀔 때만 부릅니다.
+ * + 게임 코드에서는 #if UNITY_EDITOR 안에서 호출합니다 (에디터 어셈블리).
  *
  * 사용법 ::
  * + OnValidate 에서 preview = LocalizationKeyEditorText.GetPreviewText(keyId);
  * =========================================================
  */
+#endif
 
 using UnityEditor;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
 using UnityEngine.Localization.Tables;
 
-namespace HUnityLocalization {
+namespace HUnityLocalization.Editor {
     public static class LocalizationKeyEditorText {
         #region Const
         const string DEFAULT_COLLECTION_NAME = "Localization";
@@ -74,17 +76,28 @@ namespace HUnityLocalization {
     }
 }
 
+#if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 Editor 어셈블리로 이동
+ *
+ * # 변경
+ * - Runtime 폴더(런타임 어셈블리, 파일 전체 #if UNITY_EDITOR)에서 Editor 폴더(HCUP.HUnityLocalization.Editor)로 옮겼다.
+ *   네임스페이스를 HUnityLocalization.Editor 로 바꿨다.
+ *
+ * # 이유
+ * - 에디터 전용 코드는 에디터 어셈블리에 둔다 (사용자 지적). Assembly-CSharp 는 에디터 컴파일에서 에디터 어셈블리를
+ *   참조하므로 게임 코드의 #if UNITY_EDITOR 블록에서 그대로 호출할 수 있다. 종전 판단(참조 불가)은 틀렸다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 LocalizationKeyEditorText.cs 베이스 코드 생성
  *
  * # 목적
- * - [HDropdown] 으로 고른 키가 실제로 어떤 문자열을 가져오는지 인스펙터에서 확인한다 (사용자 요청).
+ * - [HDropdown] 으로 고른 키가 실제로 어떤 문자열을 가져오는지 인스펙터에서 확인한다.
  *
  * # 설계 메모
- * - 런타임 어셈블리에 두되 파일 전체를 에디터 전용으로 감싼다. 게임 코드의 OnValidate 가 호출할 수 있어야 하고,
- *   런타임 어셈블리는 Localization 에디터 어셈블리를 참조하지 않으므로 AssetDatabase 와 런타임 테이블 타입만 쓴다.
+ * - 테이블 에셋은 AssetDatabase 로 찾고 런타임 테이블 타입만 쓴다.
  *
  * =============================================================================
  */
