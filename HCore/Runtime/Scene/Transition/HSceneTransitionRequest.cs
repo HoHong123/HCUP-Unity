@@ -52,7 +52,10 @@ namespace HCore.Scene.Transition {
         #endregion
 
         #region Public - Respond
-        /// <summary> 이 단계를 맡겠다고 응답합니다. maxDuration 은 이번 단계 트랜지션 duration 의 최대값입니다. </summary>
+        /// <summary>
+        /// 이 단계를 맡겠다고 응답합니다. maxDuration 은 이번 단계 트랜지션 duration 의 최대값입니다.
+        /// completion 은 라우터가 소유하고 한 번만 await 합니다. 응답자는 같은 태스크를 다시 await 하지 않습니다.
+        /// </summary>
         public void Accept(UniTask completion, float maxDuration) {
             if (isAccepted) {
                 HLogger.Error(
@@ -62,10 +65,10 @@ namespace HCore.Scene.Transition {
                 return;
             }
 
-            if (maxDuration < MIN_MAX_DURATION) {
+            if (!float.IsFinite(maxDuration) || maxDuration < MIN_MAX_DURATION) {
                 HLogger.Error(
-                    $"[HSceneTransitionRequest] Negative maxDuration {maxDuration} for ({from} -> {to}, {stage}). Clamped to 0. " +
-                    $"Check the transition durations of the responder.");
+                    $"[HSceneTransitionRequest] Invalid maxDuration {maxDuration} for ({from} -> {to}, {stage}). Clamped to 0. " +
+                    $"Report a finite value of 0 or more from the transition durations.");
                 maxDuration = MIN_MAX_DURATION;
             }
 
@@ -80,6 +83,13 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 점검 반영 (maxDuration 유한값 검사, 태스크 소유 명시)
+ *
+ * # 수정
+ * - NaN / 무한대 maxDuration 도 0 으로 보정한다. NaN 은 음수 비교를 통과해 라우터의 대기 생성에서 예외가 될 수 있었다.
+ * - Accept 로 넘긴 태스크는 라우터가 한 번만 await 한다는 소유 규칙을 계약에 적었다 (UniTask 는 이중 await 를 허용하지 않는다).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 HSceneTransitionRequest.cs 베이스 코드 생성
  *
