@@ -6,6 +6,8 @@
         "HCUP.HUnityLocalization",
         "HCUP.HcupLocalization",
         "HCUP.HDiagnosis",
+        "HCUP.HInspector",
+        "HCUP.HInspector.Editor",
         "Unity.Localization",
         "Unity.Localization.Editor",
         "Unity.TextMeshPro"
