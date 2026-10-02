@@ -28,6 +28,10 @@ using UnityScene = UnityEngine.SceneManagement.Scene;
 
 namespace HCore.Scene {
     public class BaseSceneManager : SingletonBehaviour<BaseSceneManager>, ISceneControl {
+        #region Const
+        const string DONT_DESTROY_ON_LOAD_SCENE_NAME = "DontDestroyOnLoad";
+        #endregion
+
         #region Fields
         [HTitle("Release Scene Reference")]
         [SerializeField]
@@ -49,6 +53,7 @@ namespace HCore.Scene {
         bool isTransiting;
         bool hasCachedActiveKey;
         int cachedActiveHandle;
+        int cachedCatalogVersion;
         SceneKey cachedActiveKey;
         #endregion
 
@@ -68,6 +73,7 @@ namespace HCore.Scene {
 #else
             SceneLoader.Initialize(releaseRef);
 #endif
+            _ValidateTransitionSetup();
         }
         #endregion
 
@@ -119,21 +125,23 @@ namespace HCore.Scene {
 
         #region Public - Transit Scene
         /// <summary>
-        /// 활성 씬에서 to 로 전환합니다. 라우터와 (활성 씬, to) 간선이 있으면 트랜지션 단계를 거치고, 없으면 일반 로드입니다.
-        /// Additive 면 to 를 활성 씬으로 지정하고 트랜지션이 끝난 뒤 출발 씬만 언로드합니다.
+        /// 활성 씬에서 to 로 전환합니다. 전환이 끝나면 출발 씬은 내려갑니다 (Single 은 Unity 가, Additive 는 이 매니저가).
+        /// 라우터와 (활성 씬, to) 간선이 있으면 트랜지션 단계를 거치고, 없어도 같은 결과로 로드합니다.
+        /// 간선이 로더 씬을 쓰면 mode 와 무관하게 로더 씬 경로(Additive 약속)로 갑니다. 출발 씬을 남기는 로드는 LoadSceneAsync 를 씁니다.
         /// </summary>
         public virtual async UniTask<bool> TransitSceneAsync(SceneKey to, LoadSceneMode mode = LoadSceneMode.Single) {
             if (isTransiting) {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another transit is in flight. Wait for the current transit to finish.");
                 return false;
             }
+            if (!_CanStartTransit(to)) return false;
 
             isTransiting = true;
             try {
-                if (!_TryGetTransitionEdge(to, out HSceneTransitionEdge edge)) return await SceneLoader.LoadSceneAsync(to, mode);
-                if (edge.UseLoadingScene) return await _TransitViaLoadingSceneAsync(edge, destroyCancellationToken);
-                if (mode == LoadSceneMode.Additive) return await _TransitAdditiveAsync(edge, destroyCancellationToken);
-                return await _TransitSingleAsync(edge, destroyCancellationToken);
+                HSceneTransitionEdge edge = _FindTransitionEdge(to);
+                if (edge != null && edge.UseLoadingScene) return await _TransitViaLoadingSceneAsync(edge, destroyCancellationToken);
+                if (mode == LoadSceneMode.Additive) return await _TransitAdditiveAsync(to, edge, destroyCancellationToken);
+                return await _TransitSingleAsync(to, edge, destroyCancellationToken);
             }
             finally {
                 isTransiting = false;
@@ -142,24 +150,25 @@ namespace HCore.Scene {
         #endregion
 
         #region Private - Transit Route
-        private async UniTask<bool> _TransitSingleAsync(HSceneTransitionEdge edge, CancellationToken ct) {
-            await transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
-            transitionRouter.ReportSkippedStage(edge, HSceneTransitionStageType.CoverAfterLoad, "a Single load destroys the departing scene.");
-            if (!await SceneLoader.LoadSceneAsync(edge.To, LoadSceneMode.Single)) return false;
+        // edge 가 null 이면 트랜지션 없는 전환이다. 단계만 비고 로드 / 언로드 결과는 같다.
+        private async UniTask<bool> _TransitSingleAsync(SceneKey to, HSceneTransitionEdge edge, CancellationToken ct) {
+            await _RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
+            _ReportSkippedStage(edge, HSceneTransitionStageType.CoverAfterLoad, "a Single load destroys the departing scene.");
+            if (!await SceneLoader.LoadSceneAsync(to, LoadSceneMode.Single)) return false;
 
-            await transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct);
+            await _RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct);
             return true;
         }
 
-        private async UniTask<bool> _TransitAdditiveAsync(HSceneTransitionEdge edge, CancellationToken ct) {
+        private async UniTask<bool> _TransitAdditiveAsync(SceneKey to, HSceneTransitionEdge edge, CancellationToken ct) {
             UnityScene departingScene = SceneManager.GetActiveScene();
-            await transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
-            return await _LoadAdditiveAndRevealAsync(edge, departingScene, ct);
+            await _RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
+            return await _LoadAdditiveAndRevealAsync(to, edge, departingScene, ct);
         }
 
         private async UniTask<bool> _TransitViaLoadingSceneAsync(HSceneTransitionEdge edge, CancellationToken ct) {
             UnityScene departingScene = SceneManager.GetActiveScene();
-            await transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
+            await _RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
 
             bool isLoadingSceneShown = transitionRouter.TryGetLoadingScene(out SceneKey loadingKey)
                 && await SceneLoader.LoadSceneAsync(loadingKey, LoadSceneMode.Additive);
@@ -168,44 +177,65 @@ namespace HCore.Scene {
                 HLogger.Error(
                     $"[SceneManager] Loading scene '{loadingKey}' could not be shown for ({edge.From} -> {edge.To}). " +
                     $"Falling back to a direct additive transit. Check the loading scene mapping in the catalog.");
-                return await _LoadAdditiveAndRevealAsync(edge, departingScene, ct);
+                return await _LoadAdditiveAndRevealAsync(edge.To, edge, departingScene, ct);
             }
 
-            transitionRouter.ReportSkippedStage(edge, HSceneTransitionStageType.CoverAfterLoad, "the departing scene unloads before the destination loads on a loading scene route.");
+            _ReportSkippedStage(edge, HSceneTransitionStageType.CoverAfterLoad, "the departing scene unloads before the destination loads on a loading scene route.");
             await SceneLoader.UnloadSceneAsync(departingScene.name);
             // 실패하면 로더 씬을 남긴다. 화면이 빈 채로 멈추는 것보다 원인 로그와 함께 로딩 화면에 머무는 편이 낫다.
             if (!await SceneLoader.LoadSceneAsync(edge.To, LoadSceneMode.Additive)) return false;
 
             _ActivateScene(edge.To);
             await SceneLoader.UnloadSceneAsync(loadingKey);
-            await transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct);
+            await _RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct);
             return true;
         }
 
-        private async UniTask<bool> _LoadAdditiveAndRevealAsync(HSceneTransitionEdge edge, UnityScene departingScene, CancellationToken ct) {
-            if (!await SceneLoader.LoadSceneAsync(edge.To, LoadSceneMode.Additive)) return false;
+        private async UniTask<bool> _LoadAdditiveAndRevealAsync(SceneKey to, HSceneTransitionEdge edge, UnityScene departingScene, CancellationToken ct) {
+            if (!await SceneLoader.LoadSceneAsync(to, LoadSceneMode.Additive)) return false;
 
-            _ActivateScene(edge.To);
+            _ActivateScene(to);
             await UniTask.WhenAll(
-                transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.CoverAfterLoad, ct),
-                transitionRouter.RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct));
+                _RunStageAsync(edge, HSceneTransitionStageType.CoverAfterLoad, ct),
+                _RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct));
             return await SceneLoader.UnloadSceneAsync(departingScene.name);
         }
         #endregion
 
         #region Private - Transit Helper
-        private bool _TryGetTransitionEdge(SceneKey to, out HSceneTransitionEdge edge) {
-            edge = null;
-            if (transitionRouter == null) return false;
-            if (!_TryGetActiveSceneKey(out SceneKey from)) return false;
+        // Cover 를 재생한 뒤 로드가 거부되면 화면이 덮인 채 멈춘다. 되돌릴 수 없는 연출 전에 로드 가능 여부를 먼저 본다.
+        private bool _CanStartTransit(SceneKey to) {
+            if (SceneLoader.IsLoading) {
+                HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another scene load is in flight. Retry after it finishes.");
+                return false;
+            }
+            if (!SceneLoader.TryResolveSceneName(to, out string sceneName)) return false;
+            if (Application.CanStreamedLevelBeLoaded(sceneName)) return true;
 
-            return transitionRouter.TryGetEdge(from, to, out edge);
+            HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: scene '{sceneName}' is not in the build settings. Add it to the build profile scene list.");
+            return false;
         }
 
-        // 활성 씬이 바뀌지 않았으면 handle 정수 비교로 캐시를 쓴다. 바뀌었을 때만 카탈로그 역조회를 한다.
+        private HSceneTransitionEdge _FindTransitionEdge(SceneKey to) {
+            if (transitionRouter == null) return null;
+            if (!_TryGetActiveSceneKey(out SceneKey from)) return null;
+
+            return transitionRouter.TryGetEdge(from, to, out HSceneTransitionEdge edge) ? edge : null;
+        }
+
+        private UniTask _RunStageAsync(HSceneTransitionEdge edge, HSceneTransitionStageType stage, CancellationToken ct)
+            => edge == null ? UniTask.CompletedTask : transitionRouter.RunStageAsync(edge, stage, ct);
+
+        private void _ReportSkippedStage(HSceneTransitionEdge edge, HSceneTransitionStageType stage, string reason) {
+            if (edge == null) return;
+
+            transitionRouter.ReportSkippedStage(edge, stage, reason);
+        }
+
+        // 활성 씬과 카탈로그가 그대로면 정수 비교로 캐시를 쓴다. 바뀌었을 때만 카탈로그 역조회를 한다.
         private bool _TryGetActiveSceneKey(out SceneKey key) {
             UnityScene active = SceneManager.GetActiveScene();
-            if (hasCachedActiveKey && active.handle == cachedActiveHandle) {
+            if (hasCachedActiveKey && active.handle == cachedActiveHandle && SceneLoader.CatalogVersion == cachedCatalogVersion) {
                 key = cachedActiveKey;
                 return true;
             }
@@ -215,6 +245,7 @@ namespace HCore.Scene {
 
             hasCachedActiveKey = true;
             cachedActiveHandle = active.handle;
+            cachedCatalogVersion = SceneLoader.CatalogVersion;
             cachedActiveKey = key;
             return true;
         }
@@ -229,6 +260,15 @@ namespace HCore.Scene {
                 $"[SceneManager] Could not set '{sceneName}' as the active scene after an additive transit. " +
                 $"Objects created from now on go to the previous active scene. Check that the scene finished loading.");
         }
+
+        // 라우터를 쓰는 매니저가 DDOL 이 아니면 Single 전환 중에 매니저와 라우터가 함께 파괴된다.
+        private void _ValidateTransitionSetup() {
+            if (transitionRouter == null || gameObject.scene.name == DONT_DESTROY_ON_LOAD_SCENE_NAME) return;
+
+            HLogger.Error(
+                $"[SceneManager] '{name}' has a transition router but is not DontDestroyOnLoad. " +
+                $"A Single transit would destroy the manager mid-transit. Enable dontDestroyOnLoad on the scene manager.");
+        }
         #endregion
     }
 }
@@ -236,6 +276,20 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 전환 점검 반영 (결과 일관성, 사전 검사, 캐시 무효화)
+ *
+ * # 수정
+ * - 간선이 없어도 같은 경로 함수를 탄다. 종전에는 간선이 없으면 일반 로드로 빠져, Additive 에서 출발 씬이
+ *   데이터 유무에 따라 남거나 내려갔다. 트랜지션은 연출 옵션이므로 결과 씬 상태를 바꾸면 안 된다.
+ * - Cover 전에 로드 진행 중 / 매핑 / 빌드 목록을 검사한다. Cover 뒤 로드 거부로 화면이 덮인 채 멈추던 경로를 막는다.
+ * - 활성 씬 키 캐시에 SceneLoader.CatalogVersion 을 포함한다. 카탈로그 교체 뒤 옛 키를 쓰지 않는다.
+ * - 라우터가 있는데 매니저가 DDOL 이 아니면 Awake 에서 에러 로그.
+ *
+ * # 주의
+ * - 로더 씬 간선은 mode 보다 우선한다 (로더 씬은 Additive 약속). Single 로 요청해도 상주 씬은 남는다.
+ * - 사전 검사 뒤 Cover 재생 중에 다른 코드가 로드를 시작하면 여전히 로드가 거부될 수 있다. SceneLoader 가 원인을 로그로 남긴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 씬 전환 라우터 연결과 TransitSceneAsync 추가
  *
