@@ -139,12 +139,14 @@ namespace HCore.Scene {
             isTransiting = true;
             try {
                 HSceneTransitionEdge edge = _FindTransitionEdge(to);
+                if (edge != null) transitionRouter.BeginPendingReveal(edge);
                 if (edge != null && edge.UseLoadingScene) return await _TransitViaLoadingSceneAsync(edge, destroyCancellationToken);
                 if (mode == LoadSceneMode.Additive) return await _TransitAdditiveAsync(to, edge, destroyCancellationToken);
                 return await _TransitSingleAsync(to, edge, destroyCancellationToken);
             }
             finally {
                 isTransiting = false;
+                if (transitionRouter != null) transitionRouter.EndPendingReveal();
             }
         }
         #endregion
@@ -276,6 +278,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 Reveal 예정 기록 연결
+ *
+ * # 변경
+ * - 간선을 찾으면 라우터에 Reveal 예정을 기록하고, 전환이 끝나면(성공 / 실패 / 취소) 지운다.
+ *
+ * # 이유
+ * - 목적 씬 컨트롤러가 Awake 에서 예정 여부를 보고 덮인 시작 상태를 적용한다. 예정이 없으면 씬은 저작한 그대로 보인다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 전환 점검 반영 (결과 일관성, 사전 검사, 캐시 무효화)
  *
