@@ -77,7 +77,7 @@ namespace HCore.Scene {
 
                 scenes[entry.Key] = sceneName;
                 if (!keys.TryAdd(sceneName, entry.Key)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{keys[sceneName]}' and '{entry.Key}'. Reverse lookup uses '{keys[sceneName]}'.");
+                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{keys[sceneName]}' and '{entry.Key}'. Reverse lookup uses '{keys[sceneName]}'. Map each scene to one SceneKey.");
                 }
             }
         }
