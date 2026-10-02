@@ -11,6 +11,7 @@
 namespace HCore.Scene {
     public enum SceneKey : int {
         Bootstrap,
+        Auth,
         Lobby,
         Game,
 
@@ -25,3 +26,20 @@ namespace HCore.Scene {
         Test = 10000,
     }
 }
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.02 Auth 키 추가
+ *
+ * # 변경
+ * - Bootstrap 다음에 Auth 를 추가했다. 값은 Bootstrap 0, Auth 1, Lobby 2, Game 3, Loading 4.
+ *
+ * # 주의
+ * - 이전 값은 Lobby 1, Game 2, Loading 3 이었다. 이 값들을 정수로 직렬화한 카탈로그 / 씬 / 씬 전환 SO 는 한 칸씩 밀린다.
+ *   업데이트 후 카탈로그 키와 SceneKey 직렬화 필드를 다시 확인한다. Bootstrap 과 4000 이상 값은 그대로다.
+ *
+ * =============================================================================
+ */
+#endif
