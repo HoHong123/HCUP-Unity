@@ -62,6 +62,10 @@ namespace HAudio {
         [HTitle("Data Load")]
         [SerializeField]
         AssetLoadMode loadMode = AssetLoadMode.Resources;
+        // Resources 모드에서 카탈로그 경로 앞에 붙는 루트 폴더. 예: "06_Audio" -> 06_Audio/{path}/{token}
+        [HShowIf(nameof(loadMode), AssetLoadMode.Resources)]
+        [SerializeField]
+        string resourcesRoot = string.Empty;
 
         [HTitle("Default Click")]
         [HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]
@@ -92,6 +96,9 @@ namespace HAudio {
         #endregion
 
         #region Properties
+        /// <summary> Resources 모드의 루트 폴더 (Resources 기준 상대 경로). Addressables 모드에서는 쓰지 않는다. </summary>
+        public string ResourcesRoot => resourcesRoot;
+
 #if UNITY_EDITOR && ODIN_INSPECTOR
         [Title("Preview")]
         [ShowInInspector, Searchable]
@@ -501,5 +508,24 @@ namespace HAudio {
  * 1. 기준 키는 string token 단일 체계입니다. int/enum 진입점은 없습니다.
  * 2. 에디터 preview 기능은 별도 partial에서만 동작합니다.
  * =========================================================
+ */
+#endif
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 Resources 루트 설정 추가
+ *
+ * # 변경
+ * - resourcesRoot 직렬화 필드와 ResourcesRoot 속성을 추가했다. [HShowIf] 로 loadMode 가 Resources 일 때만 인스펙터에 보인다.
+ *
+ * # 이유
+ * - 카탈로그 엔트리는 path(루트 아래 디렉토리) + token(파일명) 을 쓴다. Resources 로드 키는 {루트}/{path}/{token} 이고 루트는 프로젝트 전역 값이다 (사용자 결정).
+ *
+ * # 주의
+ * - 아직 로드 키에 쓰지 않는다. 카탈로그 생성기의 path 의미 변경과 함께 로드 키에 연결한다 (AddressableNaming 4단계).
+ *
+ * =============================================================================
  */
 #endif
