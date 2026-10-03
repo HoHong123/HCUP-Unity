@@ -5,7 +5,9 @@
         "HCUP.HData",
         "HCUP.HDiagnosis",
         "HCUP.HInspector",
-        "UniTask"
+        "UniTask",
+        "Unity.Addressables",
+        "Unity.ResourceManager"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
