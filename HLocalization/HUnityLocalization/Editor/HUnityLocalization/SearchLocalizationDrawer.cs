@@ -8,13 +8,13 @@
  * + 2줄: 읽기 전용 영어 미리보기.
  *
  * 주의사항 ::
- * + Odin 이 설치되어 있으면 SearchLocalizationOdinDrawer 가 대신 그립니다.
+ * + Odin 이 설치되어 있으면 컴파일되지 않습니다 (!ODIN_INSPECTOR). SearchLocalizationOdinDrawer 가 그립니다.
  * + string 이 아닌 필드에 붙으면 오류 문구를 그립니다.
  * =========================================================
  */
 #endif
 
-#if HCUP_UNITY_LOCALIZATION
+#if HCUP_UNITY_LOCALIZATION && !ODIN_INSPECTOR
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditorInternal;
@@ -107,6 +107,19 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 Odin 환경에서 제외
+ *
+ * # 변경
+ * - 컴파일 조건을 HCUP_UNITY_LOCALIZATION && !ODIN_INSPECTOR 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 확인: 검색 버튼 2개, 미리보기 2줄. Odin 드로어의 CallNextDrawer 가 PropertyAttribute 의 Unity 드로어(이 클래스)를 다음 단계로 불러
+ *   필드 + 버튼 + 미리보기를 한 번 더 그렸다. Odin 이 있으면 이 드로어가 없어야 다음 단계가 Odin 기본 문자열 필드가 된다.
+ *
+ * # 주의
+ * - Odin 이 설치되어 있지만 특정 타입에서 Odin 그리기를 끈 경우에는 검색 없이 일반 문자열 필드로 보인다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 SearchLocalizationDrawer.cs 베이스 코드 생성
  *
