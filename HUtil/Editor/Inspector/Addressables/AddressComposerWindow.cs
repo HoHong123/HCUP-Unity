@@ -58,6 +58,7 @@ namespace HUtil.Editor.Addressables {
         const string ROW_SAME_TEXT = "-";
         const string LABEL_CHANGE_MARK = "*";
         const string ARROW = "  →  ";
+        const string EMPTY_GROUP_HINT = "has no entries. Add assets to it in Window > Asset Management > Addressables > Groups, then come back.";
 
         const int FULL_PATH_DEPTH = 0;
         const int NAME_ONLY_DEPTH = 1;
@@ -452,9 +453,20 @@ namespace HUtil.Editor.Addressables {
 
             using (var scroll = new EditorGUILayout.ScrollViewScope(previewScroll)) {
                 previewScroll = scroll.scrollPosition;
+                _DrawEmptyGroupHints(settings);
                 _DrawRuleErrors();
                 _DrawCollisions();
                 _DrawEntryTable(settings);
+            }
+        }
+
+        /// <summary> 체크된 그룹 중 엔트리가 없는 그룹을 알린다. 행이 없으면 Apply 가 꺼진 이유가 화면에 안 보이기 때문이다. </summary>
+        void _DrawEmptyGroupHints(AddressableAssetSettings settings) {
+            for (int k = 0; k < selectedGroupGuids.Count; k++) {
+                AddressableAssetGroup group = _FindGroup(settings, selectedGroupGuids[k]);
+                if (group == null || group.entries.Count > 0) continue;
+
+                EditorGUILayout.HelpBox($"'{group.Name}' {EMPTY_GROUP_HINT}", MessageType.Info);
             }
         }
 
@@ -678,6 +690,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 빈 그룹 안내
+ *
+ * # 변경
+ * - 체크된 그룹에 엔트리가 없으면 미리보기 맨 위에 이유와 할 일을 보인다.
+ *
+ * # 이유
+ * - 사용자와 함께 확인하던 중 빈 테스트 그룹을 체크했을 때 행도 안내도 없이 Apply 만 꺼져 있었다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 사용 흐름 단순화
  *
