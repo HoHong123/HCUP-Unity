@@ -41,15 +41,12 @@ namespace HUtil.Editor.Addressables {
 
         const string HOW_TO_USE =
             "1. Groups 에서 그룹 이름을 클릭합니다. 규칙이 만들어지고 Apply 대상으로 체크됩니다 (체크를 풀면 빠집니다).\n" +
-            "2. Rule 에서 주소 · 그룹 이름 · 레이블 규칙을 고칩니다. 각 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
+            "2. Rule 에서 주소 · 레이블 규칙을 고칩니다. Address 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
             "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
             "주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지입니다 (Skip 1 = 'Assets/' 만 버림). " +
             "파일 이름까지 지울 만큼 큰 Skip 은 무시하고 파일 이름은 남깁니다. File Name Only 를 켜면 파일 이름만 씁니다.";
-        const string GROUP_RENAME_CAPTION =
-            "켜면 Apply 때 Addressables 그룹 이름을 엔트리들의 공통 폴더에서 앞쪽 Skip 마디를 버린 이름으로 바꿉니다. " +
-            "예) 공통 폴더 Assets/Characters/Eliza, Skip 1, '_' → Characters_Eliza. 끄면 그룹 이름은 그대로입니다.";
         const string LABELS_CAPTION =
             "체크한 레이블이 이 그룹 엔트리들의 레이블이 됩니다. Apply 하면 체크 안 된 레이블은 엔트리에서 빠집니다. " +
             "새 레이블은 Addressables Groups 창에서 만든 뒤 돌아와 체크하세요.";
@@ -57,7 +54,6 @@ namespace HUtil.Editor.Addressables {
             "Prefix Label: 파일 이름이 이 레이블로 시작하는지 검사합니다 (예: Eliza_Attack.wav). " +
             "다르면 미리보기에 prefix 경고만 띄우고 Apply 는 막지 않습니다. 고른 레이블은 엔트리에도 붙습니다.";
         const string UNDO_WARNING = "Addressables settings are not undoable. Commit or stash your changes before Apply.";
-        const string GROUP_RENAME_NOTE = "Group renames also move the group and schema asset files.";
         const string GROUPS_HINT = "Click a name to edit. Checked groups are applied.";
         const string EMPTY_GROUP_HINT = "has no entries. Add assets to it in Window > Asset Management > Addressables > Groups, then come back.";
         const string NO_PROJECT_LABELS = "프로젝트에 Addressables 레이블이 없습니다. Addressables Groups 창에서 레이블을 만든 뒤 돌아오세요.";
@@ -67,7 +63,6 @@ namespace HUtil.Editor.Addressables {
         const string NONE_OPTION = "(none)";
         const string NO_ADDRESS_TEXT = "-";
         const string MISSING_ASSET_TEXT = "(missing asset)";
-        const string NO_GROUP_NAME_TEXT = "(cannot build: entries have no common folder)";
         const string SKIP_IGNORED_FORMAT = "Skip {0} goes past the file name. The extra part is ignored.";
         const string ISSUE_COLLISION_TEXT = "collision";
         const string ISSUE_MISSING_TEXT = "missing asset";
@@ -465,13 +460,6 @@ namespace HUtil.Editor.Addressables {
             _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file addresses.");
             if (group != null) _DrawAddressSample(group, ruleObject);
 
-            HTitleDrawer.Draw("Group Rename");
-            _DrawCaption(GROUP_RENAME_CAPTION);
-            _DrawField(rule, AddressComposerGroupRule.APPLY_GROUP_NAME_FIELD, "Rename Group", "Renames the group on Apply. " + GROUP_RENAME_NOTE);
-            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SKIP_SEGMENTS_FIELD, "Skip", "Leading segments removed from the entries' common folder. Values past the last folder are ignored.");
-            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SEPARATOR_FIELD, "Separator", "Joins group name segments. '/' and '\\' are not allowed.");
-            if (group != null) _DrawGroupNameSample(group, ruleObject);
-
             HTitleDrawer.Draw("Labels");
             _DrawCaption(LABELS_CAPTION);
             List<string> projectLabels = settings.GetLabels();
@@ -510,12 +498,6 @@ namespace HUtil.Editor.Addressables {
             if (!rule.FileNameOnly && AddressComposerNaming.IsSkipIgnored(rule.SkipSegments, segmentCount)) {
                 EditorGUILayout.LabelField(string.Format(SKIP_IGNORED_FORMAT, rule.SkipSegments), EditorStyles.wordWrappedMiniLabel);
             }
-        }
-
-        static void _DrawGroupNameSample(AddressableAssetGroup group, AddressComposerGroupRule rule) {
-            string groupName = AddressComposerPlanner.BuildGroupName(group, rule);
-            string text = rule.ApplyGroupName ? group.Name + ARROW + (groupName ?? NO_GROUP_NAME_TEXT) : group.Name + " (Rename Group is off)";
-            EditorGUILayout.LabelField("Example", text, EditorStyles.miniLabel);
         }
 
         /// <summary>
@@ -647,7 +629,7 @@ namespace HUtil.Editor.Addressables {
             }
 
             EditorGUILayout.LabelField(
-                $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · Group names {plan.GroupNameChangeCount} · " +
+                $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · " +
                 $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount}",
                 EditorStyles.miniLabel);
 
@@ -743,26 +725,6 @@ namespace HUtil.Editor.Addressables {
         void _DrawGroupHeader(AddressComposerEntryRow row) {
             EditorGUILayout.Space(SECTION_SPACE);
             EditorGUILayout.LabelField(row.GroupName, EditorStyles.boldLabel);
-
-            AddressComposerGroupRename rename = _FindRename(row.GroupGuid);
-            if (rename == null || !rename.IsEnabled) return;
-
-            string newName = rename.IsComputable ? rename.NewName : NO_GROUP_NAME_TEXT;
-            string state = rename.HasConflict ? " [conflict]" : rename.HasChange ? string.Empty : " [no change]";
-
-            Color previous = GUI.color;
-            if (rename.IsBlocking) GUI.color = BLOCKING_TINT;
-            EditorGUILayout.LabelField($"Group name: {rename.CurrentName}{ARROW}{newName}{state}", EditorStyles.miniLabel);
-            GUI.color = previous;
-        }
-
-        AddressComposerGroupRename _FindRename(string groupGuid) {
-            IReadOnlyList<AddressComposerGroupRename> renames = plan.GroupRenames;
-            for (int k = 0; k < renames.Count; k++) {
-                if (string.Equals(renames[k].GroupGuid, groupGuid, StringComparison.Ordinal)) return renames[k];
-            }
-
-            return null;
         }
 
         void _DrawEntryRow(AddressComposerEntryRow row) {
@@ -911,7 +873,7 @@ namespace HUtil.Editor.Addressables {
             if (composerSettings == null || plan == null) return "Apply";
             if (plan.BlockingCount > 0) return $"Apply (blocked by {plan.BlockingCount} issue(s): fix red rows or uncheck their groups)";
             if (!plan.HasChanges) return "Apply (nothing to change)";
-            return $"Apply ({plan.AddressChangeCount} addresses, {plan.LabelChangeCount} labels, {plan.GroupNameChangeCount} group names)";
+            return $"Apply ({plan.AddressChangeCount} addresses, {plan.LabelChangeCount} labels)";
         }
 
         void _Apply(AddressableAssetSettings settings) {
@@ -923,8 +885,7 @@ namespace HUtil.Editor.Addressables {
             }
 
             string message =
-                $"Addresses: {fresh.AddressChangeCount}\nLabels: {fresh.LabelChangeCount}\nGroup names: {fresh.GroupNameChangeCount}\n\n" +
-                $"{UNDO_WARNING}\n{GROUP_RENAME_NOTE}";
+                $"Addresses: {fresh.AddressChangeCount}\nLabels: {fresh.LabelChangeCount}\n\n{UNDO_WARNING}";
             if (!EditorUtility.DisplayDialog(WINDOW_TITLE, message, "Apply", "Cancel")) {
                 _AddLog("Apply cancelled");
                 return;
@@ -951,6 +912,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - Group Rename 섹션, 예시, 미리보기 그룹 이름 줄, Apply 문구의 그룹 이름 수를 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Address Root · Depth 를 Skip · File Name Only 로 교체
  *
