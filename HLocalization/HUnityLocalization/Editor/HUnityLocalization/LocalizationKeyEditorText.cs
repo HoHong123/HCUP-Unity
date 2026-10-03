@@ -1,103 +1,103 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 에디터에서 키 ID 가 가져올 문자열을 미리 보여주는 도우미입니다.
+ * 에디터에서 로컬라이즈 키가 가져올 영어 문자열을 미리 보여주는 도우미입니다. 파일 전체가 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
- * + 문자열 테이블 에셋을 직접 찾아 키 ID -> 키 -> 값을 돌려줍니다. 매니저와 Play 가 필요 없습니다.
- * + 프로젝트 기본 언어(Project Locale)의 테이블을 우선 쓰고, 없으면 처음 찾은 테이블을 씁니다.
+ * + 컬렉션의 영어(en) 문자열 테이블 에셋을 찾아 키 -> 값을 돌려줍니다. 매니저와 Play 가 필요 없습니다.
+ * + 테이블 참조는 컬렉션별로 캐시하고, 테이블 에셋이 바뀌면 LocalizationKeySearchCache 가 비웁니다.
  *
  * 주의사항 ::
- * + 인스펙터 미리보기 전용입니다. 런타임 조회는 UnityLocalizationManager.GetText(int) 를 씁니다.
- * + 호출마다 테이블 에셋을 찾습니다. OnValidate 처럼 값이 바뀔 때만 부릅니다.
- * + 게임 코드에서는 #if UNITY_EDITOR 안에서 호출합니다 (에디터 어셈블리).
+ * + 인스펙터 미리보기 전용입니다. 런타임 조회는 UnityLocalizationManager.GetText(string) 를 씁니다.
+ * + 키가 비었거나 테이블에 없으면 빈 문자열입니다. 영어 테이블이 없을 때만 이유를 괄호 문구로 돌려줍니다.
  *
  * 사용법 ::
- * + OnValidate 에서 preview = LocalizationKeyEditorText.GetPreviewText(keyId);
+ * + LocalizationKeyEditorText.GetPreviewText(key, collectionName)
  * =========================================================
  */
 #endif
 
+#if HCUP_UNITY_LOCALIZATION
+using System;
+using System.Collections.Generic;
 using UnityEditor;
-using UnityEngine.Localization;
-using UnityEngine.Localization.Settings;
 using UnityEngine.Localization.Tables;
 
 namespace HUnityLocalization.Editor {
     public static class LocalizationKeyEditorText {
         #region Const
-        const string DEFAULT_COLLECTION_NAME = "Localization";
+        const string PREVIEW_LOCALE_CODE = "en";
         const string STRING_TABLE_FILTER = "t:StringTable";
         #endregion
 
+        #region Fields
+        static readonly Dictionary<string, StringTable> tableByCollection = new(StringComparer.Ordinal);
+        #endregion
+
         #region Public - Preview
-        public static string GetPreviewText(int keyId) => GetPreviewText(keyId, DEFAULT_COLLECTION_NAME);
+        /// <summary> 키의 영어 문자열. 키가 비었거나 없으면 빈 문자열. </summary>
+        public static string GetPreviewText(string key, string collectionName) {
+            if (string.IsNullOrEmpty(key)) return string.Empty;
 
-        /// <summary> "[언어코드] 값" 을 돌려준다. 찾지 못하면 이유를 괄호 문구로 돌려준다. </summary>
-        public static string GetPreviewText(int keyId, string collectionName) {
-            if (keyId == LocalizationKeyId.NONE) return "(None)";
-
-            StringTable table = _FindTable(collectionName);
-            if (table == null) return $"(Table collection '{collectionName}' not found. Run the localization import.)";
-
-            string key = _FindKey(table.SharedData, keyId);
-            if (key == null) return $"(Key id {keyId} not found. The key may have been renamed or removed. Pick it again.)";
+            if (!_TryGetTable(collectionName, out StringTable table)) {
+                return $"(No '{PREVIEW_LOCALE_CODE}' table in collection '{collectionName}'. Run the localization import.)";
+            }
 
             StringTableEntry entry = table.GetEntry(key);
-            string value = entry == null ? string.Empty : entry.LocalizedValue;
-            if (string.IsNullOrEmpty(value)) return $"[{table.LocaleIdentifier.Code}] (empty value for '{key}')";
-
-            return $"[{table.LocaleIdentifier.Code}] {value}";
+            return entry == null ? string.Empty : entry.LocalizedValue ?? string.Empty;
         }
+
+        public static void Invalidate() => tableByCollection.Clear();
         #endregion
 
         #region Private - Find
-        private static StringTable _FindTable(string collectionName) {
-            Locale projectLocale = LocalizationSettings.ProjectLocale;
-            string preferredCode = projectLocale == null ? null : projectLocale.Identifier.Code;
+        private static bool _TryGetTable(string collectionName, out StringTable table) {
+            table = null;
+            if (string.IsNullOrWhiteSpace(collectionName)) return false;
 
-            StringTable fallback = null;
-            foreach (string guid in AssetDatabase.FindAssets(STRING_TABLE_FILTER)) {
-                var table = AssetDatabase.LoadAssetAtPath<StringTable>(AssetDatabase.GUIDToAssetPath(guid));
-                if (table == null || table.TableCollectionName != collectionName) continue;
-                if (table.LocaleIdentifier.Code == preferredCode) return table;
-                if (fallback == null) fallback = table;
-            }
-            return fallback;
+            // 지운 에셋은 캐시에 남아 있어도 == null 이 된다.
+            if (tableByCollection.TryGetValue(collectionName, out table) && table != null) return true;
+
+            table = _FindTable(collectionName);
+            if (table == null) return false;
+
+            tableByCollection[collectionName] = table;
+            return true;
         }
 
-        private static string _FindKey(SharedTableData sharedData, int keyId) {
-            foreach (SharedTableData.SharedTableEntry entry in sharedData.Entries) {
-                if (LocalizationKeyId.FromKey(entry.Key) == keyId) return entry.Key;
+        private static StringTable _FindTable(string collectionName) {
+            foreach (string guid in AssetDatabase.FindAssets(STRING_TABLE_FILTER)) {
+                var candidate = AssetDatabase.LoadAssetAtPath<StringTable>(AssetDatabase.GUIDToAssetPath(guid));
+                if (candidate == null || candidate.TableCollectionName != collectionName) continue;
+                if (candidate.LocaleIdentifier.Code == PREVIEW_LOCALE_CODE) return candidate;
             }
             return null;
         }
         #endregion
     }
 }
+#endif
 
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
  * =============================================================================
- * @Jason - PKH 2026.10.02 Editor 어셈블리로 이동
+ * @Jason - PKH 2026.10.03 string 키 · 영어 고정 미리보기로 전환
  *
  * # 변경
- * - Runtime 폴더(런타임 어셈블리, 파일 전체 #if UNITY_EDITOR)에서 Editor 폴더(HCUP.HUnityLocalization.Editor)로 옮겼다.
- *   네임스페이스를 HUnityLocalization.Editor 로 바꿨다.
+ * - 입력을 int 키 ID 에서 string 키로 바꿨다. 키 ID 역탐색(_FindKey)을 없앴다.
+ * - 표시 언어를 Project Locale 우선에서 영어(en) 고정으로 바꿨다. "[en]" 접두를 빼고 값만 돌려준다.
+ * - 키가 비었거나 없으면 빈 문자열을 돌려준다. 컬렉션별 테이블 참조를 캐시한다 (OnGUI 마다 FindAssets 를 피함).
+ * - 파일 전체를 HCUP_UNITY_LOCALIZATION 으로 감쌌다.
  *
  * # 이유
- * - 에디터 전용 코드는 에디터 어셈블리에 둔다 (사용자 지적). Assembly-CSharp 는 에디터 컴파일에서 에디터 어셈블리를
- *   참조하므로 게임 코드의 #if UNITY_EDITOR 블록에서 그대로 호출할 수 있다. 종전 판단(참조 불가)은 틀렸다.
+ * - 로컬라이즈 열거형 시스템 제거, [SearchLocalization] 미리보기 규격 (사용자 결정: 기본 영어, 토큰이 없으면 빈칸).
  *
  * =============================================================================
  * @Jason - PKH 2026.10.02 LocalizationKeyEditorText.cs 베이스 코드 생성
  *
  * # 목적
- * - [HDropdown] 으로 고른 키가 실제로 어떤 문자열을 가져오는지 인스펙터에서 확인한다.
- *
- * # 설계 메모
- * - 테이블 에셋은 AssetDatabase 로 찾고 런타임 테이블 타입만 쓴다.
+ * - [HDropdown] 으로 고른 키가 실제로 어떤 문자열을 가져오는지 인스펙터에서 확인한다 (사용자 요청).
  *
  * =============================================================================
  */
