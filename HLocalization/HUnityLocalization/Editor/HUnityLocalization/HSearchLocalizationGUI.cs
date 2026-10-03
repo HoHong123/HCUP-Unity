@@ -1,10 +1,10 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * [SearchLocalization] 의 검색 버튼과 미리보기 줄을 그리는 공용 도우미입니다.
+ * [HSearchLocalization] 의 검색 버튼과 미리보기 줄을 그리는 공용 도우미입니다.
  *
  * 특징 / 지원기능 ::
- * + SearchLocalizationDrawer 가 씁니다. 검색 팝업 열기와 미리보기 줄을 맡습니다.
+ * + HSearchLocalizationDrawer 가 씁니다. 검색 팝업 열기와 미리보기 줄을 맡습니다.
  * + 검색은 HInspector 의 HDropdownSearchPopup ('/' 계층, 검색어 필터)을 씁니다. 값은 키 목록의 인덱스입니다.
  *
  * 주의사항 ::
@@ -22,7 +22,7 @@ using HDiagnosis.Logger;
 using HInspector.Editor;
 
 namespace HUnityLocalization.Editor {
-    public static class SearchLocalizationGUI {
+    public static class HSearchLocalizationGUI {
         #region Const
         public const float SEARCH_BUTTON_WIDTH = 22f;
         const string SEARCH_ICON = "Search Icon";
@@ -68,6 +68,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 HSearchLocalization 으로 이름 변경
+ *
+ * # 변경
+ * - SearchLocalizationGUI 를 HSearchLocalizationGUI 로 바꿨다. 속성 · 드로어와 같이 옮겼다.
+ *
+ * # 이유
+ * - HCUP 속성 접두 H 와 "드로어 이름 = 속성 이름" 관례(HSpritePreviewAttribute / HSpritePreviewDrawer)를 맞췄다 (사용자 지시).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 미리보기를 문자열 입력으로 변경
  *
