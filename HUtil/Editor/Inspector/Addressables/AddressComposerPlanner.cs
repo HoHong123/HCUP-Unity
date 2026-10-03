@@ -75,6 +75,37 @@ namespace HUtil.Editor.Addressables {
             _MarkGroupNameConflicts(plan, groups);
             return plan;
         }
+
+        /// <summary>
+        /// 규칙 편집 화면의 예시 한 줄. 그룹의 첫 엔트리(경로 순)를 규칙으로 계산한다.
+        /// 엔트리가 없으면 false. 기준 폴더 밖이면 address 는 null 이고 true 를 돌려준다.
+        /// </summary>
+        public static bool TryBuildSample(AddressableAssetGroup group, AddressComposerGroupRule rule, out string assetPath, out string address) {
+            assetPath = string.Empty;
+            address = null;
+
+            AddressableAssetEntry first = null;
+            foreach (AddressableAssetEntry entry in group.entries) {
+                if (first == null || string.CompareOrdinal(entry.AssetPath, first.AssetPath) < 0) first = entry;
+            }
+
+            if (first == null) return false;
+
+            assetPath = first.AssetPath;
+            address = _BuildAddress(assetPath, rule);
+            return true;
+        }
+
+        /// <summary> 엔트리 공통 상위 폴더로 만든 새 그룹 이름. 만들 수 없으면 null. </summary>
+        public static string BuildGroupName(AddressableAssetGroup group, AddressComposerGroupRule rule) {
+            var containingFolders = new List<string>();
+            foreach (AddressableAssetEntry entry in group.entries) {
+                string path = entry.AssetPath;
+                containingFolders.Add(AssetDatabase.IsValidFolder(path) ? path : _GetDirectory(path));
+            }
+
+            return AddressComposerNaming.BuildGroupName(AddressComposerNaming.FindCommonFolder(containingFolders), rule);
+        }
         #endregion
 
         #region Private - Rule
@@ -116,7 +147,6 @@ namespace HUtil.Editor.Addressables {
 
             List<string> managedLabels = rule.GetManagedLabels();
             string representativeLabel = rule.RepresentativeLabel == null ? string.Empty : rule.RepresentativeLabel.Trim();
-            var containingFolders = new List<string>();
 
             List<AddressableAssetEntry> entries = new List<AddressableAssetEntry>(group.entries);
             entries.Sort((a, b) => string.CompareOrdinal(a.AssetPath, b.AssetPath));
@@ -126,9 +156,7 @@ namespace HUtil.Editor.Addressables {
                 string path = entry.AssetPath;
                 bool isFolder = AssetDatabase.IsValidFolder(path);
 
-                string newAddress = isFolder
-                    ? AddressComposerNaming.BuildFolderAddress(path, rule)
-                    : AddressComposerNaming.BuildFileAddress(path, rule);
+                string newAddress = _BuildAddress(path, rule);
 
                 AddressComposerIssueType issues = _FindRowIssues(path, isFolder, newAddress, representativeLabel);
                 List<AddressComposerLabelState> labels = _BuildLabelStates(entry, rule, managedLabels);
@@ -150,13 +178,15 @@ namespace HUtil.Editor.Addressables {
                 }
 
                 planned.Add(new RowAddresses(row, addresses));
-                containingFolders.Add(isFolder ? path : _GetDirectory(path));
             }
 
-            string commonFolder = AddressComposerNaming.FindCommonFolder(containingFolders);
-            string newGroupName = AddressComposerNaming.BuildGroupName(commonFolder, rule);
-            plan.AddGroupRename(new AddressComposerGroupRename(group.Guid, group.Name, newGroupName, rule.ApplyGroupName));
+            plan.AddGroupRename(new AddressComposerGroupRename(group.Guid, group.Name, BuildGroupName(group, rule), rule.ApplyGroupName));
         }
+
+        static string _BuildAddress(string assetPath, AddressComposerGroupRule rule) =>
+            AssetDatabase.IsValidFolder(assetPath)
+                ? AddressComposerNaming.BuildFolderAddress(assetPath, rule)
+                : AddressComposerNaming.BuildFileAddress(assetPath, rule);
 
         static AddressComposerIssueType _FindRowIssues(string path, bool isFolder, string newAddress, string representativeLabel) {
             AddressComposerIssueType issues = AddressComposerIssueType.None;
@@ -302,6 +332,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 규칙 예시 · 그룹 이름 공개 함수
+ *
+ * # 변경
+ * - TryBuildSample, BuildGroupName 을 공개했다. 창이 규칙 바로 아래에 예시 한 줄과 새 그룹 이름을 보인다.
+ * - _PlanGroup 의 주소 · 그룹 이름 계산을 같은 함수로 모았다 (_BuildAddress, BuildGroupName).
+ *
+ * # 이유
+ * - 깊이 · 구분 문자만으로는 결과를 떠올리기 어렵다는 사용자 피드백. 계산은 계획기에 두고 창은 그리기만 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerPlanner.cs 베이스 코드 생성
  *
