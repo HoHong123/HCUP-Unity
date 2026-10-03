@@ -17,6 +17,7 @@
  * 사용 ::
  * - 전환: await UnityLocalizationManager.SetLanguageAsync(LocalizationLanguage.English)
  * - 조회: UnityLocalizationManager.GetText("some.token")
+ * - 키 Id 조회: UnityLocalizationManager.GetText(keyId)  (패키지가 발급한 long Id. 생성 열거형 LocalizationKeys 가 이 값)
  * - 조합: UnityLocalizationManager.GetText("some.token", ("count", 3))
  * =========================================================
  */
@@ -131,6 +132,19 @@ namespace HUnityLocalization {
         /// <summary> 이름 있는 자리표시자를 값으로 치환한 문자열. ("count", 3) 이면 {count} 가 3 으로 바뀐다. </summary>
         public static string GetText(string token, params (string name, object value)[] values) {
             if (!_TryGetValue(token, out string source)) return token;
+
+            return _Compose(source, values);
+        }
+
+        /// <summary> 패키지 키 Id 로 조회한다. 패키지가 테이블 로드 때 만든 Id 표를 그대로 쓴다. 실패하면 빈 문자열. </summary>
+        public static string GetText(long keyId) {
+            return _TryGetManager(out UnityLocalizationManager manager) && manager._TryGetEntryValue(keyId, out string value)
+                ? value
+                : string.Empty;
+        }
+
+        public static string GetText(long keyId, params (string name, object value)[] values) {
+            if (!_TryGetManager(out UnityLocalizationManager manager) || !manager._TryGetEntryValue(keyId, out string source)) return string.Empty;
 
             return _Compose(source, values);
         }
@@ -330,6 +344,33 @@ namespace HUnityLocalization {
             return false;
         }
 
+        // StringTable.GetEntry(long) 는 테이블 로드 때 만들어진 Id 표만 본다. 키 문자열 표를 만들지 않는다.
+        private bool _TryGetEntryValue(long keyId, out string value) {
+            value = null;
+            if (table == null) {
+                HLogger.Error(
+                    $"[UnityLocalizationManager] Table '{tableName}' is not loaded yet, so key id {keyId} cannot be resolved. "
+                    + "Await SetLanguageAsync, or request the key after the manager has started.");
+                return false;
+            }
+
+            StringTableEntry entry = table.GetEntry(keyId);
+            if (entry == null) {
+                HLogger.Error(
+                    $"[UnityLocalizationManager] Key id {keyId} does not exist in table '{tableName}'. "
+                    + "The key may have been removed or the table collection recreated. Regenerate the key enum.");
+                return false;
+            }
+
+            value = entry.LocalizedValue;
+            if (!string.IsNullOrEmpty(value)) return true;
+
+            HLogger.Error(
+                $"[UnityLocalizationManager] Key '{entry.Key}' (id {keyId}) has an empty value for '{appliedLanguage}'. "
+                + "Fill the language column in the localization excel and run the import.");
+            return false;
+        }
+
         /// <summary> 이름 있는 자리표시자를 치환한다. Import 엔트리는 Smart 가 아니라 string.Format 을 쓸 수 없다. </summary>
         private static string _Compose(string source, (string name, object value)[] values) {
             if (values == null || values.Length == 0) return source;
@@ -371,6 +412,20 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 패키지 키 Id 조회 추가
+ *
+ * # 변경
+ * - GetText(long keyId), GetText(long keyId, values) 와 _TryGetEntryValue(long) 을 추가했다.
+ *
+ * # 이유
+ * - 오디오처럼 등록(문자열 테이블)과 사용(string / 열거형 / 숫자)을 나눈다 (사용자 결정). 숫자는 패키지가 키마다 발급한 Id 이며
+ *   생성 열거형 LocalizationKeys 의 값이다. 패키지의 Id 표(StringTable.m_TableEntries)를 그대로 쓰므로 역표 · 해시 · 추가 SO 가 없다.
+ * - 같은 날 제거한 GetText(int) 와 다르다. 그쪽은 해시 값이라 키 문자열로 되돌리는 런타임 역표가 필요했다.
+ *
+ * # 주의
+ * - Id 는 엑셀 Import 로 갱신하면 유지된다. 테이블 컬렉션을 지우고 다시 만들면 바뀌므로 열거형을 다시 생성한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 키 ID 조회 제거
  *
