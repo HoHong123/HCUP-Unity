@@ -5,7 +5,6 @@
  *
  * 특징 / 지원기능 ::
  * + 주소: 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지 + 구분 문자 + 확장자 제거. File Name Only 면 파일 이름만.
- * + 그룹 이름: 엔트리 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 나머지 + 그룹 구분 문자.
  * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끌 수 있습니다.
  *
  * 주의사항 ::
@@ -25,7 +24,6 @@ namespace HUtil.Editor.Addressables {
     public sealed class AddressComposerGroupRule {
         #region Const
         public const string DEFAULT_ADDRESS_SEPARATOR = "/";
-        public const string DEFAULT_GROUP_NAME_SEPARATOR = "_";
         public const int DEFAULT_SKIP_SEGMENTS = 1;
         const int NOT_FOUND = -1;
 
@@ -33,9 +31,6 @@ namespace HUtil.Editor.Addressables {
         public const string FILE_NAME_ONLY_FIELD = nameof(fileNameOnly);
         public const string ADDRESS_SEPARATOR_FIELD = nameof(addressSeparator);
         public const string STRIP_EXTENSION_FIELD = nameof(stripExtension);
-        public const string APPLY_GROUP_NAME_FIELD = nameof(applyGroupName);
-        public const string GROUP_NAME_SKIP_SEGMENTS_FIELD = nameof(groupNameSkipSegments);
-        public const string GROUP_NAME_SEPARATOR_FIELD = nameof(groupNameSeparator);
         public const string REPRESENTATIVE_LABEL_FIELD = nameof(representativeLabel);
         public const string GROUP_LABELS_FIELD = nameof(groupLabels);
         #endregion
@@ -55,14 +50,6 @@ namespace HUtil.Editor.Addressables {
         bool stripExtension = true;
 
         [SerializeField]
-        bool applyGroupName = false;
-        [Min(0)]
-        [SerializeField]
-        int groupNameSkipSegments = DEFAULT_SKIP_SEGMENTS;
-        [SerializeField]
-        string groupNameSeparator = DEFAULT_GROUP_NAME_SEPARATOR;
-
-        [SerializeField]
         string representativeLabel = string.Empty;
         [SerializeField]
         List<string> groupLabels = new();
@@ -76,9 +63,6 @@ namespace HUtil.Editor.Addressables {
         public bool FileNameOnly => fileNameOnly;
         public string AddressSeparator => addressSeparator;
         public bool StripExtension => stripExtension;
-        public bool ApplyGroupName => applyGroupName;
-        public int GroupNameSkipSegments => groupNameSkipSegments;
-        public string GroupNameSeparator => groupNameSeparator;
         public string RepresentativeLabel => representativeLabel;
         public IReadOnlyList<string> GroupLabels => groupLabels;
         #endregion
@@ -143,6 +127,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - applyGroupName · groupNameSkipSegments · groupNameSeparator 와 그 상수 · 속성을 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 기준 폴더 · 깊이를 Skip 으로 교체
  *
