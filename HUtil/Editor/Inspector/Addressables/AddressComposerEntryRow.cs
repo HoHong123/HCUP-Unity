@@ -7,7 +7,7 @@
  * + 현재 주소와 새 주소, 관리 레이블 상태, 폴더 엔트리의 파생 하위 수, 문제 플래그를 담습니다.
  *
  * 주의사항 ::
- * + 새 주소가 null 이면 기준 폴더 밖입니다. 충돌 검사에는 현재 주소로 들어갑니다.
+ * + 새 주소가 null 이면 에셋 경로가 비었습니다(에셋 없음). 충돌 검사에는 현재 주소로 들어갑니다.
  * =========================================================
  */
 #endif
@@ -20,7 +20,7 @@ namespace HUtil.Editor.Addressables {
     public sealed class AddressComposerEntryRow {
         #region Const
         const AddressComposerIssueType BLOCKING_ISSUES =
-            AddressComposerIssueType.AddressCollision | AddressComposerIssueType.OutsideBaseFolder;
+            AddressComposerIssueType.AddressCollision | AddressComposerIssueType.MissingAsset;
         #endregion
 
         #region Properties
@@ -91,6 +91,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 MissingAsset 반영
+ *
+ * # 변경
+ * - 차단 문제를 AddressCollision · MissingAsset 으로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 지적: 뒤에서 세는 깊이는 한 그룹 안에서 깊이가 다른 파일의 주소 시작점을 제각각으로 만든다. 앞에서 버릴 마디 수 하나로 통일한다 (설계 v1.6 D35).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerEntryRow.cs 베이스 코드 생성
  *
