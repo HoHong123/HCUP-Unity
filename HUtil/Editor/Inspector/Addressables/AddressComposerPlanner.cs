@@ -133,11 +133,6 @@ namespace HUtil.Editor.Addressables {
                 return false;
             }
 
-            if (!AssetDatabase.IsValidFolder(rule.BaseFolder)) {
-                plan.AddRuleError($"[{group.Name}] base folder '{rule.BaseFolder}' does not exist. Pick an existing folder.");
-                return false;
-            }
-
             if (!AddressComposerNaming.TryValidateSeparators(rule, out string error)) {
                 plan.AddRuleError($"[{group.Name}] {error}");
                 return false;
@@ -201,7 +196,7 @@ namespace HUtil.Editor.Addressables {
         static AddressComposerIssueType _FindRowIssues(string path, bool isFolder, string newAddress, string representativeLabel) {
             AddressComposerIssueType issues = AddressComposerIssueType.None;
 
-            if (newAddress == null) issues |= AddressComposerIssueType.OutsideBaseFolder;
+            if (newAddress == null) issues |= AddressComposerIssueType.MissingAsset;
 
             bool checksPrefix = !isFolder && representativeLabel.Length > 0;
             if (checksPrefix && !AddressComposerNaming.HasLabelPrefix(path, representativeLabel)) {
@@ -355,6 +350,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 기준 폴더 검사 제거
+ *
+ * # 변경
+ * - 규칙 검사에서 기준 폴더 존재 확인을 지웠다. 주소가 null 이면 MissingAsset 이다.
+ *
+ * # 이유
+ * - 사용자 지적: 뒤에서 세는 깊이는 한 그룹 안에서 깊이가 다른 파일의 주소 시작점을 제각각으로 만든다. 앞에서 버릴 마디 수 하나로 통일한다 (설계 v1.6 D35).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 레이블 1:1 동기화
  *
