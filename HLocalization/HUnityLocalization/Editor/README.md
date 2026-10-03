@@ -351,7 +351,7 @@ sequenceDiagram
     B->>C: TryMerge - 값 충돌 · 이름 충돌이면 중단
     B->>B: 정렬 - 키 서수 순 (CompareMembers)
     B->>C: BuildEnumSource(..., "long")
-    B->>P: AddExtraFiles - {Enum}Text.g.cs
+    B->>P: AddExtraFiles - LocalizationTable.g.cs
     B->>C: Write - UTF-8 BOM, ImportAsset
 ```
 
@@ -363,7 +363,7 @@ public enum LocalizationKeys : long {
     auth_checking = 3929808922,
     // ...
 }
-public static class LocalizationKeysText {
+public static class LocalizationTable {
     public static string GetText(this LocalizationKeys key) => UnityLocalizationManager.GetText((long)key);
     public static string GetText(this LocalizationKeys key, params (string name, object value)[] values) => UnityLocalizationManager.GetText((long)key, values);
 }
@@ -479,6 +479,11 @@ string fail = LocalizationKeys.auth_fail_network.GetText();
 ---
 
 ## 히스토리
+
+### 2026-10-04 :: GetText 확장 클래스 이름을 `LocalizationTable` 로 고정
+
+- 이전: 부가 파일이 `{열거형 이름}Text.g.cs` (예: `LocalizationKeysText`) 였다.
+- 현재: 클래스 · 파일 이름이 `LocalizationTable` 이다. 사용자가 생성물에서 정한 이름을 생성기가 그대로 만든다. Unity Localization 의 `UnityEngine.Localization.Tables.LocalizationTable` 과 이름이 같지만 게임 네임스페이스에 있고 `key.GetText()` 확장으로만 쓰므로 충돌하지 않는다.
 
 ### 2026-10-03 :: 키 검색 드로어와 키 열거형 생성기 추가
 
