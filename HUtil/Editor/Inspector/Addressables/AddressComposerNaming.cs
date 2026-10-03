@@ -5,8 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지. File Name Only 면 마지막 마디만.
- * + 그룹 이름 = 엔트리 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 나머지.
- * + 엔트리 공통 상위 폴더, 대표 레이블 접두 검사, 구분 문자 검증.
+ * + 대표 레이블 접두 검사, 구분 문자 검증.
  *
  * 주의사항 ::
  * + 경로 구분은 '/' 입니다 (AssetDatabase 경로 형식). 비교는 대소문자를 구분합니다.
@@ -29,7 +28,6 @@ namespace HUtil.Editor.Addressables {
         const char PATH_SEPARATOR = '/';
         const char NAME_PART_SEPARATOR = '_';
         static readonly char[] FORBIDDEN_ADDRESS_SEPARATOR_CHARS = { '[', ']' };
-        static readonly char[] FORBIDDEN_GROUP_SEPARATOR_CHARS = { '/', '\\' };
         #endregion
 
         #region Public - Address
@@ -66,36 +64,6 @@ namespace HUtil.Editor.Addressables {
         }
         #endregion
 
-        #region Public - Group Name
-        /// <summary> 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 그룹 이름. 공통 폴더가 없으면 null. </summary>
-        public static string BuildGroupName(string commonFolder, AddressComposerGroupRule rule) {
-            List<string> parts = _Split(commonFolder);
-            if (parts.Count < 1) return null;
-
-            return _JoinFrom(parts, ClampSkip(rule.GroupNameSkipSegments, parts.Count), rule.GroupNameSeparator);
-        }
-
-        /// <summary> 폴더 경로들의 공통 상위 폴더. 공통 마디가 없으면 빈 문자열. </summary>
-        public static string FindCommonFolder(IReadOnlyList<string> folders) {
-            if (folders == null || folders.Count < 1) return string.Empty;
-
-            List<string> common = _Split(folders[0]);
-            for (int k = 1; k < folders.Count; k++) {
-                List<string> parts = _Split(folders[k]);
-                int shared = 0;
-
-                while (shared < common.Count && shared < parts.Count &&
-                       string.Equals(common[shared], parts[shared], StringComparison.Ordinal)) {
-                    shared++;
-                }
-
-                common.RemoveRange(shared, common.Count - shared);
-            }
-
-            return string.Join(PATH_SEPARATOR.ToString(), common);
-        }
-        #endregion
-
         #region Public - Checks
         /// <summary> 마지막 마디는 항상 남도록 Skip 을 자른다. 0 미만은 0. </summary>
         public static int ClampSkip(int skip, int segmentCount) => Math.Max(0, Math.Min(skip, segmentCount - 1));
@@ -125,11 +93,6 @@ namespace HUtil.Editor.Addressables {
 
             if (string.IsNullOrEmpty(rule.AddressSeparator) || rule.AddressSeparator.IndexOfAny(FORBIDDEN_ADDRESS_SEPARATOR_CHARS) >= 0) {
                 error = $"Address separator '{rule.AddressSeparator}' is empty or contains '[' or ']'. Addressables rejects those in addresses. Pick another separator.";
-                return false;
-            }
-
-            if (string.IsNullOrEmpty(rule.GroupNameSeparator) || rule.GroupNameSeparator.IndexOfAny(FORBIDDEN_GROUP_SEPARATOR_CHARS) >= 0) {
-                error = $"Group name separator '{rule.GroupNameSeparator}' is empty or contains '/' or '\\'. Addressables replaces those with '-'. Pick another separator.";
                 return false;
             }
 
@@ -163,6 +126,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - BuildGroupName, FindCommonFolder, 그룹 구분 문자 검사를 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 앞에서 버릴 마디 수(Skip) 하나로 통일
  *
