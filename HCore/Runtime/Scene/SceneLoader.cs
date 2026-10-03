@@ -8,6 +8,7 @@
  * 3. 필요에 따라, 로딩씬 호출
  * 4. 카탈로그 항목이 Addressable 이면 어드레서블 주소로 로드 (빌드 제외 / 원격 콘텐츠). 이름 기반 API 도 카탈로그를 거쳐 같은 경로를 탑니다
  *    Addressables 패키지가 있을 때만 컴파일됩니다 (HCUP_ADDRESSABLES). 없으면 Addressable 항목은 에러 로그 후 실패합니다
+ * 5. 어드레서블 씬의 다운로드 크기 확인과 미리 받기 (GetDownloadSizeAsync / DownloadSceneAsync). 씬은 로드하지 않습니다
  * + 로딩씬 종료 여부는 목표 씬 호출 후, 해당 씬 초기화가 끝나는 시점을 개발자가 결정하여 종료해야 합니다.
  * =========================================================
  */
@@ -120,36 +121,12 @@ namespace HCore.Scene {
                 AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(location.AddressKey, mode, activateOnLoad: false);
                 bool isActivated;
                 try {
-                    await _WaitAddressableLoadAsync(handle, location.AddressKey, onProgress);
+                    await _WaitAddressableOperationAsync(handle, location.AddressKey, onProgress);
                 }
                 finally {
                     isActivated = await _ActivateAddressableSceneAsync(handle, location);
                 }
                 return isActivated;
-            }
-
-            // 진행률은 원격 번들 다운로드를 포함한다. Addressables 로드는 취소할 수 없어 멈춤은 경고만 반복한다.
-            // 중도 포기하면 늦게 끝난 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
-            private static async UniTask _WaitAddressableLoadAsync(AsyncOperationHandle<SceneInstance> handle, string addressKey, Action<float> onProgress) {
-                float lastReported = PROGRESS_NOT_REPORTED;
-                float lastProgressTime = Time.realtimeSinceStartup;
-                while (!handle.IsDone) {
-                    float progress = handle.PercentComplete;
-                    float now = Time.realtimeSinceStartup;
-                    if (progress != lastReported) {
-                        lastReported = progress;
-                        lastProgressTime = now;
-                        onProgress?.Invoke(progress);
-                    }
-                    else if (now - lastProgressTime >= ADDRESSABLE_STALL_WARNING_SECONDS) {
-                        lastProgressTime = now;
-                        HLogger.Warning(
-                            $"[SceneLoader] Addressable scene '{addressKey}' has made no progress for {ADDRESSABLE_STALL_WARNING_SECONDS}s at {progress:P0}. " +
-                            $"The load lock is held until Addressables completes or fails the request. Set Request Timeout on the scene's Addressables group (0 means no timeout) so stalled downloads fail.");
-                    }
-                    await UniTask.Yield();
-                }
-                if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(PROGRESS_COMPLETE);
             }
 
             private static async UniTask<bool> _ActivateAddressableSceneAsync(AsyncOperationHandle<SceneInstance> handle, SceneLocation location) {
@@ -208,6 +185,7 @@ namespace HCore.Scene {
         #region Const
         const float PROGRESS_NOT_REPORTED = -1f;
         const float PROGRESS_COMPLETE = 1f;
+        const long NO_DOWNLOAD_BYTES = 0;
         // Unity 씬 로드는 allowSceneActivation 이 false 면 이 값에서 멈춘다.
         const float SCENE_ACTIVATION_READY_PROGRESS = 0.9f;
 #if HCUP_ADDRESSABLES
@@ -382,6 +360,35 @@ namespace HCore.Scene {
         }
         #endregion
 
+        #region Download API
+        /// <summary>
+        /// SceneKey 의 씬을 로드하기 전에 받아야 할 바이트 수를 돌려줍니다. 빌드 목록 씬과 이미 캐시된 번들은 0 입니다.
+        /// 확인에 실패하면 null 이며 원인은 로그로 남깁니다.
+        /// </summary>
+        public static UniTask<long?> GetDownloadSizeAsync(SceneKey key) {
+            var sceneRef = _ResolveSceneRef(key);
+            if (sceneRef == null) return UniTask.FromResult<long?>(null);
+            if (!sceneRef.IsAddressable) return UniTask.FromResult<long?>(NO_DOWNLOAD_BYTES);
+
+            return _GetAddressableDownloadSizeAsync(sceneRef.AddressKey);
+        }
+
+        /// <summary>
+        /// SceneKey 의 씬이 쓰는 번들을 미리 받아 캐시에 둡니다. 씬은 로드하지 않고, 받은 번들은 메모리에서 해제합니다.
+        /// 씬 로드 잠금을 쓰지 않으므로 다른 씬에 머무는 동안 받을 수 있습니다. 빌드 목록 씬은 받을 것이 없어 바로 true 입니다.
+        /// </summary>
+        public static UniTask<bool> DownloadSceneAsync(SceneKey key, Action<float> onProgress = null) {
+            var sceneRef = _ResolveSceneRef(key);
+            if (sceneRef == null) return UniTask.FromResult(false);
+            if (!sceneRef.IsAddressable) {
+                onProgress?.Invoke(PROGRESS_COMPLETE);
+                return UniTask.FromResult(true);
+            }
+
+            return _DownloadAddressableSceneAsync(sceneRef.AddressKey, onProgress);
+        }
+        #endregion
+
         #region Private - Load
         private static UniTask<bool> _ReloadActiveSceneAsync(
             Action<float> onProgress,
@@ -524,6 +531,66 @@ namespace HCore.Scene {
             return hasLocation;
         }
 
+        private static async UniTask<long?> _GetAddressableDownloadSizeAsync(string addressKey) {
+            AsyncOperationHandle<long> handle = Addressables.GetDownloadSizeAsync(addressKey);
+            while (!handle.IsDone) await UniTask.Yield();
+
+            long? downloadBytes = handle.Status == AsyncOperationStatus.Succeeded ? handle.Result : null;
+            if (downloadBytes == null) {
+                HLogger.Error(
+                    $"[SceneLoader] Download size of Addressable scene '{addressKey}' could not be checked: {_DescribeException(handle.OperationException)}. " +
+                    $"Check the address in the scene catalog and that the Addressables content catalog is reachable.");
+            }
+            Addressables.Release(handle);
+            return downloadBytes;
+        }
+
+        // autoReleaseHandle 를 끄고 상태를 읽은 뒤 직접 해제한다. 원격 번들 캐시(기본 켜짐) 가 있으면 해제해도 받은 번들은 디스크에 남는다.
+        // onProgress 예외로 빠져나가도 진행 중인 핸들을 해제하지 않도록 finally 에서 완료를 기다린다.
+        private static async UniTask<bool> _DownloadAddressableSceneAsync(string addressKey, Action<float> onProgress) {
+            AsyncOperationHandle handle = Addressables.DownloadDependenciesAsync(addressKey, autoReleaseHandle: false);
+            bool isSucceeded;
+            try {
+                await _WaitAddressableOperationAsync(handle, addressKey, onProgress);
+            }
+            finally {
+                while (!handle.IsDone) await UniTask.Yield();
+
+                isSucceeded = handle.Status == AsyncOperationStatus.Succeeded;
+                if (!isSucceeded) {
+                    HLogger.Error(
+                        $"[SceneLoader] Download of Addressable scene '{addressKey}' failed: {_DescribeException(handle.OperationException)}. " +
+                        $"Check the network, the remote load path of the scene's Addressables group, and that the content is built and uploaded.");
+                }
+                Addressables.Release(handle);
+            }
+            return isSucceeded;
+        }
+
+        // 진행률은 원격 번들 다운로드를 포함한다. Addressables 작업은 취소할 수 없어 멈춤은 경고만 반복한다.
+        // 중도 포기하면 늦게 끝난 씬 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
+        private static async UniTask _WaitAddressableOperationAsync(AsyncOperationHandle handle, string addressKey, Action<float> onProgress) {
+            float lastReported = PROGRESS_NOT_REPORTED;
+            float lastProgressTime = Time.realtimeSinceStartup;
+            while (!handle.IsDone) {
+                float progress = handle.PercentComplete;
+                float now = Time.realtimeSinceStartup;
+                if (progress != lastReported) {
+                    lastReported = progress;
+                    lastProgressTime = now;
+                    onProgress?.Invoke(progress);
+                }
+                else if (now - lastProgressTime >= ADDRESSABLE_STALL_WARNING_SECONDS) {
+                    lastProgressTime = now;
+                    HLogger.Warning(
+                        $"[SceneLoader] Addressable operation for '{addressKey}' has made no progress for {ADDRESSABLE_STALL_WARNING_SECONDS}s at {progress:P0}. " +
+                        $"It cannot be cancelled and ends only when Addressables completes or fails the request. Set Request Timeout on the scene's Addressables group (0 means no timeout) so stalled downloads fail.");
+                }
+                await UniTask.Yield();
+            }
+            if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(PROGRESS_COMPLETE);
+        }
+
         // 초기화 전 체인 로드는 래퍼 예외 메시지만 남긴다. 가장 안쪽 원인을 함께 적는다.
         private static string _DescribeException(Exception exception) {
             if (exception == null) return "no exception was reported";
@@ -533,6 +600,16 @@ namespace HCore.Scene {
         }
 #else
         private static UniTask<bool> _HasAddressableSceneAsync(string addressKey) {
+            _ReportAddressablesMissing(addressKey);
+            return UniTask.FromResult(false);
+        }
+
+        private static UniTask<long?> _GetAddressableDownloadSizeAsync(string addressKey) {
+            _ReportAddressablesMissing(addressKey);
+            return UniTask.FromResult<long?>(null);
+        }
+
+        private static UniTask<bool> _DownloadAddressableSceneAsync(string addressKey, Action<float> onProgress) {
             _ReportAddressablesMissing(addressKey);
             return UniTask.FromResult(false);
         }
@@ -550,6 +627,21 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 어드레서블 씬 미리 받기
+ *
+ * # 변경
+ * - GetDownloadSizeAsync (남은 다운로드 바이트, 실패 시 null) 와 DownloadSceneAsync (의존 번들을 받아 캐시에 두고 해제) 를 추가했다.
+ * - 멈춤 경고 루프를 _WaitAddressableOperationAsync 로 일반화해 씬 로드와 다운로드가 함께 쓴다.
+ *
+ * # 이유
+ * - 원격 씬을 로드 시점에 처음 받으면 전환이 다운로드 시간만큼 늦어진다. 앞 씬에 머무는 동안 받아 둘 수 있어야 한다.
+ *
+ * # 주의
+ * - 다운로드는 씬 로드 잠금(isLoading) 을 쓰지 않는다. 같은 번들을 받는 중에 씬을 로드하면 Addressables 가 같은 작업을 공유한다.
+ * - 받은 번들이 디스크에 남는 것은 그룹의 원격 번들 캐시(UseAssetBundleCache, 기본 true) 가 켜져 있을 때다.
+ * - 원격 카탈로그 갱신(CheckForCatalogUpdates / UpdateCatalogs) 은 이 클래스가 하지 않는다. 앱 시작 흐름에서 먼저 처리한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 어드레서블 경로 점검 반영 (선택 의존, 사전 검사, 진단)
  *
