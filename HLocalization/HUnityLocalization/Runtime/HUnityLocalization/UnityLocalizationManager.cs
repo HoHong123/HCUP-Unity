@@ -17,14 +17,12 @@
  * 사용 ::
  * - 전환: await UnityLocalizationManager.SetLanguageAsync(LocalizationLanguage.English)
  * - 조회: UnityLocalizationManager.GetText("some.token")
- * - 키 ID 조회: UnityLocalizationManager.GetText(keyId)  (LocalizationKeyId 규칙의 int. 생성 열거형 / [HDropdown] 필드)
  * - 조합: UnityLocalizationManager.GetText("some.token", ("count", 3))
  * =========================================================
  */
 #endif
 
 using System;
-using System.Collections.Generic;
 using System.Text;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -63,10 +61,6 @@ namespace HUnityLocalization {
         StringTable table;
         string cachedLocaleCode;
         LocalizationLanguage? appliedLanguage;
-
-        // 키 ID -> 키 역표. 공유 키 목록(SharedData)이 바뀔 때만 다시 만든다.
-        Dictionary<int, string> keyById;
-        SharedTableData keyMapSource;
         #endregion
 
         #region Events
@@ -106,8 +100,6 @@ namespace HUnityLocalization {
             LocalizationSettings.SelectedLocaleChanged -= _OnSelectedLocaleChanged;
             table = null;
             cachedLocaleCode = null;
-            keyById = null;
-            keyMapSource = null;
         }
 
         void Start() {
@@ -141,14 +133,6 @@ namespace HUnityLocalization {
             if (!_TryGetValue(token, out string source)) return token;
 
             return _Compose(source, values);
-        }
-
-        /// <summary> 키 ID(LocalizationKeyId) 의 현재 언어 문자열. 실패 시 빈 문자열을 반환하고 원인을 로그로 남긴다. </summary>
-        public static string GetText(int keyId) {
-            if (!_TryGetManager(out UnityLocalizationManager manager)) return string.Empty;
-            if (!manager._TryResolveKey(keyId, out string key)) return string.Empty;
-
-            return GetText(key);
         }
         #endregion
 
@@ -346,46 +330,6 @@ namespace HUnityLocalization {
             return false;
         }
 
-        private bool _TryResolveKey(int keyId, out string key) {
-            key = null;
-            if (keyId == LocalizationKeyId.NONE) {
-                HLogger.Error(
-                    "[UnityLocalizationManager] Key id 0 (none) was requested. "
-                    + "Pick a key in the inspector dropdown or pass a generated key enum value.");
-                return false;
-            }
-
-            if (table == null) {
-                HLogger.Error(
-                    $"[UnityLocalizationManager] Table '{tableName}' is not loaded yet, so key id {keyId} cannot be resolved. "
-                    + "Await SetLanguageAsync, or request the key after the manager has started.");
-                return false;
-            }
-
-            _EnsureKeyMap(table.SharedData);
-            if (keyById.TryGetValue(keyId, out key)) return true;
-
-            HLogger.Error(
-                $"[UnityLocalizationManager] Key id {keyId} does not match any key in table '{tableName}'. "
-                + "The key may have been renamed or removed. Regenerate the key enum or pick the key again.");
-            return false;
-        }
-
-        private void _EnsureKeyMap(SharedTableData sharedData) {
-            if (keyById != null && ReferenceEquals(keyMapSource, sharedData)) return;
-
-            keyById = new Dictionary<int, string>(sharedData.Entries.Count);
-            keyMapSource = sharedData;
-            foreach (SharedTableData.SharedTableEntry entry in sharedData.Entries) {
-                int id = LocalizationKeyId.FromKey(entry.Key);
-                if (keyById.TryAdd(id, entry.Key)) continue;
-
-                HLogger.Error(
-                    $"[UnityLocalizationManager] Keys '{keyById[id]}' and '{entry.Key}' share key id {id}. "
-                    + "Rename one of them in the localization excel. The first key is used.");
-            }
-        }
-
         /// <summary> 이름 있는 자리표시자를 치환한다. Import 엔트리는 Smart 가 아니라 string.Format 을 쓸 수 없다. </summary>
         private static string _Compose(string source, (string name, object value)[] values) {
             if (values == null || values.Length == 0) return source;
@@ -427,6 +371,17 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 키 ID 조회 제거
+ *
+ * # 변경
+ * - GetText(int keyId), _TryResolveKey, _EnsureKeyMap 과 역표 필드(keyById, keyMapSource)를 제거했다.
+ *
+ * # 이유
+ * - 역표는 런타임 첫 조회 때 전체 키를 해시해 만든다. 키가 늘수록 초기화 CPU 를 쓴다 (사용자 지적).
+ * - 열거형은 에디터 편의일 뿐인데 문자열 키로 되돌리려면 역표를 빌드에 들고 있어야 한다. 로컬라이즈 열거형 시스템 전면 제거 (사용자 결정).
+ * - 키 선택 편의는 에디터 전용 [SearchLocalization] 이 맡는다. 조회는 GetText(string) 하나다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 키 ID 조회 추가
  *
