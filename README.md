@@ -151,7 +151,7 @@ flowchart TD
 |---|---|
 | Unity | 최소 2021.3 (10개 `package.json` 의 `unity` 필드). 6000.3 에서 개발·검증 |
 | UniTask | 런타임 다수가 참조. `UniTask.Addressables`, `UniTask.TextMeshPro` 포함 |
-| Addressables / ResourceManager | `HResource`, `HcupLocalization`, `HInspector.Editor`, `HUtil.Editor`, `HDialogue.Editor`. `HUnityLocalization` 은 `ResourceManager` 만 |
+| Addressables / ResourceManager | `HResource`, `HcupLocalization`, `HInspector.Editor`, `HUtil.Editor`, `HDialogue.Editor`. `HUnityLocalization` 은 `ResourceManager` 만. `HCore` 는 선택 (`versionDefines` 로 패키지가 있을 때만 어드레서블 씬 로드를 컴파일) |
 | TextMeshPro | `HUI`, `HDialogue`, `HUnityLocalization.Editor` |
 | Input System | `HDialogue` |
 | DOTween | `HUI` 가 `DOTween.Modules` 를 asmdef 로 직접 참조한다. **선택이 아니라 필수다** |
@@ -198,6 +198,11 @@ flowchart TD
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: HCore 에 선택적 Addressables 참조 추가
+
+- 이전: 요구 사항 표의 Addressables 사용처에 `HCore` 가 없었다 (2026-08-07 에 근거 없는 참조를 제거).
+- 현재: `HCore` 가 씬 카탈로그의 어드레서블 항목을 위해 `Unity.Addressables` / `Unity.ResourceManager` 를 참조한다. 해당 코드는 `HCUP_ADDRESSABLES`(versionDefines) 로 감싸 패키지 없이도 컴파일되므로 필수 의존은 아니다.
 
 ### 2026-09-17 :: HUnityLocalization 에 런타임 어셈블리 추가
 
