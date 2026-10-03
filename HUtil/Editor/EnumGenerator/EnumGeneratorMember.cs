@@ -17,12 +17,12 @@ namespace HUtil.Editor.EnumGenerator {
     public readonly struct EnumGeneratorMember {
         #region Properties
         public string RawName { get; }
-        public int Value { get; }
+        public long Value { get; }
         public string Source { get; }
         #endregion
 
         #region Constructors
-        public EnumGeneratorMember(string rawName, int value, string source) {
+        public EnumGeneratorMember(string rawName, long value, string source) {
             RawName = rawName;
             Value = value;
             Source = source;
@@ -34,6 +34,15 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 값 타입을 long 으로 확장
+ *
+ * # 변경
+ * - 원소 값을 int 에서 long 으로 넓혔다.
+ *
+ * # 이유
+ * - 로컬라이즈 파생은 패키지가 발급한 키 Id(long)를 열거형 값으로 쓴다. 실제 키 608개 모두 int 범위를 넘는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 EnumGeneratorMember.cs 베이스 코드 생성
  *
