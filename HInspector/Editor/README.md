@@ -39,7 +39,7 @@
 | `Inspector/HTitleDrawer.cs` | 96 | `HTitle` 시각 규격(볼드 라벨 + 1px 구분선)의 public 진입점 |
 | `Inspector/HDropdownSourceRegistry.cs` | 132 | `[HDropdown]` 목록 등록소 (public static). `HDropdownOption` 구조체 포함 |
 | `Inspector/HDropdownField.cs` | 275 | `[HDropdown]` 필드 그리기 (public static). "Missing (값)" 표시 + 선택값 쓰기 |
-| `Inspector/HDropdownSearchPopup.cs` | 466 | `PopupWindowContent` 기반 검색 + 계층 목록 팝업 (internal) |
+| `Inspector/HDropdownSearchPopup.cs` | 475 | `PopupWindowContent` 기반 검색 + 계층 목록 팝업 (public. `HCUP.HUnityLocalization.Editor` 의 키 검색이 재사용) |
 | `Inspector/HDropdownValidator.cs` | 266 | 프리팹·ScriptableObject·열린 씬의 `[HDropdown]` 값 전수 점검 메뉴 |
 
 ---
@@ -334,6 +334,11 @@ IMGUI 는 한 프레임에 Layout/Repaint 이벤트로 `OnInspectorGUI` 를 최�
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: `HDropdownSearchPopup` 공개
+
+- 이전: `internal sealed class` 였다.
+- 현재: `public sealed class` 다. `HCUP.HUnityLocalization.Editor` 의 `[SearchLocalization]` 드로어가 같은 검색 팝업을 쓴다 (값 자리에 키 목록 인덱스를 넣는다).
 
 ### 2026-09-04 :: HDropdown 비-Odin 경로를 검색 팝업으로 교체
 
