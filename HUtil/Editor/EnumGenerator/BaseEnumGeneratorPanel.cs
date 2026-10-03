@@ -77,6 +77,8 @@ namespace HUtil.Editor.EnumGenerator {
         protected virtual void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) { }
         protected virtual void OnSettingsChanged() { }
         protected virtual void OnGenerated() { }
+        /// <summary> 열거형 바탕 타입 (예: "long"). null 이면 기본 int. </summary>
+        protected virtual string EnumUnderlyingType => null;
         protected virtual int CompareMembers(EnumGeneratorMember a, EnumGeneratorMember b) => a.Value.CompareTo(b.Value);
         #endregion
 
@@ -276,7 +278,7 @@ namespace HUtil.Editor.EnumGenerator {
 
             members.Sort(CompareMembers);
             var files = new List<EnumGeneratorFile> {
-                new(settings.EnumTypeName, EnumGeneratorCore.BuildEnumSource(members, settings.NamespaceName, settings.EnumTypeName, EnumSummary, HeaderLines)),
+                new(settings.EnumTypeName, EnumGeneratorCore.BuildEnumSource(members, settings.NamespaceName, settings.EnumTypeName, EnumSummary, HeaderLines, EnumUnderlyingType)),
             };
             AddExtraFiles(settings.NamespaceName, settings.EnumTypeName, files);
             List<string> paths = EnumGeneratorCore.Write(outputPath, files);
@@ -311,6 +313,15 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 열거형 바탕 타입 훅 추가
+ *
+ * # 변경
+ * - EnumUnderlyingType 훅을 추가했다. 기본 null(int). 로컬라이즈 파생은 "long".
+ *
+ * # 이유
+ * - 로컬라이즈 열거형 값 = 패키지 키 Id(long). 공용 생성기 확장 (사용자 결정: 오디오 구조로 로컬라이즈 열거형 구축).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 BaseEnumGeneratorPanel.cs 베이스 코드 생성
  *
