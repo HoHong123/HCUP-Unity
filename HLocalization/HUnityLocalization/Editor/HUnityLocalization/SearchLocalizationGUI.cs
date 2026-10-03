@@ -1,0 +1,81 @@
+#if UNITY_EDITOR
+/* =========================================================
+ * @Jason - PKH
+ * [SearchLocalization] 의 검색 버튼과 미리보기 줄을 그리는 공용 도우미입니다.
+ *
+ * 특징 / 지원기능 ::
+ * + IMGUI 드로어와 Odin 드로어가 같은 그리기 코드를 씁니다.
+ * + 검색은 HInspector 의 HDropdownSearchPopup ('/' 계층, 검색어 필터)을 씁니다. 값은 키 목록의 인덱스입니다.
+ *
+ * 주의사항 ::
+ * + 선택 콜백은 GUI 주기 밖에서 불립니다. 호출자가 값을 직렬화 대상에 반영합니다.
+ * =========================================================
+ */
+#endif
+
+#if HCUP_UNITY_LOCALIZATION
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+using HDiagnosis.Logger;
+using HInspector.Editor;
+
+namespace HUnityLocalization.Editor {
+    public static class SearchLocalizationGUI {
+        #region Const
+        public const float SEARCH_BUTTON_WIDTH = 22f;
+        const string SEARCH_ICON = "Search Icon";
+        const string SEARCH_TOOLTIP = "Search localization keys";
+        const string PREVIEW_LABEL = "Preview (en)";
+        const int SEARCH_THRESHOLD = 0;
+        const int NOT_FOUND_INDEX = -1;
+        #endregion
+
+        #region Public - Draw
+        public static void DrawSearchButton(Rect rect, string currentKey, string collectionName, Action<string> onPicked) {
+            GUIContent content = EditorGUIUtility.IconContent(SEARCH_ICON);
+            content.tooltip = SEARCH_TOOLTIP;
+            if (!GUI.Button(rect, content, EditorStyles.miniButton)) return;
+
+            if (!LocalizationKeySearchCache.TryGetKeys(collectionName, out IReadOnlyList<string> keys, out string error)) {
+                HLogger.Error(error);
+                return;
+            }
+
+            var options = new List<HDropdownOption>(keys.Count);
+            int currentIndex = NOT_FOUND_INDEX;
+            for (int k = 0; k < keys.Count; k++) {
+                options.Add(new HDropdownOption(k, LocalizationKeySearchCache.ToLabel(keys[k])));
+                if (keys[k] == currentKey) currentIndex = k;
+            }
+
+            var popup = new HDropdownSearchPopup(options, false, SEARCH_THRESHOLD, currentIndex, rect.width, picked => onPicked(keys[picked]));
+            PopupWindow.Show(rect, popup);
+        }
+
+        public static void DrawPreview(Rect rect, string key, string collectionName) {
+            using (new EditorGUI.DisabledScope(true)) {
+                EditorGUI.TextField(rect, PREVIEW_LABEL, LocalizationKeyEditorText.GetPreviewText(key, collectionName));
+            }
+        }
+        #endregion
+    }
+}
+#endif
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 SearchLocalizationGUI.cs 베이스 코드 생성
+ *
+ * # 목적
+ * - [SearchLocalization] 을 IMGUI 와 Odin 두 렌더 경로에서 같은 모양으로 그린다. Odin 설치 환경에서는 IMGUI 드로어가 불리지 않는다.
+ *
+ * # 설계 메모
+ * - 검색 팝업은 새로 만들지 않고 HDropdownSearchPopup 을 재사용했다. int 값 자리에 키 목록 인덱스를 넣는다.
+ *
+ * =============================================================================
+ */
+#endif
