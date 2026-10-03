@@ -11,7 +11,7 @@
 
 에디터 전용 도구 네 갈래를 담는다.
 
-1. **Address Composer** - Addressables 엔트리 주소 · 레이블 · 그룹 이름을 그룹별 규칙으로 맞추는 창. 미리보기에서 충돌을 막고 Apply 한다.
+1. **Address Composer** - Addressables 엔트리 주소 · 레이블을 그룹별 규칙으로 맞추는 창. 미리보기에서 충돌을 막고 Apply 한다.
 2. **열거형 생성기 슈퍼클래스** - 카탈로그 SO 목록에서 C# 열거형 파일을 생성하는 패널 골조와 공통 규칙. 파생은 원소 수집과 부가 파일만 구현한다.
 3. **`EditorAssetFinder`** - 프로젝트에 1개만 두는 설정 에셋 찾기. 열거형 생성기 설정과 Composer 설정이 같이 쓴다.
 4. **`StableHash`** - 실행 환경과 무관하게 같은 값을 내는 문자열 해시 (FNV-1a 32). 에디터 어셈블리에 있어 런타임 코드에서 부를 수 없다.
@@ -20,14 +20,14 @@
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressComposerWindow.cs` | 1018 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 988 | 메뉴 `HCUP/Addressables/Address Composer` |
 | `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
-| `Inspector/Addressables/AddressComposerGroupRule.cs` | 177 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블) |
+| `Inspector/Addressables/AddressComposerGroupRule.cs` | 170 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블) |
 | `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
-| `Inspector/Addressables/AddressComposerNaming.cs` | 190 | 주소 · 그룹 이름 계산, 접두 검사, 구분 문자 검증 (순수 함수) |
-| `Inspector/Addressables/AddressComposerPlanner.cs` | 397 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
-| `Inspector/Addressables/AddressComposerApplier.cs` | 128 | 계획 반영 |
-| `Inspector/Addressables/AddressComposerPlan.cs` 외 7개 | 37~110 | 계획 데이터 (`EntryRow`, `GroupRename`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`), 그룹 정렬 `GroupSortType` |
+| `Inspector/Addressables/AddressComposerNaming.cs` | 162 | 주소 계산, 접두 검사, 구분 문자 검증 (순수 함수) |
+| `Inspector/Addressables/AddressComposerPlanner.cs` | 349 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
+| `Inspector/Addressables/AddressComposerApplier.cs` | 114 | 계획 반영 |
+| `Inspector/Addressables/AddressComposerPlan.cs` 외 6개 | 34~111 | 계획 데이터 (`EntryRow`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`), 그룹 정렬 `GroupSortType` |
 | `Util/EditorAssetFinder.cs` | 56 | `FindFirst<T>(logTag)` |
 | `EnumGenerator/BaseEnumGeneratorPanel.cs` | 338 | 열거형 생성 패널 골조 (`[Serializable]` 추상 클래스). 호스트 `EditorWindow` 가 `Draw(owner)` 를 부른다 |
 | `EnumGenerator/BaseEnumGeneratorSettingsSO.cs` | 115 | 대상 SO 목록 + 출력 폴더 · 네임스페이스 · 열거형 이름 (추상 SO) |
@@ -44,26 +44,23 @@
 
 1. 메뉴 `HCUP/Addressables/Address Composer` 를 연다. 처음이면 **Create Settings Asset...** 으로 설정 에셋을 만든다 (프로젝트당 1개).
 2. **1. Groups** 에서 그룹 이름을 클릭한다. 규칙이 만들어지고(엔트리에 지금 붙은 레이블이 체크된 상태) Apply 대상에 들어간다. 체크를 풀면 대상에서 빠진다. 목록은 접고 정렬(Order / Name / Checked / HasRule)할 수 있다. 읽기 전용 그룹은 클릭해도 규칙이 생기지 않는다.
-3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. 각 섹션의 Example 줄이 결과를 바로 보인다.
+3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. Address 섹션의 Example 줄이 결과를 바로 보인다.
    - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. File Name Only, Separator, Strip Extension. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
-   - **Group Rename**: 켜면 Apply 때 그룹 이름을 엔트리 공통 폴더에서 앞쪽 Skip 마디를 버린 이름으로 바꾼다.
    - **Labels**: 프로젝트 레이블 토글. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
 4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬, 아래 손잡이로 높이 조절). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다.
 5. 창 맨 아래 **Apply** 를 누르고 확인 대화상자에서 Apply 한다. 결과는 Apply 위 로그에 쌓인다. Undo 되지 않으니 먼저 커밋한다.
 
 ### 이름 규칙
 
-규칙 하나가 엔트리 주소와 그룹 이름을 만든다. 둘 다 **앞에서 버릴 마디 수(Skip)** 로 시작점을 정해 그룹 안 모든 파일이 같은 위치부터 시작한다.
+규칙이 엔트리 주소를 만든다. **앞에서 버릴 마디 수(Skip)** 로 시작점을 정해 그룹 안 모든 파일이 같은 위치부터 시작한다.
 
 | 대상 | 계산 | 코드 |
 |---|---|---|
 | 파일 엔트리 주소 | 에셋 경로 → 확장자 제거(선택) → 앞쪽 `Skip` 마디 버림 (File Name Only 면 마지막 마디만) → `Separator` 로 잇기 | `AddressComposerNaming.cs:37` |
 | 폴더 엔트리 주소 | 같은 계산. 확장자 제거 없음 | `:50` |
-| 그룹 이름 | 엔트리들의 공통 상위 폴더 → 앞쪽 `Group Skip` 마디 버림 → `Group Separator` 로 잇기 | `:71` |
 
-- Skip 이 마지막 마디(파일 이름 또는 마지막 폴더)까지 지울 만큼 크면 넘치는 만큼 무시한다 (`ClampSkip`, `:101`).
+- Skip 이 마지막 마디(파일 이름 또는 마지막 폴더)까지 지울 만큼 크면 넘치는 만큼 무시한다 (`ClampSkip`, `:69`).
 - 예: `Assets/Characters/Eliza/Sounds/Eliza_hit.mp3` 는 Skip 1 → `Characters/Eliza/Sounds/Eliza_hit`, Skip 2 → `Eliza/Sounds/Eliza_hit`, Skip 99 → `Eliza_hit`.
-- 그룹 이름: 공통 상위 `Assets/Characters/Eliza`, Skip 1, `_` → `Characters_Eliza`.
 - 오디오 로드 키 `{path}/{token}` 은 Skip 을 오디오 루트까지로 두어 만든다.
 
 ### 흐름
@@ -78,41 +75,39 @@ sequenceDiagram
 
     W->>P: Build(settings, composer, 선택 그룹) - Layout 이벤트에서만
     P->>S: groups / entries / GatherAllAssets(폴더)
-    P->>N: BuildFileAddress / BuildFolderAddress / BuildGroupName
-    P-->>W: AddressComposerPlan (행, 그룹 이름, 충돌, 규칙 오류)
+    P->>N: BuildFileAddress / BuildFolderAddress
+    P-->>W: AddressComposerPlan (행, 충돌, 규칙 오류)
     W->>W: 미리보기 표, 레이블 토글 (설정 에셋에 엔트리 예외 기록)
     W->>P: Apply 직전 Build 다시
     W->>W: DisplayDialog (Undo 불가 안내)
     W->>A: Apply(settings, plan)
-    A->>S: SetAddress(a, false) / SetLabel(l, v, true, false) / group.Name
+    A->>S: SetAddress(a, false) / SetLabel(l, v, true, false)
     A->>S: SetDirty(BatchModification) 1회 + SaveAssets
 ```
 
-**경계는 계획 객체 하나다.** 창은 계획을 그리기만 하고, 쓰기는 `AddressComposerApplier` 만 한다. Apply 직전에 계획을 다시 만들어 그린 뒤 바뀐 상태로 쓰는 일을 막는다 (`AddressComposerWindow.cs:918`).
+**경계는 계획 객체 하나다.** 창은 계획을 그리기만 하고, 쓰기는 `AddressComposerApplier` 만 한다. Apply 직전에 계획을 다시 만들어 그린 뒤 바뀐 상태로 쓰는 일을 막는다 (`AddressComposerWindow.cs:880`).
 
 ### 검사
 
 | 종류 | 판정 | Apply |
 |---|---|---|
-| 주소 충돌 | 서로 다른 에셋이 같은 주소. 프로젝트 전체 명시 엔트리 + 폴더 파생 주소로 검사하되, 이번 계획 행이 낀 충돌만 보고한다 (`AddressComposerPlanner.cs:297`) | 차단 |
+| 주소 충돌 | 서로 다른 에셋이 같은 주소. 프로젝트 전체 명시 엔트리 + 폴더 파생 주소로 검사하되, 이번 계획 행이 낀 충돌만 보고한다 (`AddressComposerPlanner.cs:275`) | 차단 |
 | 에셋 없음 | 엔트리의 에셋 경로가 비었다 (에셋이 지워짐) | 차단 |
-| 규칙 오류 | 읽기 전용 그룹, 규칙 없음, 금지 구분 문자 (`AddressComposerPlanner.cs:126`, `AddressComposerNaming.cs:123`) | 차단 |
-| 그룹 이름 충돌 | 새 이름이 다른 그룹의 현재 이름 또는 새 이름과 같다 (`AddressComposerPlanner.cs:315`) | 토글이 켜진 그룹만 차단 |
-| 접두 불일치 | 대표 레이블이 있는 그룹의 파일 엔트리. 앞쪽 숫자 마디를 건너뛴 첫 마디가 대표 레이블이 아니다 (`AddressComposerNaming.cs:111`) | 경고만 |
+| 규칙 오류 | 읽기 전용 그룹, 규칙 없음, 금지 구분 문자 (`AddressComposerPlanner.cs:110`, `AddressComposerNaming.cs:91`) | 차단 |
+| 접두 불일치 | 대표 레이블이 있는 그룹의 파일 엔트리. 앞쪽 숫자 마디를 건너뛴 첫 마디가 대표 레이블이 아니다 (`AddressComposerNaming.cs:79`) | 경고만 |
 
 파일 이름 중복은 검사하지 않는다. 같은 경로에 같은 이름은 있을 수 없고, 경로가 다르면 경로 + 이름이 하나의 토큰이다.
 
 ### 계약
 
-1. **되돌릴 수 없다.** Addressables 설정은 Undo 대상이 아니다. 창이 확인 대화상자에서 이 사실을 알린다 (`AddressComposerWindow.cs:928`).
-2. **그룹 이름 Apply 는 파일을 옮긴다.** `AddressableAssetGroup.Name` setter 가 그룹 `.asset` 과 스키마 에셋을 `AssetDatabase.MoveAsset` 으로 옮긴다 (`AddressComposerApplier.cs:101`).
-3. **레이블은 규칙 목록과 1:1 로 맞춘다.** Apply 후 엔트리 레이블 = Prefix Label + 체크한 그룹 레이블(`AddressComposerGroupRule.cs:96`) - 엔트리별 예외. 목록에 없는 레이블은 빠진다. 새 규칙은 엔트리에 지금 붙은 레이블로 시작해 첫 Apply 가 레이블을 지우지 않는다. 엔트리별 예외는 엔트리 GUID 로 저장한다.
-4. **폴더 엔트리 하위 주소는 바꿀 수 없다.** Addressables 가 `폴더 주소 + 상대 경로` 로 파생하고 확장자가 붙는다 (`AddressComposerPlanner.cs:264`). 확장자 없는 로드 키가 필요한 파일은 명시 엔트리로 등록한다.
-5. **이벤트는 마지막에 한 번이다.** `SetAddress` · `SetLabel` 은 `postEvent=false` 이고, 끝에 `BatchModification` 1회 (`AddressComposerApplier.cs:65`).
+1. **되돌릴 수 없다.** Addressables 설정은 Undo 대상이 아니다. 창이 확인 대화상자에서 이 사실을 알린다 (`AddressComposerWindow.cs:889`).
+2. **레이블은 규칙 목록과 1:1 로 맞춘다.** Apply 후 엔트리 레이블 = Prefix Label + 체크한 그룹 레이블(`AddressComposerGroupRule.cs:80`) - 엔트리별 예외. 목록에 없는 레이블은 빠진다. 새 규칙은 엔트리에 지금 붙은 레이블로 시작해 첫 Apply 가 레이블을 지우지 않는다. 엔트리별 예외는 엔트리 GUID 로 저장한다.
+3. **폴더 엔트리 하위 주소는 바꿀 수 없다.** Addressables 가 `폴더 주소 + 상대 경로` 로 파생하고 확장자가 붙는다 (`AddressComposerPlanner.cs:247`). 확장자 없는 로드 키가 필요한 파일은 명시 엔트리로 등록한다.
+4. **이벤트는 마지막에 한 번이다.** `SetAddress` · `SetLabel` 은 `postEvent=false` 이고, 끝에 `BatchModification` 1회 (`AddressComposerApplier.cs:62`).
 
 ### 정리 대상
 
-6. **폴더 구조가 내용과 맞지 않는다.** 경로가 `Editor/Inspector/Addressables/` 인데 인스펙터 코드가 아니다. 옛 도구 위치를 따라 같은 폴더에 두었다.
+5. **폴더 구조가 내용과 맞지 않는다.** 경로가 `Editor/Inspector/Addressables/` 인데 인스펙터 코드가 아니다. 옛 도구 위치를 따라 같은 폴더에 두었다.
 
 ### 확장 지점
 
@@ -173,11 +168,11 @@ sequenceDiagram
 
 ### 계약
 
-7. **충돌은 자동 개명하지 않고 실패로 끝낸다** (`EnumGeneratorCore.cs:54-88`). 원본 이름을 고치는 것이 유일한 해소 경로다.
-8. **출력 폴더가 HCUP 패키지 안이면 거부한다** (`EnumGeneratorCore.cs:26`, `:33`). 생성물은 프로젝트별 산출물이다.
-9. **설정 SO 의 필드 이름은 파생과 무관하게 고정이다** (`catalogs`, `outputFolder`, `namespaceName`, `enumTypeName`). 파생을 구체 타입으로 선언해야 Unity 가 이 베이스의 필드를 직렬화한다.
-10. **패널은 창이 아니다.** 호스트 창이 패널을 `[SerializeField]` 로 들어야 스캔 폴더 · 스크롤 상태가 도메인 리로드 뒤에도 남는다.
-11. **생성되는 `long` 바탕 열거형은 직렬화 필드 타입으로 쓰지 않는다.** Unity 는 `long` 바탕 열거형 필드를 직렬화하지 않는다 (2026-10-03 에디터 실측: `SerializedProperty` 가 null, `EditorJsonUtility` 출력에 필드 없음). 인스펙터에 저장할 값은 `long` 필드로 두고 코드에서 열거형으로 캐스팅한다.
+6. **충돌은 자동 개명하지 않고 실패로 끝낸다** (`EnumGeneratorCore.cs:54-88`). 원본 이름을 고치는 것이 유일한 해소 경로다.
+7. **출력 폴더가 HCUP 패키지 안이면 거부한다** (`EnumGeneratorCore.cs:26`, `:33`). 생성물은 프로젝트별 산출물이다.
+8. **설정 SO 의 필드 이름은 파생과 무관하게 고정이다** (`catalogs`, `outputFolder`, `namespaceName`, `enumTypeName`). 파생을 구체 타입으로 선언해야 Unity 가 이 베이스의 필드를 직렬화한다.
+9. **패널은 창이 아니다.** 호스트 창이 패널을 `[SerializeField]` 로 들어야 스캔 폴더 · 스크롤 상태가 도메인 리로드 뒤에도 남는다.
+10. **생성되는 `long` 바탕 열거형은 직렬화 필드 타입으로 쓰지 않는다.** Unity 는 `long` 바탕 열거형 필드를 직렬화하지 않는다 (2026-10-03 에디터 실측: `SerializedProperty` 가 null, `EditorJsonUtility` 출력에 필드 없음). 인스펙터에 저장할 값은 `long` 필드로 두고 코드에서 열거형으로 캐스팅한다.
 
 ---
 
@@ -190,6 +185,11 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-10-04 :: Address Composer 의 그룹 이름 변경(Group Rename) 제거
+
+- 이전: 규칙에 Group Rename(엔트리 공통 폴더로 그룹 이름 바꾸기)이 있었다. Apply 가 그룹 이름을 바꾸면 그룹 · 스키마 에셋이 이동하고 번들 이름이 바뀌었다.
+- 현재: 기능과 관련 타입(`AddressComposerGroupRename`), 그룹 이름 충돌 검사, 그룹 구분 문자 검사를 지웠다. 그룹 이름은 Addressables 그룹 창에서 사람이 짓는다.
 
 ### 2026-10-04 :: 주소 규칙을 앞에서 버릴 마디 수(Skip) 하나로 통일
 
