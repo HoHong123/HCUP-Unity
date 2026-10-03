@@ -24,7 +24,7 @@ Odin 미설치 환경에서는 일반 `MonoBehaviour` 도 전역 fallback 으로
 | asmdef | 범위 | 소스 | 역할 |
 |---|---|---|---|
 | `HCUP.HInspector` | Runtime | 24 | 어트리뷰트 타입 정의. 참조 0 |
-| `HCUP.HInspector.Editor` | Editor | 12 | `HInspectorEditor` 렌더러 + 공개 IMGUI 헬퍼 + `[HDropdown]` 등록소·팝업·점검 메뉴 |
+| `HCUP.HInspector.Editor` | Editor | 12 | `HInspectorEditor` 렌더러 + 공개 IMGUI 헬퍼 + `[HDropdown]` 등록소·팝업(public, 다른 어셈블리도 재사용)·점검 메뉴 |
 | `HCUP.HInspector.Odin.Editor` | Editor (`ODIN_INSPECTOR`) | 1 | Odin 브릿지 |
 
 Editor 어셈블리 참조: `HCUP.HInspector`, `HCUP.HDiagnosis`, `Unity.Addressables`, `Unity.ResourceManager`.
