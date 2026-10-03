@@ -4,12 +4,12 @@
  * [SearchLocalization] 의 드로어입니다. Odin 유무와 관계없이 이 드로어 하나가 그립니다.
  *
  * 렌더 구성 ::
- * + 1줄: 키 문자열 필드 + 검색 버튼.
+ * + 1줄: string 필드는 키 문자열 입력, long 필드는 고른 키 이름(읽기 전용) + 검색 버튼.
  * + 2줄: 읽기 전용 영어 미리보기.
  *
  * 주의사항 ::
  * + Odin 이 설치된 프로젝트에서는 Odin 이 PropertyAttribute 의 Unity 드로어로 이 클래스를 호출합니다. Odin 전용 코드는 없습니다.
- * + string 이 아닌 필드에 붙으면 오류 문구를 그립니다.
+ * + string 은 키 문자열을, long 은 패키지 키 Id 를 저장합니다. 그 밖의 타입이면 오류 문구를 그립니다.
  * =========================================================
  */
 #endif
@@ -19,13 +19,16 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEditorInternal;
 using UnityEngine;
+using HDiagnosis.Logger;
 
 namespace HUnityLocalization.Editor {
     [CustomPropertyDrawer(typeof(SearchLocalizationAttribute))]
     public sealed class SearchLocalizationDrawer : PropertyDrawer {
         #region Const
         const int LINE_COUNT = 2;
-        const string WRONG_TYPE_MESSAGE = "[SearchLocalization] needs a string field.";
+        const string WRONG_TYPE_MESSAGE = "[SearchLocalization] needs a string or long field.";
+        const string LONG_TYPE_NAME = "long";
+        const string NO_KEY_LABEL = "(None)";
         #endregion
 
         #region Fields
@@ -35,60 +38,110 @@ namespace HUnityLocalization.Editor {
 
         #region PropertyDrawer
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label) {
-            if (property.propertyType != SerializedPropertyType.String) return EditorGUIUtility.singleLineHeight;
+            if (!_IsSupported(property)) return EditorGUIUtility.singleLineHeight;
 
             return EditorGUIUtility.singleLineHeight * LINE_COUNT + EditorGUIUtility.standardVerticalSpacing;
         }
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label) {
-            if (property.propertyType != SerializedPropertyType.String) {
+            if (!_IsSupported(property)) {
                 EditorGUI.LabelField(position, label.text, WRONG_TYPE_MESSAGE);
                 return;
             }
 
-            _ApplyPending(property);
             var attribute = (SearchLocalizationAttribute)this.attribute;
+            _ApplyPending(property, attribute.CollectionName);
             float lineHeight = EditorGUIUtility.singleLineHeight;
 
             Rect fieldRect = new Rect(position.x, position.y, position.width - SearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
             Rect buttonRect = new Rect(fieldRect.xMax, position.y, SearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
             Rect previewRect = new Rect(position.x, position.y + lineHeight + EditorGUIUtility.standardVerticalSpacing, position.width, lineHeight);
 
-            EditorGUI.PropertyField(fieldRect, property, label);
+            _DrawKeyField(fieldRect, property, label, attribute.CollectionName);
             _DrawSearchButton(buttonRect, property, attribute.CollectionName);
-            SearchLocalizationGUI.DrawPreview(previewRect, property.stringValue, attribute.CollectionName);
+            _DrawPreview(previewRect, property, attribute.CollectionName);
         }
         #endregion
 
-        #region Private
+        #region Private - Type
+        private static bool _IsSupported(SerializedProperty property) => property.propertyType == SerializedPropertyType.String || _IsLong(property);
+
+        private static bool _IsLong(SerializedProperty property) => property.propertyType == SerializedPropertyType.Integer && property.type == LONG_TYPE_NAME;
+
+        // 현재 값을 키 문자열로 읽는다. long 은 패키지 Id -> 키.
+        private static string _ReadKey(SerializedProperty property, string collectionName) {
+            return _IsLong(property) ? LocalizationKeySearchCache.GetKey(property.longValue, collectionName) : property.stringValue;
+        }
+
+        // 고른 키를 필드 타입에 맞게 쓴다. long 은 키 -> 패키지 Id.
+        private static void _WriteKey(SerializedProperty property, string key, string collectionName) {
+            if (!_IsLong(property)) {
+                property.stringValue = key;
+                return;
+            }
+
+            long keyId = LocalizationKeySearchCache.GetKeyId(key, collectionName);
+            if (keyId == 0) {
+                HLogger.Error($"[SearchLocalizationDrawer] Key '{key}' has no id in collection '{collectionName}'. Run the localization import and pick the key again.");
+                return;
+            }
+            property.longValue = keyId;
+        }
+        #endregion
+
+        #region Private - Draw
+        private static void _DrawKeyField(Rect rect, SerializedProperty property, GUIContent label, string collectionName) {
+            if (!_IsLong(property)) {
+                EditorGUI.PropertyField(rect, property, label);
+                return;
+            }
+
+            // long 필드는 숫자 대신 키 이름을 보인다. 값은 검색 버튼으로만 바꾼다.
+            string key = _ReadKey(property, collectionName);
+            string shown = property.longValue == 0 ? NO_KEY_LABEL : key ?? $"(Missing id {property.longValue})";
+            using (new EditorGUI.DisabledScope(true)) {
+                EditorGUI.TextField(rect, label, shown);
+            }
+        }
+
+        private static void _DrawPreview(Rect rect, SerializedProperty property, string collectionName) {
+            if (_IsLong(property)) {
+                SearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.longValue, collectionName));
+                return;
+            }
+            SearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.stringValue, collectionName));
+        }
+        #endregion
+
+        #region Private - Pick
         private static void _DrawSearchButton(Rect rect, SerializedProperty property, string collectionName) {
             SerializedObject serializedObject = property.serializedObject;
             string propertyPath = property.propertyPath;
             string pendingKey = _BuildPendingKey(property);
 
-            SearchLocalizationGUI.DrawSearchButton(rect, property.stringValue, collectionName, key => {
-                _WriteNow(serializedObject, propertyPath, key);
+            SearchLocalizationGUI.DrawSearchButton(rect, _ReadKey(property, collectionName), collectionName, key => {
+                _WriteNow(serializedObject, propertyPath, key, collectionName);
                 if (pendingKey != null) pendingPicks[pendingKey] = key;
                 InternalEditorUtility.RepaintAllViews();
             });
         }
 
-        private static void _ApplyPending(SerializedProperty property) {
+        private static void _ApplyPending(SerializedProperty property, string collectionName) {
             string pendingKey = _BuildPendingKey(property);
             if (pendingKey == null || !pendingPicks.TryGetValue(pendingKey, out string key)) return;
 
             pendingPicks.Remove(pendingKey);
-            property.stringValue = key;
+            _WriteKey(property, key, collectionName);
         }
 
-        private static void _WriteNow(SerializedObject serializedObject, string propertyPath, string key) {
+        private static void _WriteNow(SerializedObject serializedObject, string propertyPath, string key, string collectionName) {
             if (serializedObject == null || serializedObject.targetObject == null) return;
 
             serializedObject.Update();
             SerializedProperty property = serializedObject.FindProperty(propertyPath);
             if (property == null) return;
 
-            property.stringValue = key;
+            _WriteKey(property, key, collectionName);
             serializedObject.ApplyModifiedProperties();
         }
 
@@ -107,6 +160,17 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 long 필드(패키지 키 Id) 지원
+ *
+ * # 변경
+ * - string 과 long 필드를 모두 받는다. long 은 1줄에 고른 키 이름을 읽기 전용으로 보이고, 검색으로 고르면 패키지 키 Id 를 쓴다.
+ * - 읽기 · 쓰기를 _ReadKey / _WriteKey 로 모아 필드 타입별 분기를 한 곳에 둔다. 보류 쓰기도 같은 경로를 탄다.
+ *
+ * # 이유
+ * - Unity 는 long 바탕 열거형(LocalizationKeys) 필드를 직렬화하지 않는다 (2026-10-03 에디터 실측: SerializedProperty null, EditorJsonUtility 출력 없음).
+ *   인스펙터는 같은 숫자를 long 으로 저장하고 코드는 (LocalizationKeys) 캐스팅으로 열거형을 쓴다 (사용자 결정 A).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 Odin 종속 제거
  *
