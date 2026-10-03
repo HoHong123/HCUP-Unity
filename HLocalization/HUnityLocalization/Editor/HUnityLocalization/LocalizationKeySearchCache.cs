@@ -7,6 +7,7 @@
  * + 컬렉션별 키 목록을 한 번 읽어 둡니다 (LocalizationKeyReader).
  * + 검색 팝업 라벨은 첫 '.' 앞을 폴더로 씁니다 (auth.tap_start -> auth/auth.tap_start).
  * + .asset 이 바뀌면 키 목록과 미리보기 테이블 캐시를 함께 버립니다.
+ * + 키 <-> 패키지 키 Id 변환 (long 필드용). 컬렉션의 공유 키 데이터를 캐시해 씁니다.
  *
  * 주의사항 ::
  * + 읽기에 실패한 컬렉션은 캐시하지 않습니다. 다음 조회에서 다시 읽습니다.
@@ -18,6 +19,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.Localization;
+using UnityEngine.Localization.Tables;
 
 namespace HUnityLocalization.Editor {
     public static class LocalizationKeySearchCache {
@@ -28,6 +31,7 @@ namespace HUnityLocalization.Editor {
 
         #region Fields
         static readonly Dictionary<string, List<string>> keysByCollection = new(StringComparer.Ordinal);
+        static readonly Dictionary<string, SharedTableData> sharedDataByCollection = new(StringComparer.Ordinal);
         #endregion
 
         #region Public - Read
@@ -49,6 +53,20 @@ namespace HUnityLocalization.Editor {
             return true;
         }
 
+        /// <summary> 키의 패키지 Id. 컬렉션이나 키가 없으면 0. </summary>
+        public static long GetKeyId(string key, string collectionName) {
+            if (string.IsNullOrEmpty(key) || !_TryGetSharedData(collectionName, out SharedTableData sharedData)) return 0;
+
+            return sharedData.GetId(key);
+        }
+
+        /// <summary> 패키지 Id 의 키. 컬렉션이나 Id 가 없으면 null. </summary>
+        public static string GetKey(long keyId, string collectionName) {
+            if (keyId == 0 || !_TryGetSharedData(collectionName, out SharedTableData sharedData)) return null;
+
+            return sharedData.GetKey(keyId);
+        }
+
         public static string ToLabel(string key) {
             int separator = key.IndexOf(KEY_SEPARATOR);
             return separator <= 0 ? key : $"{key.Substring(0, separator)}{LABEL_SEPARATOR}{key}";
@@ -59,7 +77,24 @@ namespace HUnityLocalization.Editor {
         /// <summary> 테이블이 바뀌면 다음 조회에서 다시 읽는다. </summary>
         public static void Invalidate() {
             keysByCollection.Clear();
+            sharedDataByCollection.Clear();
             LocalizationKeyEditorText.Invalidate();
+        }
+        #endregion
+
+        #region Private - Shared Data
+        private static bool _TryGetSharedData(string collectionName, out SharedTableData sharedData) {
+            sharedData = null;
+            if (string.IsNullOrWhiteSpace(collectionName)) return false;
+            // 지운 에셋은 캐시에 남아 있어도 == null 이 된다.
+            if (sharedDataByCollection.TryGetValue(collectionName, out sharedData) && sharedData != null) return true;
+
+            StringTableCollection collection = LocalizationEditorSettings.GetStringTableCollection(collectionName);
+            if (collection == null) return false;
+
+            sharedData = collection.SharedData;
+            sharedDataByCollection[collectionName] = sharedData;
+            return sharedData != null;
         }
         #endregion
     }
@@ -92,6 +127,16 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 키 <-> 패키지 Id 변환 추가
+ *
+ * # 변경
+ * - GetKeyId(key) / GetKey(id) 를 추가했다. 컬렉션의 SharedTableData 를 캐시하고 패키지의 GetId / GetKey 를 쓴다.
+ *
+ * # 이유
+ * - [SearchLocalization] 이 long 필드(패키지 키 Id)를 지원한다. Unity 는 long 바탕 열거형 필드를 직렬화하지 않아,
+ *   인스펙터에서는 키 Id 를 long 으로 저장하고 코드에서 열거형으로 다룬다 (사용자 결정 A).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 LocalizationKeySearchCache.cs 베이스 코드 생성
  *
