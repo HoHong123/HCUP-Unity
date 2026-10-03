@@ -338,7 +338,7 @@ IMGUI 는 한 프레임에 Layout/Repaint 이벤트로 `OnInspectorGUI` 를 최�
 ### 2026-10-03 :: `HDropdownSearchPopup` 공개
 
 - 이전: `internal sealed class` 였다.
-- 현재: `public sealed class` 다. `HCUP.HUnityLocalization.Editor` 의 `[SearchLocalization]` 드로어가 같은 검색 팝업을 쓴다 (값 자리에 키 목록 인덱스를 넣는다).
+- 현재: `public sealed class` 다. `HCUP.HUnityLocalization.Editor` 의 `[HSearchLocalization]` 드로어가 같은 검색 팝업을 쓴다 (값 자리에 키 목록 인덱스를 넣는다).
 
 ### 2026-09-04 :: HDropdown 비-Odin 경로를 검색 팝업으로 교체
 
