@@ -59,11 +59,11 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Public - Mutation
-        /// <summary> 그룹 규칙을 돌려준다. 없으면 기본값으로 만들어 추가한다. 호출자가 Undo 기록과 SetDirty 를 맡는다. </summary>
-        public AddressComposerGroupRule GetOrAddRule(string groupGuid) {
+        /// <summary> 그룹 규칙을 돌려준다. 없으면 기본값 + 시작 레이블로 만들어 추가한다. 호출자가 Undo 기록과 SetDirty 를 맡는다. </summary>
+        public AddressComposerGroupRule GetOrAddRule(string groupGuid, IEnumerable<string> initialLabels) {
             if (TryGetRule(groupGuid, out AddressComposerGroupRule found)) return found;
 
-            var created = new AddressComposerGroupRule(groupGuid);
+            var created = new AddressComposerGroupRule(groupGuid, initialLabels);
             groupRules.Add(created);
             return created;
         }
@@ -75,6 +75,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 규칙 생성 시 시작 레이블
+ *
+ * # 변경
+ * - GetOrAddRule 이 시작 레이블을 받아 새 규칙에 넘긴다.
+ *
+ * # 이유
+ * - 레이블 1:1 동기화에서 빈 목록으로 첫 Apply 를 하면 기존 레이블이 모두 지워진다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerSettingsSO.cs 베이스 코드 생성
  *
