@@ -81,6 +81,7 @@
   - asmdef 는 `Unity.Addressables` / `Unity.ResourceManager` 를 참조하지만, 어드레서블 코드는 `versionDefines` 의 `HCUP_ADDRESSABLES` 로 감싸 패키지가 없는 프로젝트에서도 컴파일된다 (참조 대상이 없으면 Unity 는 경고만 남긴다). 2026-08-07 의 "HCore 소비 어셈블리 전체로 Addressables 의존이 전파되지 않게 한다" 는 결정을 유지한다.
   - `SceneLoader.CanLoadSceneAsync` 가 전환 전 빌드 목록 포함 여부 / 어드레서블 주소 등록 여부를 확인한다.
   - 멈춘 원격 다운로드는 코드에서 끊지 않는다. Addressables 그룹의 Request Timeout(기본 0 = 없음) 으로 실패시킨다.
+  - `SceneLoader.GetDownloadSizeAsync` / `DownloadSceneAsync` 로 원격 씬의 번들을 로드 전에 받아 둔다. 다운로드는 씬 로드 잠금을 쓰지 않는다. 원격 카탈로그 갱신은 앱 시작 흐름이 맡는다.
 
 ### 2026-08-07 :: asmdef 미사용 참조 제거와 감사 지적 해소
 
