@@ -90,9 +90,9 @@ namespace HUtil.Editor.Addressables {
         const float REFRESH_BUTTON_WIDTH = 64f;
         const float CHANGES_ONLY_WIDTH = 100f;
         const float CLEAR_BUTTON_WIDTH = 48f;
-        const float DEFAULT_PREVIEW_HEIGHT = 260f;
+        const float MIN_TOP_PANE_HEIGHT = 160f;
         const float MIN_PREVIEW_HEIGHT = 120f;
-        const float MAX_PREVIEW_HEIGHT = 1600f;
+        const float PREVIEW_BOTTOM_PADDING = 4f;
         const float SPLITTER_HEIGHT = 8f;
         const float SPLITTER_LINE_THICKNESS = 2f;
         const float LOG_HEIGHT = 84f;
@@ -128,7 +128,7 @@ namespace HUtil.Editor.Addressables {
         [SerializeField]
         AddressComposerGroupSortType groupSort = AddressComposerGroupSortType.Order;
         [SerializeField]
-        float previewHeight = DEFAULT_PREVIEW_HEIGHT;
+        float topPaneHeight = TOP_PANE_HEIGHT;
         [SerializeField]
         List<string> logs = new();
         #endregion
@@ -145,6 +145,11 @@ namespace HUtil.Editor.Addressables {
         SerializedObject serializedPlaceholder;
         AddressComposerPlan plan;
         bool isPlanDirty = true;
+        Rect splitterScreenRect;
+        bool isDraggingSplitter;
+        float contentHeight;
+        float previewTop;
+        float previewHeight = MIN_PREVIEW_HEIGHT;
         #endregion
 
         #region Menu
@@ -174,8 +179,10 @@ namespace HUtil.Editor.Addressables {
                 return;
             }
 
+            _HandleSplitterDrag();
+
             float footerHeight = LOG_HEIGHT + APPLY_BUTTON_HEIGHT + EditorGUIUtility.singleLineHeight + FOOTER_PADDING * 3f;
-            float contentHeight = Mathf.Max(0f, position.height - footerHeight);
+            contentHeight = Mathf.Max(0f, position.height - footerHeight);
 
             GUILayout.BeginArea(new Rect(0f, 0f, position.width, contentHeight));
             contentScroll = EditorGUILayout.BeginScrollView(contentScroll);
@@ -212,11 +219,12 @@ namespace HUtil.Editor.Addressables {
             _RefreshPlanOnLayout(settings);
             EditorGUILayout.HelpBox(UNDO_WARNING, MessageType.None);
 
-            using (new EditorGUILayout.HorizontalScope(GUILayout.Height(TOP_PANE_HEIGHT))) {
+            using (new EditorGUILayout.HorizontalScope(GUILayout.Height(topPaneHeight))) {
                 _DrawGroupList(settings);
                 _DrawRulePanel(settings);
             }
 
+            _DrawPreviewSplitter();
             _DrawPreview(settings);
         }
 
@@ -609,12 +617,24 @@ namespace HUtil.Editor.Addressables {
                 if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(REFRESH_BUTTON_WIDTH))) isPlanDirty = true;
             }
 
+            if (Event.current.type == EventType.Repaint) _MeasurePreviewTop();
+
             using (var scroll = new EditorGUILayout.ScrollViewScope(previewScroll, EditorStyles.helpBox, GUILayout.Height(previewHeight))) {
                 previewScroll = scroll.scrollPosition;
                 _DrawPreviewBody(settings);
             }
+        }
 
-            _DrawPreviewSplitter();
+        /// <summary>
+        /// 미리보기가 Footer 위까지 남은 높이를 채우도록 높이를 정한다. 값은 Repaint 에서 재고 다음 Layout 에 쓴다.
+        /// </summary>
+        void _MeasurePreviewTop() {
+            previewTop = GUILayoutUtility.GetLastRect().yMax - contentScroll.y;
+            float fitted = Mathf.Max(MIN_PREVIEW_HEIGHT, contentHeight - previewTop - PREVIEW_BOTTOM_PADDING);
+            if (Mathf.Approximately(fitted, previewHeight)) return;
+
+            previewHeight = fitted;
+            Repaint();
         }
 
         void _DrawPreviewBody(AddressableAssetSettings settings) {
@@ -639,30 +659,45 @@ namespace HUtil.Editor.Addressables {
             _DrawEntryTable();
         }
 
-        /// <summary> 미리보기 아래 손잡이. 위아래로 끌어 미리보기 높이를 바꾼다. </summary>
+        /// <summary>
+        /// 규칙 패널과 미리보기 사이 손잡이를 그린다. 입력은 _HandleSplitterDrag 가 받으므로 여기서는 화면 좌표만 기록한다.
+        /// </summary>
         void _DrawPreviewSplitter() {
             Rect handle = GUILayoutUtility.GetRect(0f, SPLITTER_HEIGHT, GUILayout.ExpandWidth(true));
             EditorGUI.DrawRect(new Rect(handle.x, handle.center.y - SPLITTER_LINE_THICKNESS * 0.5f, handle.width, SPLITTER_LINE_THICKNESS), SPLITTER_COLOR);
             EditorGUIUtility.AddCursorRect(handle, MouseCursor.ResizeVertical);
 
-            int id = GUIUtility.GetControlID(SPLITTER_CONTROL_HINT, FocusType.Passive, handle);
-            Event e = Event.current;
+            if (Event.current.type == EventType.Repaint) splitterScreenRect = GUIUtility.GUIToScreenRect(handle);
+        }
 
-            switch (e.GetTypeForControl(id)) {
+        /// <summary>
+        /// 손잡이 드래그. OnGUI 맨 앞(창 좌표)에서 화면 좌표로 판정한다. 본문 영역 밖(Footer)을 누른 것은 무시한다.
+        /// 끌면 위 패널(Groups · Rule) 높이가 바뀌고, 미리보기는 남은 높이를 채운다.
+        /// </summary>
+        void _HandleSplitterDrag() {
+            Event e = Event.current;
+            int id = GUIUtility.GetControlID(SPLITTER_CONTROL_HINT, FocusType.Passive);
+
+            switch (e.type) {
             case EventType.MouseDown:
-                if (e.button != 0 || !handle.Contains(e.mousePosition)) break;
+                if (e.button != 0 || e.mousePosition.y >= contentHeight) break;
+                if (!splitterScreenRect.Contains(GUIUtility.GUIToScreenPoint(e.mousePosition))) break;
+                isDraggingSplitter = true;
                 GUIUtility.hotControl = id;
                 e.Use();
                 break;
             case EventType.MouseDrag:
-                if (GUIUtility.hotControl != id) break;
-                previewHeight = Mathf.Clamp(previewHeight + e.delta.y, MIN_PREVIEW_HEIGHT, MAX_PREVIEW_HEIGHT);
+                if (!isDraggingSplitter) break;
+                // 아래로 끌면 위 패널이 커지고 미리보기가 줄어든다. 미리보기는 최소 높이를 지킨다.
+                float maxTop = topPaneHeight + Mathf.Max(0f, previewHeight - MIN_PREVIEW_HEIGHT);
+                topPaneHeight = Mathf.Clamp(topPaneHeight + e.delta.y, MIN_TOP_PANE_HEIGHT, maxTop);
                 e.Use();
                 Repaint();
                 break;
             case EventType.MouseUp:
-                if (GUIUtility.hotControl != id) break;
-                GUIUtility.hotControl = 0;
+                if (!isDraggingSplitter) break;
+                isDraggingSplitter = false;
+                if (GUIUtility.hotControl == id) GUIUtility.hotControl = 0;
                 e.Use();
                 break;
             }
@@ -912,6 +947,26 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 손잡이를 규칙 패널과 미리보기 사이로, 미리보기는 남은 높이 채움
+ *
+ * # 변경
+ * - 손잡이를 미리보기 아래에서 위로 옮겼다. 끌면 위 패널 높이가 바뀌고 미리보기는 Footer 위까지 남은 높이를 채운다.
+ * - 본문 영역 밖을 누른 것은 손잡이로 보지 않는다.
+ *
+ * # 이유
+ * - 측정: 창 높이 795 에서 본문 보이는 영역은 약 645 까지인데 손잡이가 y 742 에 있었다. 기본 높이 합이 본문보다 커서
+ *   손잡이가 Footer 뒤로 밀려 보이지도 잡히지도 않았다. 이것이 "높이 조절이 안 된다" 의 원인이었다.
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 미리보기 높이 손잡이 입력을 창 좌표에서 처리
+ *
+ * # 변경
+ * - 손잡이는 그릴 때 화면 좌표만 기록하고, 누름 · 드래그 · 뗌은 OnGUI 맨 앞에서 화면 좌표로 판정한다.
+ *
+ * # 이유
+ * - 사용자 보고: 미리보기 높이 조절이 안 된다. 기존에는 바깥 스크롤 영역 안에서 이벤트를 받았다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
