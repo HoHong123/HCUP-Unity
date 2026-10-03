@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
  * 프로젝트에서 사용하는 씬 관리 매니저의 베이스 클래스입니다.
@@ -134,10 +134,12 @@ namespace HCore.Scene {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another transit is in flight. Wait for the current transit to finish.");
                 return false;
             }
-            if (!_CanStartTransit(to)) return false;
 
+            // 사전 검사가 비동기라 잠금을 먼저 건다. 검사 중에 들어온 두 번째 전환도 거부된다.
             isTransiting = true;
             try {
+                if (!await _CanStartTransitAsync(to)) return false;
+
                 HSceneTransitionEdge edge = _FindTransitionEdge(to);
                 if (edge != null) transitionRouter.BeginPendingReveal(edge);
                 if (edge != null && edge.UseLoadingScene) return await _TransitViaLoadingSceneAsync(edge, destroyCancellationToken);
@@ -206,16 +208,15 @@ namespace HCore.Scene {
 
         #region Private - Transit Helper
         // Cover 를 재생한 뒤 로드가 거부되면 화면이 덮인 채 멈춘다. 되돌릴 수 없는 연출 전에 로드 가능 여부를 먼저 본다.
-        private bool _CanStartTransit(SceneKey to) {
+        private async UniTask<bool> _CanStartTransitAsync(SceneKey to) {
             if (SceneLoader.IsLoading) {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another scene load is in flight. Retry after it finishes.");
                 return false;
             }
-            if (!SceneLoader.TryResolveSceneRef(to, out SceneRef sceneRef)) return false;
-            // 어드레서블 씬은 빌드 목록에 없는 것이 정상이다. 주소 오류는 로드 시점에 SceneLoader 가 남긴다.
-            if (sceneRef.IsAddressable || Application.CanStreamedLevelBeLoaded(sceneRef.SceneName)) return true;
+            // 빌드 목록 씬은 목록 포함 여부, 어드레서블 씬은 주소 등록 여부를 본다. 원인은 SceneLoader 가 남긴다.
+            if (await SceneLoader.CanLoadSceneAsync(to)) return true;
 
-            HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: scene '{sceneRef.SceneName}' is not in the build settings. Add it to the build profile scene list, or set the catalog entry to Addressable.");
+            HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected before the cover stage. See the previous SceneLoader error for the cause.");
             return false;
         }
 
@@ -279,6 +280,20 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 전환 사전 검사를 SceneLoader.CanLoadSceneAsync 로 이관
+ *
+ * # 변경
+ * - _CanStartTransit 을 _CanStartTransitAsync 로 바꿨다. 빌드 목록 / 어드레서블 주소 검사는 SceneLoader 가 한다.
+ * - isTransiting 잠금을 사전 검사보다 먼저 건다.
+ *
+ * # 이유
+ * - 바로 아래 항목은 어드레서블 씬의 검사를 통째로 건너뛰어 주소 오류가 Cover 뒤에 드러났다. 주소 등록 여부는 비동기로만 알 수 있다.
+ * - 검사가 await 를 거치므로 잠금이 뒤에 있으면 검사 중 두 번째 전환이 들어올 수 있다.
+ *
+ * # 주의
+ * - 주소가 등록돼 있어도 원격 다운로드 실패는 Cover 뒤 로드 시점에 드러난다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 어드레서블 씬 전환 사전 검사
  *
