@@ -27,7 +27,7 @@
 
 | asmdef | 범위 | 소스 | 참조 |
 |---|---|---|---|
-| `HCUP.HCore` | Runtime | 17 | `HCUP.HData`, `HCUP.HDiagnosis`, `HCUP.HInspector`, `UniTask` |
+| `HCUP.HCore` | Runtime | 17 | `HCUP.HData`, `HCUP.HDiagnosis`, `HCUP.HInspector`, `UniTask`. 선택: `Unity.Addressables`, `Unity.ResourceManager` (패키지가 있을 때만 `HCUP_ADDRESSABLES` 정의) |
 
 동반 Editor 어셈블리는 없다.
 
@@ -42,6 +42,7 @@
 |---|---|
 | Unity | 6000.3 에서 개발·검증 |
 | UniTask | 씬 로드의 비동기 흐름 |
+| Addressables | 선택. 2.0.0 이상이 설치돼 있으면 `HCUP_ADDRESSABLES` 가 정의되어 씬 카탈로그의 Addressable 항목을 주소로 로드한다. 없으면 Addressable 항목은 에러 로그 후 로드 실패 |
 | Odin Inspector | 선택. 정의 시 `SingletonBehaviour` 의 base 가 `SerializedMonoBehaviour` 로 바뀐다 |
 
 ---
@@ -72,6 +73,15 @@
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: 씬 카탈로그 어드레서블 항목 (선택 의존)
+
+- 이전: `SceneRef` 는 빌드 목록 씬 이름만 가졌고, 씬은 항상 Build Profile 씬 목록에 있어야 했다.
+- 현재: `SceneRef` 가 `SceneSourceType`(BuildSettings / Addressable) 과 `addressKey` 를 가진다. Addressable 항목은 빌드에서 빼고 원격(CDN) 으로 받을 수 있다.
+  - asmdef 는 `Unity.Addressables` / `Unity.ResourceManager` 를 참조하지만, 어드레서블 코드는 `versionDefines` 의 `HCUP_ADDRESSABLES` 로 감싸 패키지가 없는 프로젝트에서도 컴파일된다 (참조 대상이 없으면 Unity 는 경고만 남긴다). 2026-08-07 의 "HCore 소비 어셈블리 전체로 Addressables 의존이 전파되지 않게 한다" 는 결정을 유지한다.
+  - `SceneLoader.CanLoadSceneAsync` 가 전환 전 빌드 목록 포함 여부 / 어드레서블 주소 등록 여부를 확인한다.
+  - 멈춘 원격 다운로드는 코드에서 끊지 않는다. Addressables 그룹의 Request Timeout(기본 0 = 없음) 으로 실패시킨다.
+  - `SceneLoader.GetDownloadSizeAsync` / `DownloadSceneAsync` 로 원격 씬의 번들을 로드 전에 받아 둔다. 다운로드는 씬 로드 잠금을 쓰지 않는다. 원격 카탈로그 갱신은 앱 시작 흐름이 맡는다.
 
 ### 2026-08-07 :: asmdef 미사용 참조 제거와 감사 지적 해소
 

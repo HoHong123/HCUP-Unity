@@ -5,7 +5,9 @@
         "HCUP.HData",
         "HCUP.HDiagnosis",
         "HCUP.HInspector",
-        "UniTask"
+        "UniTask",
+        "Unity.Addressables",
+        "Unity.ResourceManager"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -14,6 +16,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.addressables",
+            "expression": "2.0.0",
+            "define": "HCUP_ADDRESSABLES"
+        }
+    ],
     "noEngineReferences": false
 }
