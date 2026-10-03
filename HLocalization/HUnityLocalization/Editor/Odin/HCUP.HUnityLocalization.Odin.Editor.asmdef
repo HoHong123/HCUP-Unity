@@ -1,0 +1,28 @@
+{
+    "name": "HCUP.HUnityLocalization.Odin.Editor",
+    "rootNamespace": "HUnityLocalization",
+    "references": [
+        "HCUP.HUnityLocalization",
+        "HCUP.HUnityLocalization.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "ODIN_INSPECTOR",
+        "HCUP_UNITY_LOCALIZATION"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.localization",
+            "expression": "[1.5,999.0.0]",
+            "define": "HCUP_UNITY_LOCALIZATION"
+        }
+    ],
+    "noEngineReferences": false
+}
