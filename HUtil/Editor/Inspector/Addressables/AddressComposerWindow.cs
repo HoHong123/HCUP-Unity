@@ -42,14 +42,14 @@ namespace HUtil.Editor.Addressables {
         const string HOW_TO_USE =
             "1. Groups 에서 그룹 이름을 클릭합니다. 규칙이 만들어지고 Apply 대상으로 체크됩니다 (체크를 풀면 빠집니다).\n" +
             "2. Rule 에서 주소 · 그룹 이름 · 레이블 규칙을 고칩니다. 각 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
-            "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, outside root)이 있으면 Apply 가 막힙니다.\n" +
+            "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
-            "주소 = Address Root 아래 경로입니다. Root 까지의 앞부분은 주소에서 빠집니다. " +
-            "Depth 는 그 경로 끝에서 남길 마디 수입니다 (0 = 전부).";
+            "주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지입니다 (Skip 1 = 'Assets/' 만 버림). " +
+            "파일 이름까지 지울 만큼 큰 Skip 은 무시하고 파일 이름은 남깁니다. File Name Only 를 켜면 파일 이름만 씁니다.";
         const string GROUP_RENAME_CAPTION =
-            "켜면 Apply 때 Addressables 그룹 이름을 엔트리들의 공통 폴더(Address Root 아래)로 바꿉니다. " +
-            "예) 공통 폴더 Characters/Eliza, Depth 2, '_' → Characters_Eliza. 끄면 그룹 이름은 그대로입니다.";
+            "켜면 Apply 때 Addressables 그룹 이름을 엔트리들의 공통 폴더에서 앞쪽 Skip 마디를 버린 이름으로 바꿉니다. " +
+            "예) 공통 폴더 Assets/Characters/Eliza, Skip 1, '_' → Characters_Eliza. 끄면 그룹 이름은 그대로입니다.";
         const string LABELS_CAPTION =
             "체크한 레이블이 이 그룹 엔트리들의 레이블이 됩니다. Apply 하면 체크 안 된 레이블은 엔트리에서 빠집니다. " +
             "새 레이블은 Addressables Groups 창에서 만든 뒤 돌아와 체크하세요.";
@@ -66,10 +66,11 @@ namespace HUtil.Editor.Addressables {
         const string MISSING_LABEL_SUFFIX = " (missing)";
         const string NONE_OPTION = "(none)";
         const string NO_ADDRESS_TEXT = "-";
-        const string OUTSIDE_ROOT_TEXT = "(outside Address Root)";
-        const string NO_GROUP_NAME_TEXT = "(cannot build: common folder is outside or equal to Address Root)";
+        const string MISSING_ASSET_TEXT = "(missing asset)";
+        const string NO_GROUP_NAME_TEXT = "(cannot build: entries have no common folder)";
+        const string SKIP_IGNORED_FORMAT = "Skip {0} goes past the file name. The extra part is ignored.";
         const string ISSUE_COLLISION_TEXT = "collision";
-        const string ISSUE_OUTSIDE_TEXT = "outside root / missing";
+        const string ISSUE_MISSING_TEXT = "missing asset";
         const string ISSUE_PREFIX_TEXT = "prefix";
         const string ROW_CHANGE_TEXT = "change";
         const string ROW_SAME_TEXT = "-";
@@ -458,8 +459,8 @@ namespace HUtil.Editor.Addressables {
 
             HTitleDrawer.Draw("Address");
             _DrawCaption(ADDRESS_CAPTION);
-            _DrawAddressRootField(rule.FindPropertyRelative(AddressComposerGroupRule.BASE_FOLDER_FIELD));
-            _DrawField(rule, AddressComposerGroupRule.ADDRESS_DEPTH_FIELD, "Depth", "Segments kept from the end of the path under Address Root. 0 = all.");
+            _DrawField(rule, AddressComposerGroupRule.SKIP_SEGMENTS_FIELD, "Skip", "Leading path segments removed from the address. 1 = 'Assets/'. Values past the file name are ignored.");
+            _DrawField(rule, AddressComposerGroupRule.FILE_NAME_ONLY_FIELD, "File Name Only", "Use only the file (or folder) name. Skip is not used.");
             _DrawField(rule, AddressComposerGroupRule.ADDRESS_SEPARATOR_FIELD, "Separator", "Joins address segments. '[' and ']' are not allowed.");
             _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file addresses.");
             if (group != null) _DrawAddressSample(group, ruleObject);
@@ -467,7 +468,7 @@ namespace HUtil.Editor.Addressables {
             HTitleDrawer.Draw("Group Rename");
             _DrawCaption(GROUP_RENAME_CAPTION);
             _DrawField(rule, AddressComposerGroupRule.APPLY_GROUP_NAME_FIELD, "Rename Group", "Renames the group on Apply. " + GROUP_RENAME_NOTE);
-            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_DEPTH_FIELD, "Depth", "Segments kept from the end of the entries' common folder. 0 = all.");
+            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SKIP_SEGMENTS_FIELD, "Skip", "Leading segments removed from the entries' common folder. Values past the last folder are ignored.");
             _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SEPARATOR_FIELD, "Separator", "Joins group name segments. '/' and '\\' are not allowed.");
             if (group != null) _DrawGroupNameSample(group, ruleObject);
 
@@ -490,29 +491,6 @@ namespace HUtil.Editor.Addressables {
             EditorGUILayout.PropertyField(rule.FindPropertyRelative(fieldName), new GUIContent(label, tooltip), true);
         }
 
-        void _DrawAddressRootField(SerializedProperty addressRoot) {
-            DefaultAsset current = AssetDatabase.LoadAssetAtPath<DefaultAsset>(addressRoot.stringValue);
-
-            EditorGUI.BeginChangeCheck();
-            var picked = (DefaultAsset)EditorGUILayout.ObjectField(
-                new GUIContent("Address Root", "The path up to this folder is cut from addresses. Drop a folder from the Project window."),
-                current, typeof(DefaultAsset), false);
-
-            if (EditorGUI.EndChangeCheck()) {
-                string path = picked == null ? string.Empty : AssetDatabase.GetAssetPath(picked);
-
-                if (picked != null && !AssetDatabase.IsValidFolder(path)) {
-                    HLogger.Warning($"{LOG_TAG} '{path}' is not a folder. Drop a folder from the Project window.");
-                    _AddLog($"Address Root ignored :: '{path}' is not a folder");
-                }
-                else {
-                    addressRoot.stringValue = path;
-                }
-            }
-
-            EditorGUILayout.LabelField(" ", addressRoot.stringValue, EditorStyles.miniLabel);
-        }
-
         static void _DrawAddressSample(AddressableAssetGroup group, AddressComposerGroupRule rule) {
             if (!AddressComposerNaming.TryValidateSeparators(rule, out string error)) {
                 EditorGUILayout.HelpBox(error, MessageType.Error);
@@ -525,7 +503,13 @@ namespace HUtil.Editor.Addressables {
             }
 
             EditorGUILayout.LabelField("Example", assetPath, EditorStyles.miniLabel);
-            EditorGUILayout.LabelField(" ", ARROW + (address ?? OUTSIDE_ROOT_TEXT), EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Cut", AddressComposerNaming.BuildCutPrefix(assetPath, rule), EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(" ", ARROW + (address ?? MISSING_ASSET_TEXT), EditorStyles.boldLabel);
+
+            int segmentCount = AddressComposerNaming.CountSegments(assetPath);
+            if (!rule.FileNameOnly && AddressComposerNaming.IsSkipIgnored(rule.SkipSegments, segmentCount)) {
+                EditorGUILayout.LabelField(string.Format(SKIP_IGNORED_FORMAT, rule.SkipSegments), EditorStyles.wordWrappedMiniLabel);
+            }
         }
 
         static void _DrawGroupNameSample(AddressableAssetGroup group, AddressComposerGroupRule rule) {
@@ -856,7 +840,7 @@ namespace HUtil.Editor.Addressables {
         static string _BuildIssueText(AddressComposerEntryRow row) {
             var parts = new List<string>();
             if ((row.Issues & AddressComposerIssueType.AddressCollision) != 0) parts.Add(ISSUE_COLLISION_TEXT);
-            if ((row.Issues & AddressComposerIssueType.OutsideBaseFolder) != 0) parts.Add(ISSUE_OUTSIDE_TEXT);
+            if ((row.Issues & AddressComposerIssueType.MissingAsset) != 0) parts.Add(ISSUE_MISSING_TEXT);
             if ((row.Issues & AddressComposerIssueType.PrefixMismatch) != 0) parts.Add(ISSUE_PREFIX_TEXT);
 
             if (parts.Count > 0) return string.Join(", ", parts);
@@ -967,6 +951,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Address Root · Depth 를 Skip · File Name Only 로 교체
+ *
+ * # 변경
+ * - Address 섹션을 Skip · File Name Only 로 바꾸고 _DrawAddressRootField 를 지웠다. 예시에 버려지는 앞부분(Cut)과 무시된 Skip 안내를 보인다. Group Rename 도 Skip 이다.
+ *
+ * # 이유
+ * - 사용자 지적: 뒤에서 세는 깊이는 한 그룹 안에서 깊이가 다른 파일의 주소 시작점을 제각각으로 만든다. 앞에서 버릴 마디 수 하나로 통일한다 (설계 v1.6 D35).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 레이아웃 재구성, 레이블 토글 선택
  *
