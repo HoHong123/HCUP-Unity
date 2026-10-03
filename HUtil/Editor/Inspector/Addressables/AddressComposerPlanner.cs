@@ -96,6 +96,16 @@ namespace HUtil.Editor.Addressables {
             return true;
         }
 
+        /// <summary> 그룹 엔트리에 지금 붙은 레이블 합집합 (서수 정렬). 새 규칙의 시작 레이블과 "Load current labels" 에 쓴다. </summary>
+        public static List<string> CollectCurrentLabels(AddressableAssetGroup group) {
+            var labels = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (AddressableAssetEntry entry in group.entries) {
+                labels.UnionWith(entry.labels);
+            }
+
+            return new List<string>(labels);
+        }
+
         /// <summary> 엔트리 공통 상위 폴더로 만든 새 그룹 이름. 만들 수 없으면 null. </summary>
         public static string BuildGroupName(AddressableAssetGroup group, AddressComposerGroupRule rule) {
             var containingFolders = new List<string>();
@@ -201,14 +211,27 @@ namespace HUtil.Editor.Addressables {
             return issues;
         }
 
+        /// <summary>
+        /// 규칙 레이블은 엔트리 예외가 없으면 켜고, 규칙에 없는데 엔트리에 붙은 레이블은 끈다 (Apply 때 제거).
+        /// </summary>
         static List<AddressComposerLabelState> _BuildLabelStates(AddressableAssetEntry entry, AddressComposerGroupRule rule, List<string> managedLabels) {
             HashSet<string> current = entry.labels;
-            var states = new List<AddressComposerLabelState>(managedLabels.Count);
+            var states = new List<AddressComposerLabelState>(managedLabels.Count + current.Count);
 
             for (int k = 0; k < managedLabels.Count; k++) {
                 string label = managedLabels[k];
                 bool isEnabled = !rule.IsLabelDisabled(entry.guid, label);
-                states.Add(new AddressComposerLabelState(label, isEnabled, current.Contains(label)));
+                states.Add(new AddressComposerLabelState(label, isEnabled, current.Contains(label), true));
+            }
+
+            var outside = new List<string>();
+            foreach (string label in current) {
+                if (!managedLabels.Contains(label)) outside.Add(label);
+            }
+
+            outside.Sort(StringComparer.Ordinal);
+            for (int k = 0; k < outside.Count; k++) {
+                states.Add(new AddressComposerLabelState(outside[k], false, true, false));
             }
 
             return states;
@@ -332,6 +355,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 레이블 1:1 동기화
+ *
+ * # 변경
+ * - 규칙 밖 레이블을 제거 대상으로 계산한다. CollectCurrentLabels 를 공개했다.
+ *
+ * # 이유
+ * - 사용자 지적: 그룹 레이블 목록에서 지운 레이블이 엔트리에서 빠지지 않았다. 목록과 엔트리 레이블을 1:1 로 맞춘다 (설계 v1.5 D31, D28 대체).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 규칙 예시 · 그룹 이름 공개 함수
  *
