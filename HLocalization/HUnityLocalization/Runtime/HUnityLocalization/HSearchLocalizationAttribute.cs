@@ -14,8 +14,8 @@
  * + 생성 열거형 타입의 필드는 쓰지 않습니다. 바탕 타입이 long 이라 Unity 가 직렬화하지 않습니다.
  *
  * 사용법 ::
- * + [SearchLocalization] [SerializeField] string toolTipKey;  ->  UnityLocalizationManager.GetText(toolTipKey)
- * + [SearchLocalization] [SerializeField] long toolTipId;  ->  ((LocalizationKeys)toolTipId).GetText()
+ * + [HSearchLocalization] [SerializeField] string toolTipKey;  ->  UnityLocalizationManager.GetText(toolTipKey)
+ * + [HSearchLocalization] [SerializeField] long toolTipId;  ->  ((LocalizationKeys)toolTipId).GetText()
  * =========================================================
  */
 #endif
@@ -28,7 +28,7 @@ using UnityEngine;
 namespace HUnityLocalization {
     [Conditional("UNITY_EDITOR")]
     [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = true)]
-    public sealed class SearchLocalizationAttribute : PropertyAttribute {
+    public sealed class HSearchLocalizationAttribute : PropertyAttribute {
         #region Const
         public const string DEFAULT_COLLECTION_NAME = "Localization";
         #endregion
@@ -39,7 +39,7 @@ namespace HUnityLocalization {
         #endregion
 
         #region Constructors
-        public SearchLocalizationAttribute(string collectionName = DEFAULT_COLLECTION_NAME) {
+        public HSearchLocalizationAttribute(string collectionName = DEFAULT_COLLECTION_NAME) {
             CollectionName = collectionName;
         }
         #endregion
@@ -50,6 +50,15 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 HSearchLocalization 으로 이름 변경
+ *
+ * # 변경
+ * - SearchLocalizationAttribute 를 HSearchLocalizationAttribute 로 바꿨다. 사용처 표기는 [HSearchLocalization] 이다.
+ *
+ * # 이유
+ * - HCUP 속성 접두 H 와 "드로어 이름 = 속성 이름" 관례(HSpritePreviewAttribute / HSpritePreviewDrawer)를 맞췄다 (사용자 지시).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 long 필드 지원 문서화
  *
