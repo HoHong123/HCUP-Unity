@@ -35,7 +35,7 @@ using UnityEditor.IMGUI.Controls;
 using UnityEngine;
 
 namespace HInspector.Editor {
-    internal sealed class HDropdownSearchPopup : PopupWindowContent {
+    public sealed class HDropdownSearchPopup : PopupWindowContent {
         #region Inner Class
         /// <summary> 계층 노드. 폴더이거나 잎이며, 잎만 Value 를 가진다. </summary>
         sealed class Node {
@@ -418,6 +418,15 @@ namespace HInspector.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026-10-03 (수정) :: public 으로 공개
+ *
+ * 변경 ::
+ * - internal sealed class 를 public sealed class 로 바꿨다.
+ *
+ * 이유 ::
+ * - HUnityLocalization 의 [SearchLocalization] 이 같은 검색 팝업을 재사용한다. 400줄 팝업을 복제하지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026-09-04 (수정) :: 계층 접기 복구
  *
