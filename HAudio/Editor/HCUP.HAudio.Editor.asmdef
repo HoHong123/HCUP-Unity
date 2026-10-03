@@ -4,6 +4,7 @@
     "references": [
         "HCUP.HAudio",
         "HCUP.HUtil",
+        "HCUP.HUtil.Editor",
         "HCUP.HUI",
         "HCUP.HData",
         "HCUP.HDiagnosis",
