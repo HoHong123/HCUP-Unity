@@ -54,9 +54,10 @@ namespace HUnityLocalization.Editor {
             PopupWindow.Show(rect, popup);
         }
 
-        public static void DrawPreview(Rect rect, string key, string collectionName) {
+        /// <summary> 읽기 전용 미리보기 줄. 문자열은 호출자가 키 또는 Id 로 구해 넘긴다. </summary>
+        public static void DrawPreviewText(Rect rect, string previewText) {
             using (new EditorGUI.DisabledScope(true)) {
-                EditorGUI.TextField(rect, PREVIEW_LABEL, LocalizationKeyEditorText.GetPreviewText(key, collectionName));
+                EditorGUI.TextField(rect, PREVIEW_LABEL, previewText);
             }
         }
         #endregion
@@ -67,6 +68,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 미리보기를 문자열 입력으로 변경
+ *
+ * # 변경
+ * - DrawPreview(rect, key, collection) 를 DrawPreviewText(rect, previewText) 로 바꿨다. 키 / Id 조회는 드로어가 한다.
+ *
+ * # 이유
+ * - long 필드(패키지 키 Id) 지원으로 미리보기를 구하는 경로가 두 갈래가 됐다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 Odin 드로어 삭제 반영
  *
