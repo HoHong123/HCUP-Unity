@@ -2,7 +2,7 @@
 
 > 어셈블리: `HCUP.HAudio` (`Runtime/HCUP.HAudio.asmdef`, rootNamespace `HAudio`)
 > 의존: `UniTask`, `HCUP.HResource`, `HCUP.HCore`, `HCUP.HUtil`, `HCUP.HUI`, `HCUP.HInspector`, `HCUP.HDiagnosis`, `HCUP.HCollection`
-> 동반 어셈블리: `HCUP.HAudio.Editor`(카탈로그 편집·생성·진단)
+> 동반 어셈블리: `HCUP.HAudio.Editor`(카탈로그 편집·생성·진단. 열거형 생성기 골조는 `HCUP.HUtil.Editor`)
 
 ---
 
@@ -135,6 +135,12 @@ flowchart TD
 방법이 없기 때문이다(`AudioClipRepository.cs:213-226`). Addressable 모드에만 "토큰 = 주소"
 폴백이 있다.
 
+### Resources 루트 (`resourcesRoot`)
+
+`AudioManager` 에 `resourcesRoot` 직렬화 필드가 있다 (`AudioManager.cs:68`, 공개 속성 `ResourcesRoot` 는 `:100`). `[HShowIf(nameof(loadMode), AssetLoadMode.Resources)]` 라 Load Mode 가 Resources 일 때만 인스펙터에 보인다.
+
+**아직 위 번역에 쓰이지 않는다.** 예정된 규칙은 `{resourcesRoot}/{path}/{token}` 이고, 카탈로그 생성기가 `path` 를 "루트 아래 디렉토리" 로 채우도록 바뀔 때 함께 연결한다. 지금 연결하면 기존 카탈로그의 `path`(Resources 기준 전체 폴더)에 루트가 두 번 붙는다.
+
 ---
 
 ## 흐름 1 - 초기화
@@ -162,7 +168,7 @@ sequenceDiagram
 
 `_BuildRepository` 의 null 검사는 `Assert` 가 아니라 `HLogger.Error` 다. Assert 는 릴리즈
 빌드에서 통째로 제거되므로, 인스펙터 배선 누락은 릴리즈에서도 드러나야 한다는 판단이다
-(`AudioManager.cs:196`).
+(`AudioManager.cs:203`).
 
 ---
 
@@ -212,7 +218,7 @@ sequenceDiagram
 "소리가 한 박자 늦게 나는" 문제를 구조적으로 없애는 대신, 호출자에게 prewarm 책임을 지운다.
 
 ```csharp
-// AudioManager.cs:402-419 - 조회 실패는 조용하다. 에디터에서만 시끄럽다.
+// AudioManager.cs:409-426 - 조회 실패는 조용하다. 에디터에서만 시끄럽다.
 private bool _TryGetLoadedClip(string token, out AudioClip clip) {
     if (clipRepository == null) { HLogger.Error("[AudioManager] clipRepository is null."); clip = null; return false; }
     string normalizedToken = _NormalizeToken(token);
@@ -292,7 +298,7 @@ sequenceDiagram
     AM->>AM: base.OnDestroy - static instance 해제
 ```
 
-카탈로그를 몇 개 붙잡고 있었든 **`OnDestroy` 한 번으로 전부 정리된다.** 개별 `ReleaseCatalog` 호출을 빠뜨려도 매니저 파괴 시점에 누수가 남지 않는 이유다. 폐기를 prewarm 완료 뒤로 미루는 이유는, 곧바로 폐기하면 await 중인 prewarm 이 뒤늦게 캐시에 등록돼 로더 핸들이 남기 때문이다 (`AudioManager.cs:132-148`). 600 프레임 안에 끝나지 않으면 경고를 남기고 그대로 폐기한다.
+카탈로그를 몇 개 붙잡고 있었든 **`OnDestroy` 한 번으로 전부 정리된다.** 개별 `ReleaseCatalog` 호출을 빠뜨려도 매니저 파괴 시점에 누수가 남지 않는 이유다. 폐기를 prewarm 완료 뒤로 미루는 이유는, 곧바로 폐기하면 await 중인 prewarm 이 뒤늦게 캐시에 등록돼 로더 핸들이 남기 때문이다 (`AudioManager.cs:139-155`). 600 프레임 안에 끝나지 않으면 경고를 남기고 그대로 폐기한다.
 
 ---
 
@@ -413,11 +419,11 @@ flowchart LR
 | `SoundToolsWindow` | HCUP/Audio/Sound Catalog Editor · Generator · Sound Clip Enum Generator | 아래 3개 패널을 탭으로 묶은 호스트 창 |
 | ├ `AudioCatalogEditorPanel` | (Sound Catalogs 탭) | 기존 카탈로그 Entry 표시. 직접 편집은 `clip` 뿐이고 token/path 는 버튼으로 역산, major 는 읽기 전용, uid 는 미노출. **생성은 못 한다** |
 | ├ `AudioCatalogGeneratorPanel` | (Catalog Generator 탭) | 폴더 스캔 → token·path·카테고리 자동 생성 |
-| └ `AudioClipEnumPanel` | (Enum Generator 탭) | 카탈로그 → AudioClips enum + 재생 확장 메서드 생성 |
+| └ `AudioClipEnumPanel` | (Enum Generator 탭) | 카탈로그 → AudioClips enum + 재생 확장 메서드 생성. `BaseEnumGeneratorPanel<AudioCatalogSO, AudioAuthoringSettingsSO>` 파생이라 화면 골조는 `HCUP.HUtil.Editor` 에 있고 이 클래스는 훅만 구현한다 |
 | `AudioClipDiagnosticsWindow` | HCUP/Audio/Sound Data Diagnostics | **Play Mode 전용.** 토큰별 로드 여부 실시간 확인 |
 | `EditorAudioPreview` | (내부) | `UnityEditor.AudioUtil` 리플렉션 래퍼 - 에디터 미리듣기 |
-| `AudioAuthoringSettingsSO` | Create > HCUP/Audio/Audio Authoring Settings | enum 생성 대상 카탈로그 목록, 출력 폴더·네임스페이스·타입명. 출력 폴더 기본값이 없다 |
-| `AudioClipEnumGenerator` | (내부) | `{타입명}` enum 과 `{타입명}PlayExtensions.g.cs` 재생 확장을 쓴다 |
+| `AudioAuthoringSettingsSO` | Create > HCUP/Audio/Audio Authoring Settings | enum 생성 대상 카탈로그 목록, 출력 폴더·네임스페이스·타입명. 출력 폴더 기본값이 없다. `BaseEnumGeneratorSettingsSO<AudioCatalogSO>` 파생이며 필드 이름이 같아 기존 에셋이 그대로 읽힌다 |
+| `AudioClipEnumGenerator` | (내부) | 오디오 규칙만 맡는다. 엔트리 token 을 `(name, uid, token)` 원본으로 수집하고 `{타입명}PlayExtensions.g.cs` 본문을 만든다. 검증·충돌 판정·enum 본문·BOM 저장은 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` |
 | `AudioClipDropdownSource` | (내부) | `[HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]` 항목 공급자. 라벨은 `{Major}/{token}`, 값은 uid |
 
 진단 창은 `AudioManager.CreateSnapshot()`(`AudioManager.Preview.cs`)이 만든
@@ -467,12 +473,13 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 
 ### 정리 대상
 
-5. **`bgmAltAudio` 는 직렬화만 되고 이 패키지 코드는 그 필드를 읽지 않는다** (`AudioManager.cs:87`). private 필드라 외부에서도 쓸 수 없다. 크로스페이드용으로 예약된 슬롯으로 보이나(추론) 그 경로가 없다.
+5. **`bgmAltAudio` 는 직렬화만 되고 이 패키지 코드는 그 필드를 읽지 않는다** (`AudioManager.cs:91`). private 필드라 외부에서도 쓸 수 없다. 크로스페이드용으로 예약된 슬롯으로 보이나(추론) 그 경로가 없다.
 6. **`AudioClipRepository` 는 `AudioCatalogSO.BuildAddressableLoadKey` 를 쓰지 않는다.** `_ResolveAddressableLoadKey` 가 같은 로직을 자체 구현한다(이쪽은 Trim 을 더한다) - 둘 중 하나로 모아야 한다.
+7. **`resourcesRoot` 는 직렬화·표시만 되고 load key 번역에 쓰이지 않는다** (`AudioManager.cs:68`). 위 "Resources 루트" 절 참조.
 
 ### 진단이 릴리즈에서 사라지는 지점
 
-7. `AudioCatalogRegistry` 는 `UnityEngine.Assertions.Assert` 를 광범위하게 쓴다.
+8. `AudioCatalogRegistry` 는 `UnityEngine.Assertions.Assert` 를 광범위하게 쓴다.
    Assert 는 릴리즈에서 제거되므로, 그 뒤의 런타임 가드
    (`if (!catalog) return 0;`)가 실제 방어선이다. 다만 **`_RegisterEntry` 의 "빈 토큰" 검사에는
    런타임 가드가 없어**, 토큰이 비어 있으면 빈 문자열 키로 인덱스에 들어간다.
@@ -480,8 +487,9 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 
 ### 저작
 
-8. **생성기는 루트 아래 모든 `AudioClip` 을 발굴하지만 uid 는 파일명 규약에서만 나온다.** token 은 파일명에서 확장자를 뗀 값이고, `EditorAddEntry` 가 그 token 의 `{uid}_{이름}` 접두를 파싱해 `Entry.Uid` 를 채운다. 규약을 어긴 파일명은 오류 로그를 남기고 uid 가 0 으로 남아, 그 Entry 는 token 축으로만 조회된다 (`AudioCatalogSO.EditorAddEntry`).
-9. **카탈로그 창의 Update(clip 에서 token/path 역산)는 uid 를 다시 채우지 않는다** (`AudioCatalogSO.EditorUpdateTokenAndPathFromClips`). 파일명의 uid 접두가 바뀐 클립에 적용하면 필드와 token 이 어긋나, 레지스트리가 등록 시 오류를 남기고 uid 인덱스에서 뺀다. 카탈로그를 생성기로 다시 만들면 맞춰진다.
+9. **생성기는 루트 아래 모든 `AudioClip` 을 발굴하지만 uid 는 파일명 규약에서만 나온다.** token 은 파일명에서 확장자를 뗀 값이고, `EditorAddEntry` 가 그 token 의 `{uid}_{이름}` 접두를 파싱해 `Entry.Uid` 를 채운다. 규약을 어긴 파일명은 오류 로그를 남기고 uid 가 0 으로 남아, 그 Entry 는 token 축으로만 조회된다 (`AudioCatalogSO.EditorAddEntry`).
+10. **카탈로그 창의 Update(clip 에서 token/path 역산)는 uid 를 다시 채우지 않는다** (`AudioCatalogSO.EditorUpdateTokenAndPathFromClips`). 파일명의 uid 접두가 바뀐 클립에 적용하면 필드와 token 이 어긋나, 레지스트리가 등록 시 오류를 남기고 uid 인덱스에서 뺀다. 카탈로그를 생성기로 다시 만들면 맞춰진다.
+11. **enum 생성 출력 폴더가 HCUP 패키지 안이면 생성이 실패한다** (`EnumGeneratorCore.TryValidateOutput`, `HCUP.HUtil.Editor`). 생성물은 프로젝트별 산출물이라 게임 코드 폴더에 둔다.
 
 ---
 
@@ -494,10 +502,17 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 | 카탈로그 자동 생성 규칙 변경 | `AudioCatalogPolicySO` 의 `FolderMidMapping` + 생성기의 `_InferMajor` |
 | 3D 재생 기본값 (감쇠·거리) | `AudioSpatialPool` 의 `[HTitle("3D Audio Settings")]` 필드군 |
 | 클릭음 정책 | `BaseSfxAddon` 상속 후 `_HandleClick` 오버라이드 |
+| 열거형 생성 공통 규칙 (출력 검증 · 충돌 · 본문) | `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` 와 `BaseEnumGeneratorPanel` 훅 |
 
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: 열거형 생성기 슈퍼클래스 파생 전환, `resourcesRoot` 추가
+
+- 이전: enum 생성의 화면 골조 · 검증 · 충돌 판정 · 본문 · 파일 쓰기가 전부 `HCUP.HAudio.Editor` 안에 있었다.
+- 현재: 그 공통부는 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` · `BaseEnumGeneratorPanel` · `BaseEnumGeneratorSettingsSO` 로 옮겨졌고, 오디오 파생은 수집과 PlayExtensions 만 맡는다. 출력 폴더 HCUP 밖 검사가 추가됐다.
+- 현재: `AudioManager.resourcesRoot` 가 추가돼 `AudioManager.cs` 의 인용 라인이 이동했다 (`:203`, `:409-426`, `:139-155`, `:91`).
 
 ### 2026-09-07 :: 상위 `HAudio/README.md` 갱신
 
