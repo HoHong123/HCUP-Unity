@@ -12,7 +12,7 @@
  * + 키가 비었거나 테이블에 없으면 빈 문자열입니다. 영어 테이블이 없을 때만 이유를 괄호 문구로 돌려줍니다.
  *
  * 사용법 ::
- * + LocalizationKeyEditorText.GetPreviewText(key, collectionName)
+ * + LocalizationKeyEditorText.GetPreviewText(key, collectionName) / GetPreviewText(keyId, collectionName)
  * =========================================================
  */
 #endif
@@ -43,14 +43,26 @@ namespace HUnityLocalization.Editor {
                 return $"(No '{PREVIEW_LOCALE_CODE}' table in collection '{collectionName}'. Run the localization import.)";
             }
 
-            StringTableEntry entry = table.GetEntry(key);
-            return entry == null ? string.Empty : entry.LocalizedValue ?? string.Empty;
+            return _ValueOrEmpty(table.GetEntry(key));
+        }
+
+        /// <summary> 패키지 키 Id 의 영어 문자열. Id 가 0 이거나 없으면 빈 문자열. </summary>
+        public static string GetPreviewText(long keyId, string collectionName) {
+            if (keyId == 0) return string.Empty;
+
+            if (!_TryGetTable(collectionName, out StringTable table)) {
+                return $"(No '{PREVIEW_LOCALE_CODE}' table in collection '{collectionName}'. Run the localization import.)";
+            }
+
+            return _ValueOrEmpty(table.GetEntry(keyId));
         }
 
         public static void Invalidate() => tableByCollection.Clear();
         #endregion
 
         #region Private - Find
+        private static string _ValueOrEmpty(StringTableEntry entry) => entry == null ? string.Empty : entry.LocalizedValue ?? string.Empty;
+
         private static bool _TryGetTable(string collectionName, out StringTable table) {
             table = null;
             if (string.IsNullOrWhiteSpace(collectionName)) return false;
@@ -81,6 +93,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 패키지 키 Id 미리보기 추가
+ *
+ * # 변경
+ * - GetPreviewText(long keyId, collectionName) 를 추가했다. en 테이블의 Id 표(GetEntry(long))로 찾는다.
+ *
+ * # 이유
+ * - [SearchLocalization] long 필드 지원 (사용자 결정 A).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 string 키 · 영어 고정 미리보기로 전환
  *
