@@ -7,6 +7,7 @@
  * 2. 각 씬로드/언로드 시퀀스에 초기화/소멸 단계 액션처리를 제공
  * 3. 필요에 따라, 로딩씬 호출
  * 4. 카탈로그 항목이 Addressable 이면 어드레서블 주소로 로드 (빌드 제외 / 원격 콘텐츠). 이름 기반 API 도 카탈로그를 거쳐 같은 경로를 탑니다
+ *    Addressables 패키지가 있을 때만 컴파일됩니다 (HCUP_ADDRESSABLES). 없으면 Addressable 항목은 에러 로그 후 실패합니다
  * + 로딩씬 종료 여부는 목표 씬 호출 후, 해당 씬 초기화가 끝나는 시점을 개발자가 결정하여 종료해야 합니다.
  * =========================================================
  */
@@ -15,11 +16,15 @@
 using System;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
-using UnityEngine.ResourceManagement.AsyncOperations;
-using UnityEngine.ResourceManagement.ResourceProviders;
 using UnityEngine.SceneManagement;
 using HDiagnosis.Logger;
+#if HCUP_ADDRESSABLES
+using System.Collections.Generic;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.ResourceManagement.ResourceLocations;
+using UnityEngine.ResourceManagement.ResourceProviders;
+#endif
 
 namespace HCore.Scene {
     public static class SceneLoader {
@@ -40,6 +45,8 @@ namespace HCore.Scene {
 
             public static SceneLocation FromRef(SceneRef sceneRef)
                 => sceneRef.IsAddressable ? new(sceneRef.SceneName, sceneRef.AddressKey) : FromBuildSettings(sceneRef.SceneName);
+
+            public bool HasSameSource(SceneLocation other) => AddressKey == other.AddressKey;
         }
 
         private static class SceneLoaderCore {
@@ -65,10 +72,15 @@ namespace HCore.Scene {
                 return true;
             }
 
-            private static UniTask<bool> _LoadAsync(SceneLocation location, LoadSceneMode mode, Action<float> onProgress)
-                => location.IsAddressable
-                    ? _LoadAddressableSceneAsync(location.AddressKey, mode, onProgress)
-                    : _LoadBuildSettingsSceneAsync(location.SceneName, mode, onProgress);
+            private static UniTask<bool> _LoadAsync(SceneLocation location, LoadSceneMode mode, Action<float> onProgress) {
+                if (!location.IsAddressable) return _LoadBuildSettingsSceneAsync(location.SceneName, mode, onProgress);
+#if HCUP_ADDRESSABLES
+                return _LoadAddressableSceneAsync(location, mode, onProgress);
+#else
+                _ReportAddressablesMissing(location.AddressKey);
+                return UniTask.FromResult(false);
+#endif
+            }
 
             private static async UniTask<bool> _LoadBuildSettingsSceneAsync(string sceneName, LoadSceneMode mode, Action<float> onProgress) {
                 // 빌드 세팅 미등록 씬이면 Unity 는 자체 오류만 남기고 null 을 반환한다.
@@ -82,8 +94,8 @@ namespace HCore.Scene {
                 // onProgress 는 사용자 코드다. 예외가 이 구간을 빠져나가면 allowSceneActivation 이
                 // false 로 남아 이후 모든 씬 전환이 영구 정지한다 - finally 로 활성화를 보장한다.
                 try {
-                    float lastReported = -1f;
-                    while (asyncOp.progress < 0.9f) {
+                    float lastReported = PROGRESS_NOT_REPORTED;
+                    while (asyncOp.progress < SCENE_ACTIVATION_READY_PROGRESS) {
                         float progress = asyncOp.progress;
                         // 0.9 스톨 구간에서 값이 변하지 않아도 매 프레임 호출되던 것을 억제한다.
                         if (progress != lastReported) {
@@ -92,7 +104,7 @@ namespace HCore.Scene {
                         }
                         await UniTask.Yield();
                     }
-                    onProgress?.Invoke(1f);
+                    onProgress?.Invoke(PROGRESS_COMPLETE);
                 }
                 finally {
                     asyncOp.allowSceneActivation = true;
@@ -102,43 +114,69 @@ namespace HCore.Scene {
                 return true;
             }
 
-            // 진행률은 원격 번들 다운로드를 포함한다. 활성화 대기 씬은 이후 비동기 로드를 모두 막으므로
-            // onProgress 예외로 빠져나가도 finally 에서 로드 완료를 기다려 활성화한다.
-            private static async UniTask<bool> _LoadAddressableSceneAsync(string addressKey, LoadSceneMode mode, Action<float> onProgress) {
-                AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(addressKey, mode, activateOnLoad: false);
+#if HCUP_ADDRESSABLES
+            // 활성화 대기 씬은 이후 비동기 로드를 모두 막는다. onProgress 예외로 빠져나가도 finally 에서 완료를 기다려 활성화한다.
+            private static async UniTask<bool> _LoadAddressableSceneAsync(SceneLocation location, LoadSceneMode mode, Action<float> onProgress) {
+                AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(location.AddressKey, mode, activateOnLoad: false);
                 bool isActivated;
                 try {
-                    float lastReported = -1f;
-                    while (!handle.IsDone) {
-                        float progress = handle.PercentComplete;
-                        if (progress != lastReported) {
-                            lastReported = progress;
-                            onProgress?.Invoke(progress);
-                        }
-                        await UniTask.Yield();
-                    }
-                    if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(1f);
+                    await _WaitAddressableLoadAsync(handle, location.AddressKey, onProgress);
                 }
                 finally {
-                    isActivated = await _ActivateAddressableSceneAsync(handle, addressKey);
+                    isActivated = await _ActivateAddressableSceneAsync(handle, location);
                 }
                 return isActivated;
             }
 
-            private static async UniTask<bool> _ActivateAddressableSceneAsync(AsyncOperationHandle<SceneInstance> handle, string addressKey) {
+            // 진행률은 원격 번들 다운로드를 포함한다. Addressables 로드는 취소할 수 없어 멈춤은 경고만 반복한다.
+            // 중도 포기하면 늦게 끝난 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
+            private static async UniTask _WaitAddressableLoadAsync(AsyncOperationHandle<SceneInstance> handle, string addressKey, Action<float> onProgress) {
+                float lastReported = PROGRESS_NOT_REPORTED;
+                float lastProgressTime = Time.realtimeSinceStartup;
+                while (!handle.IsDone) {
+                    float progress = handle.PercentComplete;
+                    float now = Time.realtimeSinceStartup;
+                    if (progress != lastReported) {
+                        lastReported = progress;
+                        lastProgressTime = now;
+                        onProgress?.Invoke(progress);
+                    }
+                    else if (now - lastProgressTime >= ADDRESSABLE_STALL_WARNING_SECONDS) {
+                        lastProgressTime = now;
+                        HLogger.Warning(
+                            $"[SceneLoader] Addressable scene '{addressKey}' has made no progress for {ADDRESSABLE_STALL_WARNING_SECONDS}s at {progress:P0}. " +
+                            $"The load lock is held until Addressables completes or fails the request. Set Request Timeout on the scene's Addressables group (0 means no timeout) so stalled downloads fail.");
+                    }
+                    await UniTask.Yield();
+                }
+                if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(PROGRESS_COMPLETE);
+            }
+
+            private static async UniTask<bool> _ActivateAddressableSceneAsync(AsyncOperationHandle<SceneInstance> handle, SceneLocation location) {
                 while (!handle.IsDone) await UniTask.Yield();
 
                 if (handle.Status != AsyncOperationStatus.Succeeded) {
                     HLogger.Error(
-                        $"[SceneLoader] Addressable scene '{addressKey}' could not be loaded: {handle.OperationException?.Message}. " +
+                        $"[SceneLoader] Addressable scene '{location.AddressKey}' could not be loaded: {_DescribeException(handle.OperationException)}. " +
                         $"Check the address in the scene catalog and that the scene's Addressables content is built and reachable.");
                     Addressables.Release(handle);
                     return false;
                 }
 
                 await handle.Result.ActivateAsync();
+                _ValidateLoadedSceneName(handle.Result.Scene.name, location);
                 return true;
             }
+
+            // 활성 씬 지정 / 언로드 / 전환 간선 조회는 카탈로그 이름을 쓴다. 주소가 다른 씬을 가리키면 그 경로가 모두 실패한다.
+            private static void _ValidateLoadedSceneName(string loadedSceneName, SceneLocation location) {
+                if (loadedSceneName == location.SceneName) return;
+
+                HLogger.Error(
+                    $"[SceneLoader] Address '{location.AddressKey}' loaded scene '{loadedSceneName}', but the catalog expects '{location.SceneName}'. " +
+                    $"Active scene selection, unload and transition lookup use the catalog name and will fail. Point the address and the SceneAsset at the same scene.");
+            }
+#endif
 
             public static async UniTask<bool> UnloadSceneAsync(
                 string sceneName,
@@ -165,6 +203,16 @@ namespace HCore.Scene {
                 return true;
             }
         }
+        #endregion
+
+        #region Const
+        const float PROGRESS_NOT_REPORTED = -1f;
+        const float PROGRESS_COMPLETE = 1f;
+        // Unity 씬 로드는 allowSceneActivation 이 false 면 이 값에서 멈춘다.
+        const float SCENE_ACTIVATION_READY_PROGRESS = 0.9f;
+#if HCUP_ADDRESSABLES
+        const float ADDRESSABLE_STALL_WARNING_SECONDS = 10f;
+#endif
         #endregion
 
         #region Fields
@@ -252,18 +300,7 @@ namespace HCore.Scene {
             SceneKey? loadingKey = null) {
             var sceneRef = _ResolveSceneRef(key);
             if (sceneRef == null) return UniTask.FromResult(false);   // 매핑 실패가 LoadSceneAsync(null) 로 진행되지 않도록 차단
-            SceneLocation? loadingScene = null;
-            if (loadingKey.HasValue) {
-                var loadingRef = _ResolveSceneRef(loadingKey.Value);
-                if (loadingRef == null) {
-                    // 로딩씬 해석 실패를 무시하고 진행하면 로딩 화면 없이 전환되어 원인 추적이 어렵다.
-                    HLogger.Warning($"[SceneLoader] loadingKey '{loadingKey.Value}' is not mapped. Proceeding without a loading scene.");
-                }
-                else {
-                    loadingScene = SceneLocation.FromRef(loadingRef);
-                }
-            }
-            return _LoadSceneAsync(SceneLocation.FromRef(sceneRef), mode, onProgress, onComplete, loadingScene);
+            return _LoadSceneAsync(SceneLocation.FromRef(sceneRef), mode, onProgress, onComplete, _ResolveLoadingLocation(loadingKey));
         }
 
         public static UniTask<bool> UnloadSceneAsync(
@@ -278,16 +315,8 @@ namespace HCore.Scene {
         public static UniTask<bool> ReloadActiveSceneAsync(
             Action<float> onProgress = null,
             Action onComplete = null,
-            SceneKey? loadingKey = null) {
-            string loadingSceneName = null;
-            if (loadingKey.HasValue) {
-                loadingSceneName = _ResolveSceneRef(loadingKey.Value)?.SceneName;
-                if (loadingSceneName == null) {
-                    HLogger.Warning($"[SceneLoader] loadingKey '{loadingKey.Value}' is not mapped. Proceeding without a loading scene.");
-                }
-            }
-            return ReloadActiveSceneAsync(onProgress, onComplete, loadingSceneName);
-        }
+            SceneKey? loadingKey = null)
+            => _ReloadActiveSceneAsync(onProgress, onComplete, _ResolveLoadingLocation(loadingKey));
         #endregion
 
         #region String API
@@ -297,10 +326,8 @@ namespace HCore.Scene {
             LoadSceneMode mode = LoadSceneMode.Single,
             Action<float> onProgress = null,
             Action onComplete = null,
-            string loadingScene = null) {
-            SceneLocation? loadingLocation = string.IsNullOrEmpty(loadingScene) ? null : _LocateByName(loadingScene);
-            return _LoadSceneAsync(_LocateByName(sceneName), mode, onProgress, onComplete, loadingLocation);
-        }
+            string loadingScene = null)
+            => _LoadSceneAsync(_LocateByName(sceneName), mode, onProgress, onComplete, _LocateLoadingByName(loadingScene));
 
         public static async UniTask<bool> UnloadSceneAsync(
             string sceneName,
@@ -314,19 +341,8 @@ namespace HCore.Scene {
         public static UniTask<bool> ReloadActiveSceneAsync(
             Action<float> onProgress = null,
             Action onComplete = null,
-            string loadingScene = null) {
-            // in-flight 가드보다 timeScale 보정이 먼저 실행되면, 거부될 요청도 배속을 초기화해 버린다.
-            // LoadSceneAsync 내부의 isLoading 검사와 별개로 여기서도 먼저 확인한다.
-            if (isLoading) {
-                HLogger.Error("[SceneLoader] ReloadActiveSceneAsync() rejected: another load is already in flight.");
-                return UniTask.FromResult(false);
-            }
-
-            // 종전에는 1 미만만 보정해 배속(>1) 상태가 새 씬으로 이월됐다. 재로드는 항상 등속에서 시작한다.
-            Time.timeScale = 1f;
-            var active = SceneManager.GetActiveScene().name;
-            return LoadSceneAsync(active, LoadSceneMode.Single, onProgress, onComplete, loadingScene);
-        }
+            string loadingScene = null)
+            => _ReloadActiveSceneAsync(onProgress, onComplete, _LocateLoadingByName(loadingScene));
         #endregion
 
         #region Scene Key Resolve
@@ -342,6 +358,20 @@ namespace HCore.Scene {
             return sceneRef != null;
         }
 
+        /// <summary>
+        /// SceneKey 의 씬을 지금 로드할 수 있는지 확인합니다. 빌드 목록 씬은 목록 포함 여부, 어드레서블 씬은 주소 등록 여부를 봅니다.
+        /// 되돌릴 수 없는 연출 전에 부르는 사전 검사용입니다. 실패 원인은 로그로 남깁니다.
+        /// </summary>
+        public static UniTask<bool> CanLoadSceneAsync(SceneKey key) {
+            var sceneRef = _ResolveSceneRef(key);
+            if (sceneRef == null) return UniTask.FromResult(false);
+            if (sceneRef.IsAddressable) return _HasAddressableSceneAsync(sceneRef.AddressKey);
+            if (Application.CanStreamedLevelBeLoaded(sceneRef.SceneName)) return UniTask.FromResult(true);
+
+            HLogger.Error($"[SceneLoader] Scene '{sceneRef.SceneName}' ({key}) is not in the build settings. Add it to the build profile scene list, or set the catalog entry to Addressable.");
+            return UniTask.FromResult(false);
+        }
+
         /// <summary> 씬 이름을 SceneKey 로 바꿉니다 (Override -> Base). 카탈로그에 없는 씬은 false 이며 로그를 남기지 않습니다. </summary>
         public static bool TryResolveSceneKey(string sceneName, out SceneKey key) {
             key = default;
@@ -352,7 +382,24 @@ namespace HCore.Scene {
         }
         #endregion
 
-        #region Private
+        #region Private - Load
+        private static UniTask<bool> _ReloadActiveSceneAsync(
+            Action<float> onProgress,
+            Action onComplete,
+            SceneLocation? loadingScene) {
+            // in-flight 가드보다 timeScale 보정이 먼저 실행되면, 거부될 요청도 배속을 초기화해 버린다.
+            // LoadSceneAsync 내부의 isLoading 검사와 별개로 여기서도 먼저 확인한다.
+            if (isLoading) {
+                HLogger.Error("[SceneLoader] ReloadActiveSceneAsync() rejected: another load is already in flight.");
+                return UniTask.FromResult(false);
+            }
+
+            // 종전에는 1 미만만 보정해 배속(>1) 상태가 새 씬으로 이월됐다. 재로드는 항상 등속에서 시작한다.
+            Time.timeScale = 1f;
+            var active = SceneManager.GetActiveScene().name;
+            return _LoadSceneAsync(_LocateByName(active), LoadSceneMode.Single, onProgress, onComplete, loadingScene);
+        }
+
         private static async UniTask<bool> _LoadSceneAsync(
             SceneLocation target,
             LoadSceneMode mode,
@@ -386,7 +433,9 @@ namespace HCore.Scene {
             if (success) _InvokeSafely(OnSceneLoaded, nameof(OnSceneLoaded));
             return success;
         }
+        #endregion
 
+        #region Private
         // 멀티캐스트 델리게이트는 구독자 하나가 던지면 뒤 구독자를 호출하지 않는다.
         // 정리(clean-up) 성격의 이벤트에서 "일부만 정리되고 중단" 은 최악의 반쪽 상태다.
         private static void _InvokeSafely(Action handlers, string eventName) {
@@ -404,10 +453,39 @@ namespace HCore.Scene {
         // 카탈로그에 없는 이름은 종전처럼 빌드 목록 씬으로 본다.
         private static SceneLocation _LocateByName(string sceneName) {
             if (BaseCatalog == null) return SceneLocation.FromBuildSettings(sceneName);
-            if (OverrideCatalog != null && OverrideCatalog.TryResolveRefByName(sceneName, out SceneRef overrideRef)) return SceneLocation.FromRef(overrideRef);
-            if (BaseCatalog.TryResolveRefByName(sceneName, out SceneRef baseRef)) return SceneLocation.FromRef(baseRef);
 
-            return SceneLocation.FromBuildSettings(sceneName);
+            bool hasBase = BaseCatalog.TryResolveRefByName(sceneName, out SceneRef baseRef);
+            if (OverrideCatalog != null && OverrideCatalog.TryResolveRefByName(sceneName, out SceneRef overrideRef)) {
+                SceneLocation overrideLocation = SceneLocation.FromRef(overrideRef);
+                if (hasBase) _ReportLocationConflict(sceneName, overrideLocation, SceneLocation.FromRef(baseRef));
+                return overrideLocation;
+            }
+            return hasBase ? SceneLocation.FromRef(baseRef) : SceneLocation.FromBuildSettings(sceneName);
+        }
+
+        private static SceneLocation? _LocateLoadingByName(string loadingScene)
+            => string.IsNullOrEmpty(loadingScene) ? null : _LocateByName(loadingScene);
+
+        // 키 경로는 Override 에 키가 없으면 Base 를 쓰고, 이름 경로는 Override 에 이름이 있으면 Override 를 쓴다.
+        // 두 카탈로그가 같은 씬을 다른 경로로 적으면 두 경로의 선택이 갈릴 수 있어 알린다.
+        private static void _ReportLocationConflict(string sceneName, SceneLocation overrideLocation, SceneLocation baseLocation) {
+            if (overrideLocation.HasSameSource(baseLocation)) return;
+
+            HLogger.Error(
+                $"[SceneLoader] Scene '{sceneName}' has different sources in the override and base catalogs " +
+                $"(override: '{overrideLocation.AddressKey ?? "BuildSettings"}', base: '{baseLocation.AddressKey ?? "BuildSettings"}'). " +
+                $"Name based loads use the override entry. Give the scene the same source in both catalogs.");
+        }
+
+        // 로딩씬 해석 실패를 무시하고 진행하면 로딩 화면 없이 전환되어 원인 추적이 어렵다. 경고 후 로딩씬 없이 진행한다.
+        private static SceneLocation? _ResolveLoadingLocation(SceneKey? loadingKey) {
+            if (!loadingKey.HasValue) return null;
+
+            var loadingRef = _ResolveSceneRef(loadingKey.Value);
+            if (loadingRef != null) return SceneLocation.FromRef(loadingRef);
+
+            HLogger.Warning($"[SceneLoader] loadingKey '{loadingKey.Value}' is not mapped. Proceeding without a loading scene.");
+            return null;
         }
 
         private static SceneRef _ResolveSceneRef(SceneKey key) {
@@ -426,6 +504,45 @@ namespace HCore.Scene {
             HLogger.Error($"[SceneLoader] SceneKey '{key}' is not mapped in catalogs.");
             return null;
         }
+#if HCUP_ADDRESSABLES
+        // 주소가 없으면 실패가 아니라 빈 목록으로 성공한다. 목록 개수로 판정한다.
+        private static async UniTask<bool> _HasAddressableSceneAsync(string addressKey) {
+            AsyncOperationHandle<IList<IResourceLocation>> handle = Addressables.LoadResourceLocationsAsync(addressKey, typeof(SceneInstance));
+            while (!handle.IsDone) await UniTask.Yield();
+
+            bool isSucceeded = handle.Status == AsyncOperationStatus.Succeeded;
+            bool hasLocation = isSucceeded && handle.Result.Count > 0;
+            if (!isSucceeded) {
+                HLogger.Error(
+                    $"[SceneLoader] Addressable scene '{addressKey}' could not be checked: {_DescribeException(handle.OperationException)}. " +
+                    $"Check that Addressables can initialize and its content catalog is reachable.");
+            }
+            else if (!hasLocation) {
+                HLogger.Error($"[SceneLoader] No Addressable scene is registered at address '{addressKey}'. Check the address in the scene catalog against the scene's Addressables group entry.");
+            }
+            Addressables.Release(handle);
+            return hasLocation;
+        }
+
+        // 초기화 전 체인 로드는 래퍼 예외 메시지만 남긴다. 가장 안쪽 원인을 함께 적는다.
+        private static string _DescribeException(Exception exception) {
+            if (exception == null) return "no exception was reported";
+
+            Exception rootCause = exception.GetBaseException();
+            return ReferenceEquals(rootCause, exception) ? exception.Message : $"{exception.Message} (cause: {rootCause.Message})";
+        }
+#else
+        private static UniTask<bool> _HasAddressableSceneAsync(string addressKey) {
+            _ReportAddressablesMissing(addressKey);
+            return UniTask.FromResult(false);
+        }
+
+        private static void _ReportAddressablesMissing(string addressKey) {
+            HLogger.Error(
+                $"[SceneLoader] Scene address '{addressKey}' is Addressable, but the Addressables package (com.unity.addressables) is not installed. " +
+                $"Install the package or set the catalog entry to BuildSettings.");
+        }
+#endif
         #endregion
     }
 }
@@ -433,6 +550,27 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 어드레서블 경로 점검 반영 (선택 의존, 사전 검사, 진단)
+ *
+ * # 변경
+ * - 어드레서블 코드를 HCUP_ADDRESSABLES 로 감쌌다. 패키지가 없으면 Addressable 항목은 에러 로그 후 false 다.
+ * - CanLoadSceneAsync 를 추가했다. 빌드 목록 포함 여부와 어드레서블 주소 등록 여부(LoadResourceLocationsAsync) 를 본다.
+ * - 어드레서블 로드가 ADDRESSABLE_STALL_WARNING_SECONDS 동안 진행이 없으면 경고를 반복한다.
+ * - 로드된 씬 이름이 카탈로그 이름과 다르면 에러를 남긴다. 실패 로그는 예외의 가장 안쪽 원인까지 적는다.
+ * - 이름 조회에서 Override 와 Base 가 같은 씬을 다른 경로로 적으면 에러를 남긴다. 로딩 키는 이름을 거치지 않고 바로 경로로 바꾼다.
+ * - 진행률 리터럴(-1, 0.9, 1) 을 상수로 뺐다.
+ *
+ * # 이유
+ * - HCore 는 2026.08.07 에 Addressables 의존을 뺐다. 선택 기능 때문에 HCore 소비 어셈블리 전체가 패키지를 요구하면 안 된다.
+ * - 사전 검사 없이 주소 오류가 Cover 뒤에 드러나면 화면이 덮인 채 멈춘다.
+ * - 로딩 키를 이름으로 바꿨다가 다시 찾으면 다른 카탈로그 항목을 고를 수 있었다.
+ *
+ * # 주의
+ * - 멈춘 로드를 코드에서 끊지 않는다. Addressables 로드는 취소 API 가 없고, 포기한 로드가 늦게 끝나면 활성화 대기로 남아 이후 로드를 막는다.
+ *   중단은 어드레서블 그룹의 Request Timeout(기본 0 = 없음) 으로 실패시키는 것이 정본이다.
+ * - 이름 충돌 검사는 이름 기반 로드 때마다 조회 두 번으로 한다. 일괄 검사는 하지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 어드레서블 씬 로드 경로 추가
  *
