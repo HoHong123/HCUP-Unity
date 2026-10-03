@@ -4,12 +4,12 @@
  * Address Composer 의 그룹 하나에 대한 이름 규칙과 레이블 규칙입니다. 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
- * + 주소: 기준 폴더 아래 상대 경로의 끝 N 마디 + 구분 문자 + 확장자 제거.
- * + 그룹 이름: 같은 기준 폴더에서 엔트리 공통 상위 폴더의 끝 N 마디 + 그룹 구분 문자.
+ * + 주소: 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지 + 구분 문자 + 확장자 제거. File Name Only 면 파일 이름만.
+ * + 그룹 이름: 엔트리 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 나머지 + 그룹 구분 문자.
  * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끌 수 있습니다.
  *
  * 주의사항 ::
- * + 깊이 0 은 상대 경로 전체입니다.
+ * + Skip 1 = 'Assets/' 만 버림. 파일 이름(마지막 마디)까지 지울 만큼 큰 값은 무시합니다.
  * + 레이블 목록이 정답입니다. Apply 는 엔트리 레이블을 목록과 같게 맞춥니다 (목록에 없으면 제거).
  * =========================================================
  */
@@ -24,19 +24,17 @@ namespace HUtil.Editor.Addressables {
     [Serializable]
     public sealed class AddressComposerGroupRule {
         #region Const
-        public const string DEFAULT_BASE_FOLDER = "Assets";
         public const string DEFAULT_ADDRESS_SEPARATOR = "/";
         public const string DEFAULT_GROUP_NAME_SEPARATOR = "_";
-        public const int DEFAULT_ADDRESS_DEPTH = 0;
-        public const int DEFAULT_GROUP_NAME_DEPTH = 2;
+        public const int DEFAULT_SKIP_SEGMENTS = 1;
         const int NOT_FOUND = -1;
 
-        public const string BASE_FOLDER_FIELD = nameof(baseFolder);
-        public const string ADDRESS_DEPTH_FIELD = nameof(addressDepth);
+        public const string SKIP_SEGMENTS_FIELD = nameof(skipSegments);
+        public const string FILE_NAME_ONLY_FIELD = nameof(fileNameOnly);
         public const string ADDRESS_SEPARATOR_FIELD = nameof(addressSeparator);
         public const string STRIP_EXTENSION_FIELD = nameof(stripExtension);
         public const string APPLY_GROUP_NAME_FIELD = nameof(applyGroupName);
-        public const string GROUP_NAME_DEPTH_FIELD = nameof(groupNameDepth);
+        public const string GROUP_NAME_SKIP_SEGMENTS_FIELD = nameof(groupNameSkipSegments);
         public const string GROUP_NAME_SEPARATOR_FIELD = nameof(groupNameSeparator);
         public const string REPRESENTATIVE_LABEL_FIELD = nameof(representativeLabel);
         public const string GROUP_LABELS_FIELD = nameof(groupLabels);
@@ -46,11 +44,11 @@ namespace HUtil.Editor.Addressables {
         [SerializeField]
         string groupGuid;
 
-        [SerializeField]
-        string baseFolder = DEFAULT_BASE_FOLDER;
         [Min(0)]
         [SerializeField]
-        int addressDepth = DEFAULT_ADDRESS_DEPTH;
+        int skipSegments = DEFAULT_SKIP_SEGMENTS;
+        [SerializeField]
+        bool fileNameOnly = false;
         [SerializeField]
         string addressSeparator = DEFAULT_ADDRESS_SEPARATOR;
         [SerializeField]
@@ -60,7 +58,7 @@ namespace HUtil.Editor.Addressables {
         bool applyGroupName = false;
         [Min(0)]
         [SerializeField]
-        int groupNameDepth = DEFAULT_GROUP_NAME_DEPTH;
+        int groupNameSkipSegments = DEFAULT_SKIP_SEGMENTS;
         [SerializeField]
         string groupNameSeparator = DEFAULT_GROUP_NAME_SEPARATOR;
 
@@ -74,12 +72,12 @@ namespace HUtil.Editor.Addressables {
 
         #region Properties
         public string GroupGuid => groupGuid;
-        public string BaseFolder => baseFolder;
-        public int AddressDepth => addressDepth;
+        public int SkipSegments => skipSegments;
+        public bool FileNameOnly => fileNameOnly;
         public string AddressSeparator => addressSeparator;
         public bool StripExtension => stripExtension;
         public bool ApplyGroupName => applyGroupName;
-        public int GroupNameDepth => groupNameDepth;
+        public int GroupNameSkipSegments => groupNameSkipSegments;
         public string GroupNameSeparator => groupNameSeparator;
         public string RepresentativeLabel => representativeLabel;
         public IReadOnlyList<string> GroupLabels => groupLabels;
@@ -145,6 +143,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 기준 폴더 · 깊이를 Skip 으로 교체
+ *
+ * # 변경
+ * - baseFolder · addressDepth · groupNameDepth 를 skipSegments · fileNameOnly · groupNameSkipSegments 로 바꿨다. 기존 에셋의 옛 값은 읽히지 않고 Skip 1 로 시작한다.
+ *
+ * # 이유
+ * - 사용자 지적: 뒤에서 세는 깊이는 한 그룹 안에서 깊이가 다른 파일의 주소 시작점을 제각각으로 만든다. 앞에서 버릴 마디 수 하나로 통일한다 (설계 v1.6 D35).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 레이블 목록 1:1 동기화
  *
