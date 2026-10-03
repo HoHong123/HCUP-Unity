@@ -6,6 +6,7 @@
         "HCUP.HUnityLocalization",
         "HCUP.HcupLocalization",
         "HCUP.HDiagnosis",
+        "HCUP.HUtil.Editor",
         "HCUP.HInspector",
         "HCUP.HInspector.Editor",
         "Unity.Localization",
