@@ -20,7 +20,7 @@
 | `Runtime/Core` | 2 | 카탈로그 SO + 생성 정책 SO |
 | `Runtime/AddOn` | 6 | 3D 원샷 풀, 오브젝트 수명 결합 에이전트, 버튼·토글 클릭음 |
 | `Runtime/Enum` | 1 | 분류 라벨 (로드 경로에 관여하지 않는다) |
-| `Editor` | 9 | 카탈로그 편집·생성·미리듣기·진단 창, enum 생성기, 저작 설정 |
+| `Editor` | 9 | 카탈로그 편집·생성·미리듣기·진단 창, enum 생성기(`HCUP.HUtil.Editor` 의 `BaseEnumGeneratorPanel` 파생), 저작 설정 |
 | `Samples~/Sound` | 1 | token 기반 재생 샘플. 어느 asmdef 에도 속하지 않는다 |
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@
 | asmdef | 범위 | 소스 | 참조 |
 |---|---|---|---|
 | `HCUP.HAudio` | Runtime | 15 | `UniTask`, `HCUP.HUtil`, `HCUP.HUI`, `HCUP.HCore`, `HCUP.HInspector`, `HCUP.HDiagnosis`, `HCUP.HCollection`, `HCUP.HResource` |
-| `HCUP.HAudio.Editor` | Editor | 9 | `HCUP.HAudio`, `HCUP.HUtil`, `HCUP.HUI`, `HCUP.HData`, `HCUP.HDiagnosis`, `HCUP.HCore`, `HCUP.HInspector`, `HCUP.HInspector.Editor` |
+| `HCUP.HAudio.Editor` | Editor | 9 | `HCUP.HAudio`, `HCUP.HUtil`, `HCUP.HUtil.Editor`, `HCUP.HUI`, `HCUP.HData`, `HCUP.HDiagnosis`, `HCUP.HCore`, `HCUP.HInspector`, `HCUP.HInspector.Editor` |
 
 ---
 
@@ -79,12 +79,20 @@
    바꾸면 게터와 실제 믹서 상태가 어긋난다.
 2. **`bgmAltAudio` 는 직렬화만 되고 이 패키지 코드는 그 필드를 읽지 않는다.** private 필드라 외부에서도 쓸 수 없다. 크로스페이드용으로 예약된 슬롯으로 보이나 그 경로가 없다 (추론).
 3. **`AudioClipRepository` 는 `AudioCatalogSO.BuildAddressableLoadKey` 를 쓰지 않는다.** `_ResolveAddressableLoadKey` 가 같은 로직(Trim 추가)을 자체 구현한다 - 둘 중 하나로 모아야 한다.
+4. **`AudioManager.resourcesRoot` 는 아직 load key 에 쓰이지 않는다.** Load Mode 가 Resources 일 때만 인스펙터에 보이는 루트 폴더 값이다. 카탈로그 `path` 를 "루트 아래 디렉토리" 로 바꾸는 작업과 함께 `{루트}/{path}/{token}` 으로 연결할 예정이다.
 
 근거 라인은 [Runtime README](Runtime/README.md) 의 "주의할 점" 절에 있다.
 
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: Enum Generator 를 열거형 생성기 슈퍼클래스 파생으로 전환, `resourcesRoot` 추가
+
+- 이전: `AudioClipEnumPanel` 이 패널 골조 전부를, `AudioClipEnumGenerator` 가 검증·충돌 판정·enum 본문·파일 쓰기를, `AudioAuthoringSettingsSO` 가 필드 4개를 직접 가졌다.
+- 현재: 골조와 공통 규칙은 `HCUP.HUtil.Editor` 의 `BaseEnumGeneratorPanel<TCatalog, TSettings>` · `EnumGeneratorCore` · `BaseEnumGeneratorSettingsSO<TCatalog>` 로 올라갔고, 이 모듈에는 오디오 규칙(원소 수집, PlayExtensions 본문)만 남는다.
+- 현재: 설정 필드 이름이 같아 기존 `AudioAuthoringSettings` 에셋이 그대로 읽힌다. 출력 폴더가 HCUP 안이면 생성을 거부한다. 다시 생성하면 머리 주석 2줄(생성기 이름, 옛 대시 문자)만 바뀐다.
+- 현재: `AudioManager` 에 `resourcesRoot` 가 추가됐다. load key 연결은 아직이다.
 
 ### 2026-08-05 :: `*.Uid.cs` 파일 제거
 
