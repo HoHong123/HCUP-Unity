@@ -6,7 +6,7 @@
  * 특징 / 지원기능 ::
  * + 원소 = 공유 키 데이터의 (키, 패키지 Id). 이름은 키를 식별자로 바꾼 것 (auth.signup -> auth_signup).
  * + 열거형 바탕 타입 long. 값은 패키지가 발급한 Id 그대로입니다. 해시 · 역표가 없습니다.
- * + 부가 파일 {Enum}Text.g.cs : key.GetText() / key.GetText(values) 확장 메서드.
+ * + 부가 파일 LocalizationTable.g.cs : key.GetText() / key.GetText(values) 확장 메서드.
  *
  * 주의사항 ::
  * + 생성물은 게임 코드 폴더에 둡니다. HCUP 안이면 생성을 거부합니다.
@@ -27,7 +27,7 @@ namespace HUnityLocalization.Editor {
     public sealed class LocalizationKeyEnumPanel : BaseEnumGeneratorPanel<SharedTableData, LocalizationKeyEnumSettingsSO> {
         #region Const
         const string SETTINGS_FILE_NAME = "LocalizationKeyEnumSettings";
-        const string TEXT_EXTENSIONS_SUFFIX = "Text";
+        const string TEXT_EXTENSIONS_TYPE_NAME = "LocalizationTable";
         const string UNDERLYING_TYPE = "long";
         // 패키지 SharedTableData.EmptyId 와 같은 값. 0 은 "Id 없음" 이다.
         const long EMPTY_ID = 0;
@@ -81,8 +81,7 @@ namespace HUnityLocalization.Editor {
         protected override int CompareMembers(EnumGeneratorMember a, EnumGeneratorMember b) => string.CompareOrdinal(a.Source, b.Source);
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
-            string typeName = enumTypeName + TEXT_EXTENSIONS_SUFFIX;
-            files.Add(new EnumGeneratorFile(typeName, _BuildTextExtensions(namespaceName, enumTypeName, typeName)));
+            files.Add(new EnumGeneratorFile(TEXT_EXTENSIONS_TYPE_NAME, _BuildTextExtensions(namespaceName, enumTypeName, TEXT_EXTENSIONS_TYPE_NAME)));
         }
         #endregion
 
@@ -116,6 +115,19 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 GetText 확장 클래스 이름을 LocalizationTable 로 고정
+ *
+ * # 변경
+ * - 부가 파일의 클래스 · 파일 이름을 {열거형 이름}Text 에서 LocalizationTable 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자가 생성물의 클래스 이름을 LocalizationTable 로 정했다. 다시 생성해도 그 이름이 유지되어야 한다.
+ *
+ * # 주의
+ * - Unity Localization 에도 UnityEngine.Localization.Tables.LocalizationTable 이 있다. 생성 클래스는 게임 네임스페이스에 있고
+ *   key.GetText() 확장으로만 쓰므로 충돌하지 않는다. 두 네임스페이스를 함께 using 하고 타입 이름을 직접 쓰면 모호해진다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 LocalizationKeyEnumPanel.cs 베이스 코드 생성
  *
