@@ -4,9 +4,10 @@
  * Addressables 엔트리 주소 · 레이블 · 그룹 이름을 그룹별 규칙으로 맞추는 창입니다. 에디터 전용입니다.
  *
  * 렌더 구성 ::
- * + 위: 설정 에셋 슬롯, Undo 불가 경고.
- * + 가운데: 왼쪽 그룹 목록(다중 선택, RO 비활성, 차단 수 배지), 오른쪽 포커스 그룹의 규칙.
- * + 아래: 미리보기(규칙 오류, 주소 충돌, 그룹 이름, 엔트리 표, 레이블 토글)와 Apply.
+ * + 위: 사용법(접기), 설정 에셋 슬롯, Undo 불가 경고.
+ * + 1. Groups: 그룹 이름 클릭 = 포커스 + 기본 규칙 생성 + Apply 대상 포함. 체크로 대상에서 빼고 넣는다.
+ * + 2. Rule: 포커스 그룹의 규칙. 빠른 선택 버튼과 예시 한 줄(첫 에셋 → 새 주소, 새 그룹 이름).
+ * + 3. Preview: 그룹별 머리줄 + 바뀌는 행만(기본). 4. Apply: 변경 수가 적힌 버튼.
  *
  * 주의사항 ::
  * + 계획은 Layout 이벤트에서만 다시 만듭니다. Layout 과 Repaint 의 컨트롤 구성이 같아야 합니다.
@@ -37,19 +38,33 @@ namespace HUtil.Editor.Addressables {
         const string SETTINGS_DEFAULT_FILE_NAME = "AddressComposerSettings";
         const string SETTINGS_EXTENSION = "asset";
 
+        const string HOW_TO_USE =
+            "1. Click a group name. A default rule is created and the group is included in Apply.\n" +
+            "2. Pick an address style or edit the rule. The example line shows the result for the first asset.\n" +
+            "3. Check the preview. Red rows (collision, outside base folder) block Apply.\n" +
+            "4. Press Apply. Uncheck a group to leave it out.";
         const string UNDO_WARNING = "Addressables settings are not undoable. Commit or stash your changes before Apply.";
         const string GROUP_RENAME_NOTE = "Group renames also move the group and schema asset files.";
-        const string READ_ONLY_SUFFIX = " (RO)";
+        const string GROUPS_HINT = "Click a name to edit. Checked groups are applied.";
+        const string READ_ONLY_SUFFIX = " (read-only)";
+        const string NO_RULE_SUFFIX = " (no rule)";
         const string NO_ADDRESS_TEXT = "-";
+        const string OUTSIDE_BASE_TEXT = "(outside base folder)";
+        const string NO_GROUP_NAME_TEXT = "(cannot build: common folder is outside or equal to the base folder)";
         const string ISSUE_COLLISION_TEXT = "collision";
         const string ISSUE_OUTSIDE_TEXT = "outside base / missing";
         const string ISSUE_PREFIX_TEXT = "prefix";
         const string ROW_CHANGE_TEXT = "change";
         const string ROW_SAME_TEXT = "-";
         const string LABEL_CHANGE_MARK = "*";
+        const string ARROW = "  →  ";
 
-        const float GROUP_LIST_WIDTH = 240f;
-        const float TOP_PANE_HEIGHT = 280f;
+        const int FULL_PATH_DEPTH = 0;
+        const int NAME_ONLY_DEPTH = 1;
+        const int FOLDER_AND_NAME_DEPTH = 2;
+
+        const float GROUP_LIST_WIDTH = 260f;
+        const float TOP_PANE_HEIGHT = 330f;
         const float TOGGLE_WIDTH = 18f;
         const float ASSET_COLUMN_WIDTH = 220f;
         const float ADDRESS_COLUMN_MIN_WIDTH = 160f;
@@ -57,12 +72,14 @@ namespace HUtil.Editor.Addressables {
         const float LABEL_TOGGLE_WIDTH = 96f;
         const float ISSUE_COLUMN_WIDTH = 150f;
         const float REFRESH_BUTTON_WIDTH = 64f;
-        const float APPLY_BUTTON_HEIGHT = 28f;
+        const float CHANGES_ONLY_WIDTH = 100f;
+        const float APPLY_BUTTON_HEIGHT = 30f;
         const float CREATE_BUTTON_HEIGHT = 24f;
         const float SECTION_SPACE = 6f;
 
         static readonly Color BLOCKING_TINT = new Color(1f, 0.55f, 0.55f);
         static readonly Color WARNING_TINT = new Color(1f, 0.85f, 0.45f);
+        static readonly Color MUTED_TINT = new Color(1f, 1f, 1f, 0.55f);
         #endregion
 
         #region Serialized
@@ -74,6 +91,10 @@ namespace HUtil.Editor.Addressables {
         string focusedGroupGuid = string.Empty;
         [SerializeField]
         string previewFilter = string.Empty;
+        [SerializeField]
+        bool showChangesOnly = true;
+        [SerializeField]
+        bool showHowToUse = true;
         #endregion
 
         #region Fields
@@ -112,17 +133,18 @@ namespace HUtil.Editor.Addressables {
                 return;
             }
 
+            _DrawHowToUse();
             if (!_DrawSettingsSlot()) return;
 
             _RefreshPlanOnLayout(settings);
-            EditorGUILayout.HelpBox(UNDO_WARNING, MessageType.Warning);
+            EditorGUILayout.HelpBox(UNDO_WARNING, MessageType.None);
 
             using (new EditorGUILayout.HorizontalScope(GUILayout.Height(TOP_PANE_HEIGHT))) {
                 _DrawGroupList(settings);
                 _DrawRulePanel(settings);
             }
 
-            _DrawPreview();
+            _DrawPreview(settings);
             _DrawApply(settings);
         }
         #endregion
@@ -142,14 +164,22 @@ namespace HUtil.Editor.Addressables {
         }
         #endregion
 
-        #region Private - Settings Slot
+        #region Private - Header
+        void _DrawHowToUse() {
+            showHowToUse = EditorGUILayout.Foldout(showHowToUse, "How to use", true);
+            if (!showHowToUse) return;
+
+            EditorGUILayout.HelpBox(HOW_TO_USE, MessageType.Info);
+        }
+
         /// <summary> 설정 에셋 슬롯. 편집할 대상이 없으면 false 를 돌려 이후 영역을 그리지 않는다. </summary>
         bool _DrawSettingsSlot() {
             if (composerSettings == null) composerSettings = AddressComposerSettingsSO.Find();
 
             EditorGUI.BeginChangeCheck();
             composerSettings = (AddressComposerSettingsSO)EditorGUILayout.ObjectField(
-                "Composer Settings", composerSettings, typeof(AddressComposerSettingsSO), false);
+                new GUIContent("Composer Settings", "Project asset that stores the rule of each group. Keep one per project."),
+                composerSettings, typeof(AddressComposerSettingsSO), false);
             if (EditorGUI.EndChangeCheck()) {
                 serializedSettings = null;
                 isPlanDirty = true;
@@ -157,7 +187,7 @@ namespace HUtil.Editor.Addressables {
 
             if (composerSettings != null) return true;
 
-            EditorGUILayout.HelpBox("No Address Composer settings asset in the project. Create one (keep one per project).", MessageType.Warning);
+            EditorGUILayout.HelpBox("First run: create the settings asset that stores the group rules (one per project).", MessageType.Warning);
             if (GUILayout.Button("Create Settings Asset...", GUILayout.Height(CREATE_BUTTON_HEIGHT))) _CreateSettings();
             return false;
         }
@@ -183,7 +213,8 @@ namespace HUtil.Editor.Addressables {
         #region Private - Groups
         void _DrawGroupList(AddressableAssetSettings settings) {
             using (new EditorGUILayout.VerticalScope(GUILayout.Width(GROUP_LIST_WIDTH))) {
-                EditorGUILayout.LabelField("Groups", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("1. Groups", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(GROUPS_HINT, EditorStyles.miniLabel);
 
                 using (var scroll = new EditorGUILayout.ScrollViewScope(groupScroll, EditorStyles.helpBox)) {
                     groupScroll = scroll.scrollPosition;
@@ -212,17 +243,31 @@ namespace HUtil.Editor.Addressables {
                 bool isFocused = string.Equals(focusedGroupGuid, group.Guid, StringComparison.Ordinal);
                 GUIStyle style = isFocused ? EditorStyles.boldLabel : EditorStyles.label;
 
-                if (GUILayout.Button(_BuildGroupLabel(group), style)) {
-                    focusedGroupGuid = group.Guid;
-                    GUI.FocusControl(null);
-                }
+                Color previous = GUI.color;
+                if (group.ReadOnly) GUI.color = MUTED_TINT;
+                bool clicked = GUILayout.Button(_BuildGroupLabel(group), style);
+                GUI.color = previous;
+
+                if (clicked) _FocusGroup(group);
             }
         }
 
         string _BuildGroupLabel(AddressableAssetGroup group) {
-            string text = group.ReadOnly ? group.Name + READ_ONLY_SUFFIX : group.Name;
+            if (group.ReadOnly) return group.Name + READ_ONLY_SUFFIX;
+
+            string text = composerSettings.IndexOfRule(group.Guid) == AddressComposerSettingsSO.NOT_FOUND ? group.Name + NO_RULE_SUFFIX : group.Name;
             int blocking = plan == null ? 0 : plan.CountBlocking(group.Guid);
             return blocking > 0 ? $"{text} [{blocking}]" : text;
+        }
+
+        /// <summary> 그룹 이름 클릭. 포커스하고, 규칙이 없으면 기본 규칙을 만들고, Apply 대상에 넣는다. 읽기 전용 그룹은 포커스만 한다. </summary>
+        void _FocusGroup(AddressableAssetGroup group) {
+            focusedGroupGuid = group.Guid;
+            GUI.FocusControl(null);
+            if (group.ReadOnly) return;
+
+            if (composerSettings.IndexOfRule(group.Guid) == AddressComposerSettingsSO.NOT_FOUND) _AddRule(group.Guid);
+            _SelectGroup(group.Guid);
         }
 
         void _SelectGroup(string groupGuid) {
@@ -242,26 +287,28 @@ namespace HUtil.Editor.Addressables {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
                 AddressableAssetGroup group = _FindGroup(settings, focusedGroupGuid);
                 if (group == null) {
-                    EditorGUILayout.HelpBox("Click a group name to edit its rule.", MessageType.Info);
+                    EditorGUILayout.LabelField("2. Rule", EditorStyles.boldLabel);
+                    EditorGUILayout.HelpBox("Click a group name on the left.", MessageType.Info);
                     return;
                 }
 
-                EditorGUILayout.LabelField($"Rule :: {group.Name}", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField($"2. Rule :: {group.Name}", EditorStyles.boldLabel);
 
                 if (group.ReadOnly) {
-                    EditorGUILayout.HelpBox("Read-only group. Its owner package manages the addresses.", MessageType.Info);
+                    EditorGUILayout.HelpBox("Read-only group. Its owner package (for example Localization) manages these addresses.", MessageType.Info);
                     return;
                 }
 
                 int index = composerSettings.IndexOfRule(group.Guid);
                 if (index == AddressComposerSettingsSO.NOT_FOUND) {
-                    if (GUILayout.Button("Add Rule", GUILayout.Height(CREATE_BUTTON_HEIGHT))) _AddRule(group.Guid);
+                    if (GUILayout.Button("Create Rule", GUILayout.Height(CREATE_BUTTON_HEIGHT))) _AddRule(group.Guid);
                     return;
                 }
 
                 using (var scroll = new EditorGUILayout.ScrollViewScope(ruleScroll)) {
                     ruleScroll = scroll.scrollPosition;
                     _DrawRuleFields(index);
+                    _DrawRuleSample(group, composerSettings.GroupRules[index]);
                 }
             }
         }
@@ -278,24 +325,60 @@ namespace HUtil.Editor.Addressables {
 
             EditorGUI.BeginChangeCheck();
 
+            EditorGUILayout.LabelField("Address", EditorStyles.miniBoldLabel);
             _DrawBaseFolderField(rule.FindPropertyRelative(AddressComposerGroupRule.BASE_FOLDER_FIELD));
-            _DrawField(rule, AddressComposerGroupRule.ADDRESS_DEPTH_FIELD, "Address Depth", "Segments taken from the end of the path under the base folder. 0 = all.");
-            _DrawField(rule, AddressComposerGroupRule.ADDRESS_SEPARATOR_FIELD, "Address Separator", "Joins address segments. '[' and ']' are not allowed.");
-            _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file entry addresses.");
+            _DrawAddressStyleButtons(rule.FindPropertyRelative(AddressComposerGroupRule.ADDRESS_DEPTH_FIELD));
+            _DrawField(rule, AddressComposerGroupRule.ADDRESS_DEPTH_FIELD, "Depth", "Segments kept from the end of the path under the base folder. 0 = all.");
+            _DrawField(rule, AddressComposerGroupRule.ADDRESS_SEPARATOR_FIELD, "Separator", "Joins address segments. '[' and ']' are not allowed.");
+            _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file addresses.");
 
             EditorGUILayout.Space(SECTION_SPACE);
-            _DrawField(rule, AddressComposerGroupRule.APPLY_GROUP_NAME_FIELD, "Apply Group Name", "Renames the group on Apply. " + GROUP_RENAME_NOTE);
-            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_DEPTH_FIELD, "Group Name Depth", "Segments taken from the end of the entries' common folder. 0 = all.");
-            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SEPARATOR_FIELD, "Group Name Separator", "Joins group name segments. '/' and '\\' are not allowed.");
+            EditorGUILayout.LabelField("Group Name", EditorStyles.miniBoldLabel);
+            _DrawField(rule, AddressComposerGroupRule.APPLY_GROUP_NAME_FIELD, "Rename Group", "Renames the group on Apply. " + GROUP_RENAME_NOTE);
+            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_DEPTH_FIELD, "Depth", "Segments kept from the end of the entries' common folder. 0 = all.");
+            _DrawField(rule, AddressComposerGroupRule.GROUP_NAME_SEPARATOR_FIELD, "Separator", "Joins group name segments. '/' and '\\' are not allowed.");
 
             EditorGUILayout.Space(SECTION_SPACE);
-            _DrawField(rule, AddressComposerGroupRule.REPRESENTATIVE_LABEL_FIELD, "Representative Label", "Name prefix label of this group. Also applied as a label.");
-            _DrawField(rule, AddressComposerGroupRule.GROUP_LABELS_FIELD, "Group Labels", "Labels this tool turns on for every entry unless excluded per entry.");
+            EditorGUILayout.LabelField("Labels", EditorStyles.miniBoldLabel);
+            _DrawField(rule, AddressComposerGroupRule.REPRESENTATIVE_LABEL_FIELD, "Representative", "Expected file name prefix of this group. Also applied as a label.");
+            _DrawField(rule, AddressComposerGroupRule.GROUP_LABELS_FIELD, "Group Labels", "Applied to every entry. Turn one off per entry in the preview.");
 
             if (!EditorGUI.EndChangeCheck()) return;
 
             serializedSettings.ApplyModifiedProperties();
             isPlanDirty = true;
+        }
+
+        static void _DrawAddressStyleButtons(SerializedProperty depth) {
+            using (new EditorGUILayout.HorizontalScope()) {
+                EditorGUILayout.PrefixLabel(new GUIContent("Style", "Quick presets for Depth."));
+                if (GUILayout.Toggle(depth.intValue == FULL_PATH_DEPTH, new GUIContent("Full path", "Whole path under the base folder"), EditorStyles.miniButtonLeft)) depth.intValue = FULL_PATH_DEPTH;
+                if (GUILayout.Toggle(depth.intValue == FOLDER_AND_NAME_DEPTH, new GUIContent("Folder + name", "Parent folder and file name"), EditorStyles.miniButtonMid)) depth.intValue = FOLDER_AND_NAME_DEPTH;
+                if (GUILayout.Toggle(depth.intValue == NAME_ONLY_DEPTH, new GUIContent("Name only", "File name only"), EditorStyles.miniButtonRight)) depth.intValue = NAME_ONLY_DEPTH;
+            }
+        }
+
+        /// <summary> 규칙 바로 아래 예시 줄. 첫 에셋의 새 주소와 새 그룹 이름을 보인다. </summary>
+        static void _DrawRuleSample(AddressableAssetGroup group, AddressComposerGroupRule rule) {
+            EditorGUILayout.Space(SECTION_SPACE);
+            EditorGUILayout.LabelField("Example", EditorStyles.miniBoldLabel);
+
+            if (!AddressComposerNaming.TryValidateSeparators(rule, out string error)) {
+                EditorGUILayout.HelpBox(error, MessageType.Error);
+                return;
+            }
+
+            if (!AddressComposerPlanner.TryBuildSample(group, rule, out string assetPath, out string address)) {
+                EditorGUILayout.LabelField("This group has no entries.", EditorStyles.miniLabel);
+                return;
+            }
+
+            EditorGUILayout.SelectableLabel(assetPath, EditorStyles.miniLabel, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+            EditorGUILayout.SelectableLabel(ARROW + (address ?? OUTSIDE_BASE_TEXT), EditorStyles.boldLabel, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+
+            string groupName = AddressComposerPlanner.BuildGroupName(group, rule);
+            string groupText = rule.ApplyGroupName ? $"Group: {group.Name}{ARROW}{groupName ?? NO_GROUP_NAME_TEXT}" : $"Group: {group.Name} (Rename Group is off)";
+            EditorGUILayout.LabelField(groupText, EditorStyles.miniLabel);
         }
 
         static void _DrawField(SerializedProperty rule, string fieldName, string label, string tooltip) {
@@ -307,7 +390,7 @@ namespace HUtil.Editor.Addressables {
 
             EditorGUI.BeginChangeCheck();
             var picked = (DefaultAsset)EditorGUILayout.ObjectField(
-                new GUIContent("Base Folder", "Addresses and group names are built from the path under this folder."),
+                new GUIContent("Base Folder", "Addresses and group names are built from the path under this folder. Drop a folder from the Project window."),
                 current, typeof(DefaultAsset), false);
 
             if (EditorGUI.EndChangeCheck()) {
@@ -338,11 +421,16 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Private - Preview
-        void _DrawPreview() {
+        void _DrawPreview(AddressableAssetSettings settings) {
             EditorGUILayout.Space(SECTION_SPACE);
 
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)) {
-                GUILayout.Label("Preview", EditorStyles.boldLabel);
+                GUILayout.Label("3. Preview", EditorStyles.boldLabel);
+
+                EditorGUI.BeginChangeCheck();
+                showChangesOnly = GUILayout.Toggle(showChangesOnly, new GUIContent("Changes only", "Hide rows that stay the same"), EditorStyles.toolbarButton, GUILayout.Width(CHANGES_ONLY_WIDTH));
+                if (EditorGUI.EndChangeCheck()) previewScroll = Vector2.zero;
+
                 previewFilter = EditorGUILayout.TextField(previewFilter, EditorStyles.toolbarSearchField);
                 if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(REFRESH_BUTTON_WIDTH))) isPlanDirty = true;
             }
@@ -352,17 +440,21 @@ namespace HUtil.Editor.Addressables {
                 return;
             }
 
+            if (selectedGroupGuids.Count < 1) {
+                EditorGUILayout.HelpBox("No group is checked. Click a group name in 1. Groups.", MessageType.Info);
+                return;
+            }
+
             EditorGUILayout.LabelField(
-                $"Rows {plan.Rows.Count} · Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · " +
-                $"Group names {plan.GroupNameChangeCount} · Blocking {plan.BlockingCount} · Warnings {plan.WarningCount}",
+                $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · Group names {plan.GroupNameChangeCount} · " +
+                $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount}",
                 EditorStyles.miniLabel);
 
             using (var scroll = new EditorGUILayout.ScrollViewScope(previewScroll)) {
                 previewScroll = scroll.scrollPosition;
                 _DrawRuleErrors();
                 _DrawCollisions();
-                _DrawGroupRenames();
-                _DrawEntryTable();
+                _DrawEntryTable(settings);
             }
         }
 
@@ -382,26 +474,7 @@ namespace HUtil.Editor.Addressables {
             }
         }
 
-        void _DrawGroupRenames() {
-            IReadOnlyList<AddressComposerGroupRename> renames = plan.GroupRenames;
-            if (renames.Count < 1) return;
-
-            EditorGUILayout.LabelField("Group Names", EditorStyles.boldLabel);
-            for (int k = 0; k < renames.Count; k++) {
-                AddressComposerGroupRename rename = renames[k];
-                string newName = rename.IsComputable ? rename.NewName : "(cannot build: common folder is outside or equal to the base folder)";
-                string state = rename.IsEnabled ? (rename.HasConflict ? "conflict" : "apply") : "off";
-
-                Color previous = GUI.color;
-                if (rename.IsBlocking) GUI.color = BLOCKING_TINT;
-                EditorGUILayout.LabelField($"{rename.CurrentName}  ->  {newName}   [{state}]");
-                GUI.color = previous;
-            }
-
-            EditorGUILayout.Space(SECTION_SPACE);
-        }
-
-        void _DrawEntryTable() {
+        void _DrawEntryTable(AddressableAssetSettings settings) {
             using (new EditorGUILayout.HorizontalScope()) {
                 GUILayout.Label("Asset", EditorStyles.boldLabel, GUILayout.Width(ASSET_COLUMN_WIDTH));
                 GUILayout.Label("Current", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
@@ -410,11 +483,48 @@ namespace HUtil.Editor.Addressables {
                 GUILayout.Label("Issues", EditorStyles.boldLabel, GUILayout.Width(ISSUE_COLUMN_WIDTH));
             }
 
+            string currentGroupGuid = null;
+            int shown = 0;
             IReadOnlyList<AddressComposerEntryRow> rows = plan.Rows;
             for (int k = 0; k < rows.Count; k++) {
-                if (!_MatchesFilter(rows[k])) continue;
-                _DrawEntryRow(rows[k]);
+                AddressComposerEntryRow row = rows[k];
+                if (!string.Equals(currentGroupGuid, row.GroupGuid, StringComparison.Ordinal)) {
+                    currentGroupGuid = row.GroupGuid;
+                    _DrawGroupHeader(row);
+                }
+
+                if (!_IsVisible(row)) continue;
+
+                _DrawEntryRow(row);
+                shown++;
             }
+
+            if (shown == 0 && rows.Count > 0) EditorGUILayout.LabelField("Nothing to change. Turn off Changes only to see every row.", EditorStyles.miniLabel);
+        }
+
+        void _DrawGroupHeader(AddressComposerEntryRow row) {
+            EditorGUILayout.Space(SECTION_SPACE);
+            EditorGUILayout.LabelField(row.GroupName, EditorStyles.boldLabel);
+
+            AddressComposerGroupRename rename = _FindRename(row.GroupGuid);
+            if (rename == null || !rename.IsEnabled) return;
+
+            string newName = rename.IsComputable ? rename.NewName : NO_GROUP_NAME_TEXT;
+            string state = rename.HasConflict ? " [conflict]" : rename.HasChange ? string.Empty : " [no change]";
+
+            Color previous = GUI.color;
+            if (rename.IsBlocking) GUI.color = BLOCKING_TINT;
+            EditorGUILayout.LabelField($"Group name: {rename.CurrentName}{ARROW}{newName}{state}", EditorStyles.miniLabel);
+            GUI.color = previous;
+        }
+
+        AddressComposerGroupRename _FindRename(string groupGuid) {
+            IReadOnlyList<AddressComposerGroupRename> renames = plan.GroupRenames;
+            for (int k = 0; k < renames.Count; k++) {
+                if (string.Equals(renames[k].GroupGuid, groupGuid, StringComparison.Ordinal)) return renames[k];
+            }
+
+            return null;
         }
 
         void _DrawEntryRow(AddressComposerEntryRow row) {
@@ -462,7 +572,9 @@ namespace HUtil.Editor.Addressables {
             GUI.color = previous;
         }
 
-        bool _MatchesFilter(AddressComposerEntryRow row) {
+        bool _IsVisible(AddressComposerEntryRow row) {
+            bool hasSomething = row.HasAddressChange || row.HasLabelChange || row.Issues != AddressComposerIssueType.None;
+            if (showChangesOnly && !hasSomething) return false;
             if (string.IsNullOrWhiteSpace(previewFilter)) return true;
 
             string key = previewFilter.Trim();
@@ -523,8 +635,16 @@ namespace HUtil.Editor.Addressables {
         void _DrawApply(AddressableAssetSettings settings) {
             EditorGUILayout.Space(SECTION_SPACE);
 
+            string label = plan == null
+                ? "4. Apply"
+                : $"4. Apply ({plan.AddressChangeCount} addresses, {plan.LabelChangeCount} labels, {plan.GroupNameChangeCount} group names)";
+
             using (new EditorGUI.DisabledScope(plan == null || !plan.CanApply)) {
-                if (GUILayout.Button("Apply", GUILayout.Height(APPLY_BUTTON_HEIGHT))) _Apply(settings);
+                if (GUILayout.Button(label, GUILayout.Height(APPLY_BUTTON_HEIGHT))) _Apply(settings);
+            }
+
+            if (plan != null && plan.BlockingCount > 0) {
+                EditorGUILayout.HelpBox($"Apply is blocked by {plan.BlockingCount} issue(s). Fix the red rows or uncheck their groups.", MessageType.Warning);
             }
 
             if (!string.IsNullOrEmpty(lastApplyMessage)) EditorGUILayout.HelpBox(lastApplyMessage, MessageType.Info);
@@ -558,6 +678,22 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 사용 흐름 단순화
+ *
+ * # 변경
+ * - 그룹 이름 클릭 한 번이 포커스 + 기본 규칙 생성 + Apply 대상 포함을 한다. "Add Rule" 단계를 없앴다.
+ * - 규칙 아래에 예시 한 줄(첫 에셋 → 새 주소)과 새 그룹 이름을 보인다 (AddressComposerPlanner.TryBuildSample, BuildGroupName).
+ * - 주소 깊이 빠른 선택(Full path / Folder + name / Name only), 규칙 필드를 Address / Group Name / Labels 로 묶었다.
+ * - 미리보기: 바뀌는 행만 보기(기본), 그룹별 머리줄에 그룹 이름 변경을 합쳤다. Apply 버튼에 변경 수, 차단 시 이유.
+ * - 1~4 단계 머리말과 접는 사용법 도움말.
+ *
+ * # 이유
+ * - 사용자 피드백: 사용법이 복잡하고 직관적이지 않다. 체크 / 클릭 / Add Rule 세 동작과 추상적인 깊이 값이 원인이었다.
+ *
+ * # 주의
+ * - 이름 클릭이 규칙을 만들므로 설정 에셋이 바뀐다 (Undo 가능).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerWindow.cs 베이스 코드 생성
  *
