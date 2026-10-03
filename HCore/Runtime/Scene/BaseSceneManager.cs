@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
  * 프로젝트에서 사용하는 씬 관리 매니저의 베이스 클래스입니다.
@@ -211,10 +211,11 @@ namespace HCore.Scene {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another scene load is in flight. Retry after it finishes.");
                 return false;
             }
-            if (!SceneLoader.TryResolveSceneName(to, out string sceneName)) return false;
-            if (Application.CanStreamedLevelBeLoaded(sceneName)) return true;
+            if (!SceneLoader.TryResolveSceneRef(to, out SceneRef sceneRef)) return false;
+            // 어드레서블 씬은 빌드 목록에 없는 것이 정상이다. 주소 오류는 로드 시점에 SceneLoader 가 남긴다.
+            if (sceneRef.IsAddressable || Application.CanStreamedLevelBeLoaded(sceneRef.SceneName)) return true;
 
-            HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: scene '{sceneName}' is not in the build settings. Add it to the build profile scene list.");
+            HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: scene '{sceneRef.SceneName}' is not in the build settings. Add it to the build profile scene list, or set the catalog entry to Addressable.");
             return false;
         }
 
@@ -278,6 +279,18 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 어드레서블 씬 전환 사전 검사
+ *
+ * # 변경
+ * - 카탈로그 항목이 Addressable 이면 빌드 목록 검사(CanStreamedLevelBeLoaded) 를 건너뛴다.
+ *
+ * # 이유
+ * - 어드레서블 씬은 빌드 목록에 없어 검사가 항상 실패한다. 그대로 두면 어드레서블 씬으로는 전환할 수 없다.
+ *
+ * # 주의
+ * - 주소 오류나 원격 콘텐츠 실패는 Cover 뒤 로드 시점에 드러난다. 화면이 덮인 채 false 가 반환될 수 있다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 Reveal 예정 기록 연결
  *
