@@ -11,6 +11,7 @@
  */
 #endif
 
+#if HCUP_ADDRESSABLES
 using System;
 using System.IO;
 using System.Collections.Generic;
@@ -91,6 +92,7 @@ namespace HUtil.Editor.Addressables {
         #endregion
     }
 }
+#endif
 
 #if UNITY_EDITOR
 /* =========================================================
@@ -117,5 +119,22 @@ namespace HUtil.Editor.Addressables {
  * 1. 파일명만 사용하므로 동일 파일명 자산이 많다면 prefix 규칙을 추가하는 편이 안전합니다.
  * 2. 필요하면 _BuildAddressFromPath()에서 폴더명 prefix를 붙이도록 확장할 수 있습니다.
  * =========================================================
+ */
+#endif
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 HCUP_ADDRESSABLES 조건부 컴파일
+ *
+ * # 변경
+ * - 본문을 #if HCUP_ADDRESSABLES 로 감쌌다. 심볼은 HCUP.HUtil.Editor asmdef 의 versionDefines (com.unity.addressables) 가 정의한다.
+ *
+ * # 이유
+ * - Addressables 가 없는 프로젝트에서도 HUtil.Editor 가 컴파일되어야 한다 (설계 v1.4 D29).
+ * - 이 메뉴는 Address Composer 창(HCUP/Addressables/Address Composer)이 대체한다. 파일 삭제는 사용자 확인 후.
+ *
+ * =============================================================================
  */
 #endif
