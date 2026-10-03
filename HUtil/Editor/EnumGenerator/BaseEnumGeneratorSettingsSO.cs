@@ -20,7 +20,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using HDiagnosis.Logger;
+using HUtil.Editor.Util;
 
 namespace HUtil.Editor.EnumGenerator {
     public abstract class BaseEnumGeneratorSettingsSO<TCatalog> : ScriptableObject where TCatalog : ScriptableObject {
@@ -82,19 +82,8 @@ namespace HUtil.Editor.EnumGenerator {
         /// 프로젝트의 설정 에셋을 찾는다. 없으면 null.
         /// 2개 이상이면 어느 쪽이 정본인지 알 수 없으므로 경고하고 첫 번째를 쓴다.
         /// </summary>
-        protected static TSettings FindFirst<TSettings>(string logTag) where TSettings : ScriptableObject {
-            string[] guids = AssetDatabase.FindAssets($"t:{typeof(TSettings).Name}");
-            if (guids == null || guids.Length < 1) return null;
-
-            if (guids.Length > 1) {
-                HLogger.Warning(
-                    $"[{logTag}] Found {guids.Length} settings assets. Using the first one. " +
-                    "Keep exactly one per project or the enum and the inspector dropdown will disagree.");
-            }
-
-            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return AssetDatabase.LoadAssetAtPath<TSettings>(path);
-        }
+        protected static TSettings FindFirst<TSettings>(string logTag) where TSettings : ScriptableObject =>
+            EditorAssetFinder.FindFirst<TSettings>(logTag);
         #endregion
     }
 }
@@ -102,6 +91,15 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 FindFirst 를 EditorAssetFinder 로 위임
+ *
+ * # 변경
+ * - FindFirst 본문을 HUtil.Editor.Util.EditorAssetFinder.FindFirst 로 옮겼다. 시그니처와 호출처는 그대로다.
+ *
+ * # 이유
+ * - Address Composer 설정 에셋도 같은 찾기 규칙을 쓴다. protected 제네릭 베이스 멤버라 다른 타입이 부를 수 없었다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 BaseEnumGeneratorSettingsSO.cs 베이스 코드 생성
  *
