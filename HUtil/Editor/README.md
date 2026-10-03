@@ -20,7 +20,7 @@
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressComposerWindow.cs` | 988 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 1043 | 메뉴 `HCUP/Addressables/Address Composer` |
 | `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
 | `Inspector/Addressables/AddressComposerGroupRule.cs` | 170 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블) |
 | `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
@@ -47,7 +47,7 @@
 3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. Address 섹션의 Example 줄이 결과를 바로 보인다.
    - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. File Name Only, Separator, Strip Extension. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
    - **Labels**: 프로젝트 레이블 토글. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
-4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬, 아래 손잡이로 높이 조절). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다.
+4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다.
 5. 창 맨 아래 **Apply** 를 누르고 확인 대화상자에서 Apply 한다. 결과는 Apply 위 로그에 쌓인다. Undo 되지 않으니 먼저 커밋한다.
 
 ### 이름 규칙
@@ -85,7 +85,7 @@ sequenceDiagram
     A->>S: SetDirty(BatchModification) 1회 + SaveAssets
 ```
 
-**경계는 계획 객체 하나다.** 창은 계획을 그리기만 하고, 쓰기는 `AddressComposerApplier` 만 한다. Apply 직전에 계획을 다시 만들어 그린 뒤 바뀐 상태로 쓰는 일을 막는다 (`AddressComposerWindow.cs:880`).
+**경계는 계획 객체 하나다.** 창은 계획을 그리기만 하고, 쓰기는 `AddressComposerApplier` 만 한다. Apply 직전에 계획을 다시 만들어 그린 뒤 바뀐 상태로 쓰는 일을 막는다 (`AddressComposerWindow.cs:915`).
 
 ### 검사
 
@@ -100,7 +100,7 @@ sequenceDiagram
 
 ### 계약
 
-1. **되돌릴 수 없다.** Addressables 설정은 Undo 대상이 아니다. 창이 확인 대화상자에서 이 사실을 알린다 (`AddressComposerWindow.cs:889`).
+1. **되돌릴 수 없다.** Addressables 설정은 Undo 대상이 아니다. 창이 확인 대화상자에서 이 사실을 알린다 (`AddressComposerWindow.cs:924`).
 2. **레이블은 규칙 목록과 1:1 로 맞춘다.** Apply 후 엔트리 레이블 = Prefix Label + 체크한 그룹 레이블(`AddressComposerGroupRule.cs:80`) - 엔트리별 예외. 목록에 없는 레이블은 빠진다. 새 규칙은 엔트리에 지금 붙은 레이블로 시작해 첫 Apply 가 레이블을 지우지 않는다. 엔트리별 예외는 엔트리 GUID 로 저장한다.
 3. **폴더 엔트리 하위 주소는 바꿀 수 없다.** Addressables 가 `폴더 주소 + 상대 경로` 로 파생하고 확장자가 붙는다 (`AddressComposerPlanner.cs:247`). 확장자 없는 로드 키가 필요한 파일은 명시 엔트리로 등록한다.
 4. **이벤트는 마지막에 한 번이다.** `SetAddress` · `SetLabel` 은 `postEvent=false` 이고, 끝에 `BatchModification` 1회 (`AddressComposerApplier.cs:62`).
