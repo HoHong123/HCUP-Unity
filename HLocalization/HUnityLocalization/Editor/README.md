@@ -13,7 +13,7 @@
 
 1. **로컬라이제이션 엑셀을 `Locale` 5개 + `StringTableCollection` 1개로 변환한다** (`HUnityLocalizationTableLoader`).
 2. **텍스트 컴포넌트에 `LocalizeStringEvent` 를 붙여 준다** (`LocalizationWiringWindow`).
-3. **string(키) 또는 long(패키지 키 Id) 필드에 키 검색과 영어 미리보기를 붙인다** (`[SearchLocalization]` 의 `SearchLocalizationDrawer`).
+3. **string(키) 또는 long(패키지 키 Id) 필드에 키 검색과 영어 미리보기를 붙인다** (`[HSearchLocalization]` 의 `HSearchLocalizationDrawer`).
 4. **공유 키 데이터에서 키 열거형을 생성한다** (`HCUP/Localization/Key Enum Generator`. 값 = 패키지 키 Id).
 
 넷 모두 에디터 저작 단계에서 끝난다. **런타임 소비는 이 어셈블리를 거치지
@@ -54,8 +54,8 @@ Russian`)과 파서(`LocalizationExcelParser.HEADER_KEYS`)를 공유하므로, �
 | `HUnityLocalization/LocalizationKeyReader.cs` | 58 | 컬렉션의 공유 키 목록을 서수 정렬로 읽는다 |
 | `HUnityLocalization/LocalizationKeySearchCache.cs` | 152 | 컬렉션별 키 목록 캐시, 검색 라벨 규칙(`auth.signup` → `auth/auth.signup`), 키 ↔ 패키지 Id 변환(`GetKeyId` `:57`, `GetKey` `:64`), `.asset` 변경 시 캐시를 버리는 `AssetPostprocessor` (`LocalizationKeySearchCache.cs:103`) |
 | `HUnityLocalization/LocalizationKeyEditorText.cs` | 125 | 키 또는 패키지 Id → 영어(`en`) 문자열 미리보기 (`:39`, `:50`). 컬렉션별 테이블 참조 캐시 |
-| `HUnityLocalization/SearchLocalizationGUI.cs` | 97 | 검색 버튼과 미리보기 줄 그리기. 검색 팝업은 `HCUP.HInspector.Editor` 의 `HDropdownSearchPopup` 재사용 (`SearchLocalizationGUI.cs:53`) |
-| `HUnityLocalization/SearchLocalizationDrawer.cs` | 207 | `[SearchLocalization]` 의 `PropertyDrawer`. string 은 키, long 은 패키지 Id 를 쓴다. Odin 환경에서도 이 드로어 하나가 그린다 |
+| `HUnityLocalization/HSearchLocalizationGUI.cs` | 106 | 검색 버튼과 미리보기 줄 그리기. 검색 팝업은 `HCUP.HInspector.Editor` 의 `HDropdownSearchPopup` 재사용 (`HSearchLocalizationGUI.cs:53`) |
+| `HUnityLocalization/HSearchLocalizationDrawer.cs` | 216 | `[HSearchLocalization]` 의 `PropertyDrawer`. string 은 키, long 은 패키지 Id 를 쓴다. Odin 환경에서도 이 드로어 하나가 그린다 |
 | `HUnityLocalization/LocalizationKeyEnumSettingsSO.cs` | 60 | 키 열거형 생성 설정. `BaseEnumGeneratorSettingsSO<SharedTableData>` 파생 |
 | `HUnityLocalization/LocalizationKeyEnumPanel.cs` | 132 | 키 열거형 생성 패널. `BaseEnumGeneratorPanel<SharedTableData, LocalizationKeyEnumSettingsSO>` 파생 |
 | `HUnityLocalization/LocalizationKeyEnumWindow.cs` | 60 | 패널 호스트 창. 메뉴 `HCUP/Localization/Key Enum Generator` (`LocalizationKeyEnumWindow.cs:22`) |
@@ -80,7 +80,7 @@ flowchart TD
     subgraph HUL["HCUP.HUnityLocalization.Editor"]
     TLD["HUnityLocalizationTableLoader"]
     WIRE["LocalizationWiringWindow"]
-    SLD["SearchLocalizationDrawer"]
+    SLD["HSearchLocalizationDrawer"]
     KCA["LocalizationKeySearchCache"]
     KTX["LocalizationKeyEditorText"]
     KEP["LocalizationKeyEnumPanel"]
@@ -97,7 +97,7 @@ flowchart TD
     subgraph HULR["HCUP.HUnityLocalization (Runtime)"]
     LCM["LocaleCodeMap"]
     MGR["UnityLocalizationManager"]
-    ATT["SearchLocalizationAttribute"]
+    ATT["HSearchLocalizationAttribute"]
     end
 
     subgraph HCL["HCUP.HcupLocalization"]
@@ -137,7 +137,7 @@ flowchart TD
 `HcupLocalizationTableLoader`(같은 엑셀로 `LocalizationSO` 를 만드는 쌍둥이 로더)는
 `HCUP.HExcel.Editor` 소속이지 이 어셈블리가 아니다.
 
-**저작 도구 쪽 경계는 `SearchLocalizationAttribute` 하나다.** 속성은 런타임 어셈블리에 있어 게임 코드 필드에 붙일 수 있고, 그리는 일과 키 · 미리보기 조회는 전부 이 어셈블리에 있다. 키 열거형 생성물은 게임 코드 폴더에 쓰이고, 런타임에서는 `UnityLocalizationManager.GetText(long)` 만 부른다.
+**저작 도구 쪽 경계는 `HSearchLocalizationAttribute` 하나다.** 속성은 런타임 어셈블리에 있어 게임 코드 필드에 붙일 수 있고, 그리는 일과 키 · 미리보기 조회는 전부 이 어셈블리에 있다. 키 열거형 생성물은 게임 코드 폴더에 쓰이고, 런타임에서는 `UnityLocalizationManager.GetText(long)` 만 부른다.
 
 ---
 
@@ -309,7 +309,7 @@ UID 를 `StringComparer.Ordinal` 로 정렬하므로(`:130`) Export 결과는 �
 
 ---
 
-## 흐름 3 - 키 검색 드로어 (`[SearchLocalization]`)
+## 흐름 3 - 키 검색 드로어 (`[HSearchLocalization]`)
 
 ```mermaid
 flowchart TD
@@ -324,7 +324,7 @@ flowchart TD
     ROW2 --> PV["GetPreviewText(키) 또는 GetPreviewText(Id)"]
 ```
 
-- 팝업 선택 콜백은 GUI 주기 밖에서 불린다. 그래서 바로 쓰고(`_WriteNow`, `SearchLocalizationDrawer.cs:137`), 덮였을 때를 대비해 다음 `OnGUI` 에서 한 번 더 쓴다(`_ApplyPending`, `:129`). `HDropdownField` 와 같은 방식이다.
+- 팝업 선택 콜백은 GUI 주기 밖에서 불린다. 그래서 바로 쓰고(`_WriteNow`, `HSearchLocalizationDrawer.cs:137`), 덮였을 때를 대비해 다음 `OnGUI` 에서 한 번 더 쓴다(`_ApplyPending`, `:129`). `HDropdownField` 와 같은 방식이다.
 - 필드 타입별 차이는 `_ReadKey`(`:72`) / `_WriteKey`(`:77`) 두 곳에만 있다. long 필드는 숫자 대신 키 이름을 읽기 전용으로 보이고(`_DrawKeyField`, `:93`), 값은 검색 버튼으로만 바꾼다. 고른 키에 Id 가 없으면 에러 로그를 남기고 쓰지 않는다.
 - 보류 키는 `{대상 EntityId}:{propertyPath}` 다 (`:149`). `GetInstanceID` 폐기 경고를 피해 `GetEntityId` 를 쓴다.
 - **Odin 전용 드로어를 두지 않는다.** Odin 은 `PropertyAttribute` 의 Unity 드로어를 다음 단계로 직접 호출한다. Odin 드로어와 이 드로어를 둘 다 두면 버튼과 미리보기가 두 번 그려진다 (2026-10-03 관측).
@@ -397,11 +397,11 @@ string amount = UnityLocalizationManager.GetText("some.count_token", ("count", 3
 
 ```csharp
 // 인스펙터에서 키를 고르는 필드 - 검색 버튼 + 영어 미리보기 (에디터 전용 표시)
-[SearchLocalization]
+[HSearchLocalization]
 [SerializeField]
 string toolTipKey;      // 키 문자열 저장 -> UnityLocalizationManager.GetText(toolTipKey)
 
-[SearchLocalization]
+[HSearchLocalization]
 [SerializeField]
 long toolTipId;         // 패키지 키 Id 저장 -> ((LocalizationKeys)toolTipId).GetText()
 
@@ -452,12 +452,12 @@ string fail = LocalizationKeys.auth_fail_network.GetText();
 
 ### 계약 (키 검색 · 키 열거형)
 
-13. **`[SearchLocalization]` 은 string 또는 long 필드에 붙인다.** 다른 타입이면 오류 문구를 그린다 (`SearchLocalizationDrawer.cs:29`, `:46`).
+13. **`[HSearchLocalization]` 은 string 또는 long 필드에 붙인다.** 다른 타입이면 오류 문구를 그린다 (`HSearchLocalizationDrawer.cs:29`, `:46`).
 14. **이 속성에 Odin 드로어를 만들지 않는다.** 흐름 3 참조. Odin 종속은 이 어셈블리에 없다.
 15. **키 열거형 설정 에셋은 프로젝트당 1개다.** 2개 이상이면 경고 후 첫 번째를 쓴다 (`LocalizationKeyEnumSettingsSO.cs:40`).
 16. **테이블 컬렉션을 지우고 다시 만들면 키 Id 가 바뀐다.** 키 열거형을 다시 생성한다. 엑셀 Import 는 같은 키의 Id 를 유지한다.
 17. **출력 폴더가 HCUP 패키지 안이면 생성을 거부한다** (`EnumGeneratorCore.TryValidateOutput`, `HCUP.HUtil.Editor`).
-18. **생성된 키 열거형 타입은 직렬화 필드로 쓰지 않는다.** 바탕 타입이 `long` 이라 Unity 가 직렬화하지 않는다 (2026-10-03 에디터 실측). 인스펙터에 저장할 키는 `[SearchLocalization] long` 필드에 둔다.
+18. **생성된 키 열거형 타입은 직렬화 필드로 쓰지 않는다.** 바탕 타입이 `long` 이라 Unity 가 직렬화하지 않는다 (2026-10-03 에디터 실측). 인스펙터에 저장할 키는 `[HSearchLocalization] long` 필드에 둔다.
 
 ---
 
@@ -483,9 +483,10 @@ string fail = LocalizationKeys.auth_fail_network.GetText();
 ### 2026-10-03 :: 키 검색 드로어와 키 열거형 생성기 추가
 
 - 이전: 파일은 `HUnityLocalizationTableLoader.cs` 와 `LocalizationWiringWindow.cs` 두 개였다. 2026-10-02 에 해시 값 키 열거형 생성기(`LocalizationKeyEnumGenerator` 등)와 int 드롭다운 공급자를 넣었다가 2026-10-03 에 제거했다.
-- 현재: `[SearchLocalization]` 드로어 계열(`LocalizationKeyReader`, `LocalizationKeySearchCache`, `LocalizationKeyEditorText`, `SearchLocalizationGUI`, `SearchLocalizationDrawer`)과 패키지 Id 키 열거형 생성기(`LocalizationKeyEnumSettingsSO`, `LocalizationKeyEnumPanel`, `LocalizationKeyEnumWindow`)가 있다. asmdef 에 `HCUP.HUtil.Editor` · `HCUP.HInspector(.Editor)` 참조가 추가됐다.
+- 현재: `[HSearchLocalization]` 드로어 계열(`LocalizationKeyReader`, `LocalizationKeySearchCache`, `LocalizationKeyEditorText`, `HSearchLocalizationGUI`, `HSearchLocalizationDrawer`)과 패키지 Id 키 열거형 생성기(`LocalizationKeyEnumSettingsSO`, `LocalizationKeyEnumPanel`, `LocalizationKeyEnumWindow`)가 있다. asmdef 에 `HCUP.HUtil.Editor` · `HCUP.HInspector(.Editor)` 참조가 추가됐다.
 - 현재: 같은 날 만든 Odin 드로어 어셈블리는 Odin 비종속 방침에 따라 삭제됐다.
-- 현재: `[SearchLocalization]` 이 long 필드(패키지 키 Id)를 지원한다. 키 ↔ Id 변환(`LocalizationKeySearchCache.GetKeyId` / `GetKey`)과 Id 미리보기가 추가됐다.
+- 현재: `[HSearchLocalization]` 이 long 필드(패키지 키 Id)를 지원한다. 키 ↔ Id 변환(`LocalizationKeySearchCache.GetKeyId` / `GetKey`)과 Id 미리보기가 추가됐다.
+- 현재: 같은 날 `SearchLocalization*` 이름을 `HSearchLocalization*` 으로 바꿨다 (HCUP 속성 접두 H, 드로어 이름 = 속성 이름 관례).
 
 ### 2026-09-17 :: `LocaleCodeMap` 을 Runtime 어셈블리로 이동, `LocalizationWiringWindow` 추가
 
