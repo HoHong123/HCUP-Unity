@@ -10,7 +10,7 @@
  *
  * 주의사항 ::
  * + 깊이 0 은 상대 경로 전체입니다.
- * + 관리 레이블 밖의 레이블은 Composer 가 켜지도 끄지도 않습니다.
+ * + 레이블 목록이 정답입니다. Apply 는 엔트리 레이블을 목록과 같게 맞춥니다 (목록에 없으면 제거).
  * =========================================================
  */
 #endif
@@ -86,13 +86,15 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Constructors
-        public AddressComposerGroupRule(string groupGuid) {
+        /// <summary> initialLabels 는 새 규칙의 레이블 목록 시작값. 그룹에 이미 붙은 레이블을 넘겨 첫 Apply 가 레이블을 지우지 않게 한다. </summary>
+        public AddressComposerGroupRule(string groupGuid, IEnumerable<string> initialLabels) {
             this.groupGuid = groupGuid;
+            groupLabels.AddRange(initialLabels);
         }
         #endregion
 
         #region Public - Labels
-        /// <summary> 대표 레이블 + 그룹 레이블. 빈 값과 중복을 뺀다. Composer 는 이 목록만 켜고 끈다. </summary>
+        /// <summary> 대표 레이블 + 그룹 레이블. 빈 값과 중복을 뺀다. Apply 후 엔트리 레이블은 이 목록(엔트리 예외 제외)과 같아진다. </summary>
         public List<string> GetManagedLabels() {
             var managed = new List<string>();
             _AddManaged(managed, representativeLabel);
@@ -143,6 +145,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 레이블 목록 1:1 동기화
+ *
+ * # 변경
+ * - 생성자가 시작 레이블을 받는다. 레이블 목록을 엔트리 레이블의 정답으로 본다.
+ *
+ * # 이유
+ * - 사용자 지적: 그룹 레이블 목록에서 지운 레이블이 엔트리에서 빠지지 않았다. 목록과 엔트리 레이블을 1:1 로 맞춘다 (설계 v1.5 D31, D28 대체).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerGroupRule.cs 베이스 코드 생성
  *
