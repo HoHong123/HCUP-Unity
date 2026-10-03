@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76947bf170b7a5e4f8bd983978e100d0, type: 3}
+  m_Name: HResourceBenchmarkSettings
+  m_EditorClassIdentifier: HCUP.HResource.Benchmark.Editor::HResource.Benchmark.Editor.HResourceBenchmarkSettingsSO
+  targetFrameRate: 60
+  ownerCounts: 64000000e80300008813000010270000
+  payloadSizesKB: 010000000001000000100000
+  keyCounts: 0a00000064000000f4010000
+  repeat: 3
