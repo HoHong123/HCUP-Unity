@@ -1,20 +1,20 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * [SearchLocalization] 의 IMGUI 드로어입니다. Odin 이 없는 프로젝트에서 쓰입니다.
+ * [SearchLocalization] 의 드로어입니다. Odin 유무와 관계없이 이 드로어 하나가 그립니다.
  *
  * 렌더 구성 ::
  * + 1줄: 키 문자열 필드 + 검색 버튼.
  * + 2줄: 읽기 전용 영어 미리보기.
  *
  * 주의사항 ::
- * + Odin 이 설치되어 있으면 컴파일되지 않습니다 (!ODIN_INSPECTOR). SearchLocalizationOdinDrawer 가 그립니다.
+ * + Odin 이 설치된 프로젝트에서는 Odin 이 PropertyAttribute 의 Unity 드로어로 이 클래스를 호출합니다. Odin 전용 코드는 없습니다.
  * + string 이 아닌 필드에 붙으면 오류 문구를 그립니다.
  * =========================================================
  */
 #endif
 
-#if HCUP_UNITY_LOCALIZATION && !ODIN_INSPECTOR
+#if HCUP_UNITY_LOCALIZATION
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditorInternal;
@@ -107,6 +107,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 Odin 종속 제거
+ *
+ * # 변경
+ * - 컴파일 조건을 HCUP_UNITY_LOCALIZATION 하나로 되돌렸다. Odin 드로어 · Odin 어셈블리를 삭제했다.
+ *
+ * # 이유
+ * - Odin 종속이 없어야 한다 (사용자 지시). 이중 그리기 관측으로 Odin 이 이 Unity 드로어를 직접 호출함을 확인했으므로 드로어 하나로 두 환경을 덮는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 Odin 환경에서 제외
  *
