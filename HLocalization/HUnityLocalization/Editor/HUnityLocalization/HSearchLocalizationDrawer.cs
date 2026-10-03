@@ -1,7 +1,7 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * [SearchLocalization] 의 드로어입니다. Odin 유무와 관계없이 이 드로어 하나가 그립니다.
+ * [HSearchLocalization] 의 드로어입니다. Odin 유무와 관계없이 이 드로어 하나가 그립니다.
  *
  * 렌더 구성 ::
  * + 1줄: string 필드는 키 문자열 입력, long 필드는 고른 키 이름(읽기 전용) + 검색 버튼.
@@ -22,11 +22,11 @@ using UnityEngine;
 using HDiagnosis.Logger;
 
 namespace HUnityLocalization.Editor {
-    [CustomPropertyDrawer(typeof(SearchLocalizationAttribute))]
-    public sealed class SearchLocalizationDrawer : PropertyDrawer {
+    [CustomPropertyDrawer(typeof(HSearchLocalizationAttribute))]
+    public sealed class HSearchLocalizationDrawer : PropertyDrawer {
         #region Const
         const int LINE_COUNT = 2;
-        const string WRONG_TYPE_MESSAGE = "[SearchLocalization] needs a string or long field.";
+        const string WRONG_TYPE_MESSAGE = "[HSearchLocalization] needs a string or long field.";
         const string LONG_TYPE_NAME = "long";
         const string NO_KEY_LABEL = "(None)";
         #endregion
@@ -49,12 +49,12 @@ namespace HUnityLocalization.Editor {
                 return;
             }
 
-            var attribute = (SearchLocalizationAttribute)this.attribute;
+            var attribute = (HSearchLocalizationAttribute)this.attribute;
             _ApplyPending(property, attribute.CollectionName);
             float lineHeight = EditorGUIUtility.singleLineHeight;
 
-            Rect fieldRect = new Rect(position.x, position.y, position.width - SearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
-            Rect buttonRect = new Rect(fieldRect.xMax, position.y, SearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
+            Rect fieldRect = new Rect(position.x, position.y, position.width - HSearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
+            Rect buttonRect = new Rect(fieldRect.xMax, position.y, HSearchLocalizationGUI.SEARCH_BUTTON_WIDTH, lineHeight);
             Rect previewRect = new Rect(position.x, position.y + lineHeight + EditorGUIUtility.standardVerticalSpacing, position.width, lineHeight);
 
             _DrawKeyField(fieldRect, property, label, attribute.CollectionName);
@@ -82,7 +82,7 @@ namespace HUnityLocalization.Editor {
 
             long keyId = LocalizationKeySearchCache.GetKeyId(key, collectionName);
             if (keyId == 0) {
-                HLogger.Error($"[SearchLocalizationDrawer] Key '{key}' has no id in collection '{collectionName}'. Run the localization import and pick the key again.");
+                HLogger.Error($"[HSearchLocalizationDrawer] Key '{key}' has no id in collection '{collectionName}'. Run the localization import and pick the key again.");
                 return;
             }
             property.longValue = keyId;
@@ -106,10 +106,10 @@ namespace HUnityLocalization.Editor {
 
         private static void _DrawPreview(Rect rect, SerializedProperty property, string collectionName) {
             if (_IsLong(property)) {
-                SearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.longValue, collectionName));
+                HSearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.longValue, collectionName));
                 return;
             }
-            SearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.stringValue, collectionName));
+            HSearchLocalizationGUI.DrawPreviewText(rect, LocalizationKeyEditorText.GetPreviewText(property.stringValue, collectionName));
         }
         #endregion
 
@@ -119,7 +119,7 @@ namespace HUnityLocalization.Editor {
             string propertyPath = property.propertyPath;
             string pendingKey = _BuildPendingKey(property);
 
-            SearchLocalizationGUI.DrawSearchButton(rect, _ReadKey(property, collectionName), collectionName, key => {
+            HSearchLocalizationGUI.DrawSearchButton(rect, _ReadKey(property, collectionName), collectionName, key => {
                 _WriteNow(serializedObject, propertyPath, key, collectionName);
                 if (pendingKey != null) pendingPicks[pendingKey] = key;
                 InternalEditorUtility.RepaintAllViews();
@@ -160,6 +160,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 HSearchLocalization 으로 이름 변경
+ *
+ * # 변경
+ * - SearchLocalizationDrawer 를 HSearchLocalizationDrawer 로 바꿨다. 대상 속성 · GUI 도우미 · 오류 문구 · 로그 태그를 함께 옮겼다.
+ *
+ * # 이유
+ * - HCUP 속성 접두 H 와 "드로어 이름 = 속성 이름" 관례(HSpritePreviewAttribute / HSpritePreviewDrawer)를 맞췄다 (사용자 지시).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 long 필드(패키지 키 Id) 지원
  *
