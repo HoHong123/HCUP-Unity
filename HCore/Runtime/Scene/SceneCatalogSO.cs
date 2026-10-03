@@ -83,7 +83,7 @@ namespace HCore.Scene {
 
                 var sceneName = entry.Scene.SceneName;
                 if (string.IsNullOrEmpty(sceneName)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': SceneKey '{entry.Key}' has a SceneRef with an empty scene name.");
+                    HLogger.Error($"[SceneCatalog] '{name}': SceneKey '{entry.Key}' has a SceneRef with an empty scene name. Assign its SceneAsset; Addressable entries need it too, because unload and active scene lookup use the scene name.");
                     continue;
                 }
 
@@ -128,6 +128,7 @@ namespace HCore.Scene {
  * - 정방향 사전 값을 씬 이름에서 SceneRef 로, 역방향 사전 값을 SceneKey 에서 Entry 로 바꿨다. 사전 개수는 그대로다.
  * - TryResolveRef (키 -> SceneRef) 와 TryResolveRefByName (이름 -> SceneRef) 을 추가했다. TryResolve 는 SceneRef 를 거쳐 이름을 돌려준다.
  * - Addressable 항목의 주소가 비어 있으면 에러 로그 후 매핑에서 뺀다.
+ * - 씬 이름이 빈 항목의 에러에 "Addressable 항목도 SceneAsset 이 필요하다" 는 조치를 적었다.
  *
  * # 이유
  * - SceneLoader 가 로드 경로(빌드 목록 / 어드레서블)를 알아야 한다. 이름 기반 로드(활성 씬 재로드 등)도 같은 경로를 타야 한다.
