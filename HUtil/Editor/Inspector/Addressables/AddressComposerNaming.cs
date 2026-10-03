@@ -4,14 +4,16 @@
  * Address Composer 의 이름 규칙 계산입니다. 경로 문자열만 다루는 순수 함수입니다. 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
- * + 파일 · 폴더 엔트리 주소, 그룹 이름, 엔트리 공통 상위 폴더, 대표 레이블 접두 검사, 규칙 검증.
+ * + 주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지. File Name Only 면 마지막 마디만.
+ * + 그룹 이름 = 엔트리 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 나머지.
+ * + 엔트리 공통 상위 폴더, 대표 레이블 접두 검사, 구분 문자 검증.
  *
  * 주의사항 ::
  * + 경로 구분은 '/' 입니다 (AssetDatabase 경로 형식). 비교는 대소문자를 구분합니다.
- * + 기준 폴더 밖 경로는 null 을 돌려줍니다. 호출자가 문제로 표시합니다.
+ * + Skip 이 파일 이름(마지막 마디)까지 지울 만큼 크면 넘치는 만큼 무시합니다. 마지막 마디는 항상 남습니다.
  *
  * 사용법 ::
- * + Assets/Characters/Eliza/Sounds/Eliza_hit.mp3, 기준 Assets, 깊이 0, '/' -> Characters/Eliza/Sounds/Eliza_hit
+ * + Assets/Characters/Eliza/Sounds/Eliza_hit.mp3, Skip 2, '/' -> Eliza/Sounds/Eliza_hit
  * =========================================================
  */
 #endif
@@ -31,33 +33,46 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Public - Address
-        /// <summary> 파일 엔트리 주소. 기준 폴더 밖이면 null. </summary>
+        /// <summary> 파일 엔트리 주소. 경로가 비었으면(에셋 없음) null. </summary>
         public static string BuildFileAddress(string assetPath, AddressComposerGroupRule rule) {
-            if (!TryGetRelativePath(assetPath, rule.BaseFolder, out string relative)) return null;
+            List<string> parts = _Split(assetPath);
+            if (parts.Count < 1) return null;
 
-            List<string> parts = _Split(relative);
             if (rule.StripExtension) {
                 int last = parts.Count - 1;
                 parts[last] = Path.GetFileNameWithoutExtension(parts[last]);
             }
 
-            return _JoinTail(parts, rule.AddressDepth, rule.AddressSeparator);
+            return _JoinFrom(parts, GetAddressSkip(rule, parts.Count), rule.AddressSeparator);
         }
 
-        /// <summary> 폴더 엔트리 주소. 확장자 제거를 하지 않는다. 기준 폴더 밖이면 null. </summary>
+        /// <summary> 폴더 엔트리 주소. 확장자 제거를 하지 않는다. 경로가 비었으면 null. </summary>
         public static string BuildFolderAddress(string assetPath, AddressComposerGroupRule rule) {
-            if (!TryGetRelativePath(assetPath, rule.BaseFolder, out string relative)) return null;
+            List<string> parts = _Split(assetPath);
+            if (parts.Count < 1) return null;
 
-            return _JoinTail(_Split(relative), rule.AddressDepth, rule.AddressSeparator);
+            return _JoinFrom(parts, GetAddressSkip(rule, parts.Count), rule.AddressSeparator);
+        }
+
+        /// <summary> 주소에서 실제로 버리는 앞 마디 수. File Name Only 면 마지막 하나만 남긴다. 파일 이름을 넘는 Skip 은 무시한다. </summary>
+        public static int GetAddressSkip(AddressComposerGroupRule rule, int segmentCount) =>
+            rule.FileNameOnly ? Math.Max(0, segmentCount - 1) : ClampSkip(rule.SkipSegments, segmentCount);
+
+        /// <summary> 주소에서 버려지는 앞부분 ("Assets/Characters/"). 예시 표시용. </summary>
+        public static string BuildCutPrefix(string assetPath, AddressComposerGroupRule rule) {
+            List<string> parts = _Split(assetPath);
+            int skip = GetAddressSkip(rule, parts.Count);
+            return skip < 1 ? string.Empty : string.Join(PATH_SEPARATOR.ToString(), parts.GetRange(0, skip)) + PATH_SEPARATOR;
         }
         #endregion
 
         #region Public - Group Name
-        /// <summary> 공통 상위 폴더로 만든 그룹 이름. 기준 폴더 밖이거나 기준 폴더 자신이면 null. </summary>
+        /// <summary> 공통 상위 폴더에서 앞쪽 Skip 마디를 버린 그룹 이름. 공통 폴더가 없으면 null. </summary>
         public static string BuildGroupName(string commonFolder, AddressComposerGroupRule rule) {
-            if (!TryGetRelativePath(commonFolder, rule.BaseFolder, out string relative)) return null;
+            List<string> parts = _Split(commonFolder);
+            if (parts.Count < 1) return null;
 
-            return _JoinTail(_Split(relative), rule.GroupNameDepth, rule.GroupNameSeparator);
+            return _JoinFrom(parts, ClampSkip(rule.GroupNameSkipSegments, parts.Count), rule.GroupNameSeparator);
         }
 
         /// <summary> 폴더 경로들의 공통 상위 폴더. 공통 마디가 없으면 빈 문자열. </summary>
@@ -82,18 +97,13 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Public - Checks
-        /// <summary> 기준 폴더 아래 상대 경로. 기준 폴더 자신이거나 밖이면 false. </summary>
-        public static bool TryGetRelativePath(string path, string baseFolder, out string relative) {
-            relative = string.Empty;
-            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(baseFolder)) return false;
+        /// <summary> 마지막 마디는 항상 남도록 Skip 을 자른다. 0 미만은 0. </summary>
+        public static int ClampSkip(int skip, int segmentCount) => Math.Max(0, Math.Min(skip, segmentCount - 1));
 
-            string prefix = baseFolder.TrimEnd(PATH_SEPARATOR) + PATH_SEPARATOR;
-            if (!path.StartsWith(prefix, StringComparison.Ordinal)) return false;
-            if (path.Length == prefix.Length) return false;
+        /// <summary> Skip 이 마지막 마디까지 지울 만큼 커서 일부가 무시되는가. </summary>
+        public static bool IsSkipIgnored(int skip, int segmentCount) => segmentCount > 0 && skip > segmentCount - 1;
 
-            relative = path.Substring(prefix.Length);
-            return true;
-        }
+        public static int CountSegments(string path) => _Split(path).Count;
 
         /// <summary>
         /// 파일 이름을 '_' 로 나눠 앞쪽 숫자 마디를 건너뛰고, 첫 마디가 대표 레이블인지 본다 (설계 v1.1).
@@ -109,7 +119,7 @@ namespace HUtil.Editor.Addressables {
             return false;
         }
 
-        /// <summary> 구분 문자 규칙 검사. 폴더 존재 여부는 호출자가 AssetDatabase 로 본다. </summary>
+        /// <summary> 구분 문자 규칙 검사. </summary>
         public static bool TryValidateSeparators(AddressComposerGroupRule rule, out string error) {
             error = string.Empty;
 
@@ -129,13 +139,12 @@ namespace HUtil.Editor.Addressables {
 
         #region Private
         static List<string> _Split(string path) =>
-            new List<string>(path.Split(new[] { PATH_SEPARATOR }, StringSplitOptions.RemoveEmptyEntries));
+            string.IsNullOrEmpty(path)
+                ? new List<string>()
+                : new List<string>(path.Split(new[] { PATH_SEPARATOR }, StringSplitOptions.RemoveEmptyEntries));
 
-        /// <summary> 끝에서 depth 마디를 separator 로 잇는다. depth 0 이거나 마디 수 이상이면 전체. </summary>
-        static string _JoinTail(List<string> parts, int depth, string separator) {
-            int start = depth <= 0 || depth >= parts.Count ? 0 : parts.Count - depth;
-            return string.Join(separator, parts.GetRange(start, parts.Count - start));
-        }
+        static string _JoinFrom(List<string> parts, int skip, string separator) =>
+            string.Join(separator, parts.GetRange(skip, parts.Count - skip));
 
         static bool _IsDigits(string part) {
             if (part.Length < 1) return false;
@@ -154,6 +163,18 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 앞에서 버릴 마디 수(Skip) 하나로 통일
+ *
+ * # 변경
+ * - 기준 폴더(앞에서 자름) + 깊이(뒤에서 남김)를 Skip(앞에서 버릴 마디 수) 하나로 바꿨다. File Name Only 는 마지막 마디만 쓴다.
+ * - Skip 이 파일 이름까지 지울 만큼 크면 넘치는 만큼 무시한다 (ClampSkip). 그룹 이름도 같은 방식이다.
+ * - TryGetRelativePath, _JoinTail 을 지웠다. 기준 폴더 밖이라는 상태가 없어져 주소가 null 인 경우는 에셋 경로가 빈 경우뿐이다.
+ *
+ * # 이유
+ * - 사용자 지적: 깊이를 뒤에서 세면 한 그룹 안에서 깊이가 다른 파일들의 주소 시작점이 제각각이 된다. 앞에서 세야 그룹 전체가 같은 위치에서 시작한다.
+ * - 사용자 지시: 파일 이름 이상의 숫자는 무시한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerNaming.cs 베이스 코드 생성
  *
