@@ -1,7 +1,7 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * [SearchLocalization] 이 쓰는 컬렉션별 키 목록 캐시입니다. 에디터 전용입니다.
+ * [HSearchLocalization] 이 쓰는 컬렉션별 키 목록 캐시입니다. 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
  * + 컬렉션별 키 목록을 한 번 읽어 둡니다 (LocalizationKeyReader).
