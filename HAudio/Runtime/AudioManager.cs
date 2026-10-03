@@ -75,7 +75,7 @@ namespace HAudio {
         AudioCatalogRegistry catalogRegistry;
         IAudioClipRepository clipRepository;
 
-        int inFlightPrewarmCount; // (케이스 리포트 07 RACE-2).
+        int inFlightPrewarmCount;
         bool isDestroyed;
 
         [HTitle("Audio Mixer")]
