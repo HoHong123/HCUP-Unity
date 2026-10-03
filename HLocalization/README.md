@@ -63,6 +63,7 @@
 2. **두 매니저는 PlayerPrefs 키가 다르다.** `LocalizationManager` 는 `LocalizationManager.Language`, `UnityLocalizationManager` 는 `UnityLocalizationManager.Language` 에 저장한다. 갈래를 바꾸면 저장된 언어 선택이 이어지지 않는다.
 3. **`[SearchLocalization]` 과 키 열거형 생성기도 `HCUP_UNITY_LOCALIZATION` 안에서만 존재한다.** 이 심볼은 HUnityLocalization asmdef 의 `versionDefines` 로만 정의되므로 게임 코드(Assembly-CSharp)는 이 심볼로 분기할 수 없다.
 4. **키 열거형 값은 패키지가 발급한 키 Id 다.** 엑셀 Import 는 같은 키의 Id 를 유지하지만, 테이블 컬렉션을 지우고 다시 만들면 Id 가 바뀌므로 열거형을 다시 생성한다.
+5. **키 열거형 타입을 직렬화 필드로 쓰지 않는다.** 바탕 타입이 `long` 이라 Unity 가 직렬화하지 않는다. 인스펙터에 저장할 키는 `[SearchLocalization] long` 필드(패키지 키 Id)로 두고 코드에서 열거형으로 캐스팅한다.
 
 근거 라인은 각 어셈블리 README 의 "주의할 점" 절에 있다.
 
