@@ -1,7 +1,7 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 로컬라이즈 키(string) 필드에 키 검색과 영어 미리보기를 붙이는 에디터 전용 속성입니다.
+ * 로컬라이즈 키 필드에 키 검색과 영어 미리보기를 붙이는 에디터 전용 속성입니다. string(키) 또는 long(패키지 키 Id) 필드에 붙입니다.
  *
  * 특징 / 지원기능 ::
  * + 필드 옆 검색 버튼으로 테이블 컬렉션의 키를 검색해 고릅니다. 직접 입력도 됩니다.
@@ -10,10 +10,12 @@
  * 주의사항 ::
  * + Unity Localization 패키지가 있을 때만 존재합니다 (HCUP_UNITY_LOCALIZATION).
  * + [Conditional("UNITY_EDITOR")] 라 빌드에서는 붙인 자리의 메타데이터가 사라집니다. 런타임 동작은 없습니다.
- * + string 필드 전용입니다.
+ * + string 은 키 문자열, long 은 패키지 키 Id 를 저장합니다. long 값은 생성 열거형(LocalizationKeys)으로 캐스팅해 씁니다.
+ * + 생성 열거형 타입의 필드는 쓰지 않습니다. 바탕 타입이 long 이라 Unity 가 직렬화하지 않습니다.
  *
  * 사용법 ::
  * + [SearchLocalization] [SerializeField] string toolTipKey;  ->  UnityLocalizationManager.GetText(toolTipKey)
+ * + [SearchLocalization] [SerializeField] long toolTipId;  ->  ((LocalizationKeys)toolTipId).GetText()
  * =========================================================
  */
 #endif
@@ -48,6 +50,12 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 long 필드 지원 문서화
+ *
+ * # 변경
+ * - 헤더에 long(패키지 키 Id) 필드 사용법과, 생성 열거형 필드를 쓰지 않는 이유를 적었다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 SearchLocalizationAttribute.cs 베이스 코드 생성
  *
