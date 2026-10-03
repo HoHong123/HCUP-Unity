@@ -1,7 +1,7 @@
 # HCUP.HUnityLocalization.Editor
 
 > 어셈블리: `HCUP.HUnityLocalization.Editor` (`HUnityLocalization/Editor/HCUP.HUnityLocalization.Editor.asmdef`, rootNamespace `HUnityLocalization`, `includePlatforms: ["Editor"]`)
-> 의존: `HCUP.HExcel.Editor`, `HCUP.HUnityLocalization`, `HCUP.HcupLocalization`, `HCUP.HDiagnosis`, `Unity.Localization`, `Unity.Localization.Editor`, `Unity.TextMeshPro`
+> 의존: `HCUP.HExcel.Editor`, `HCUP.HUnityLocalization`, `HCUP.HcupLocalization`, `HCUP.HDiagnosis`, `HCUP.HUtil.Editor`, `HCUP.HInspector`, `HCUP.HInspector.Editor`, `Unity.Localization`, `Unity.Localization.Editor`, `Unity.TextMeshPro`
 > 컴파일 조건: `defineConstraints: ["HCUP_UNITY_LOCALIZATION"]` + `versionDefines` - `com.unity.localization` `[1.5, 999.0.0]` 설치 시 자동 정의
 > 동반 어셈블리: `HCUP.HUnityLocalization` (같은 갈래의 런타임. 언어 전환과 토큰 조회 - `../Runtime/README.md`), `HCUP.HcupLocalization` (별개 시스템 - 아래 "두 시스템의 선택" 참조)
 
@@ -9,12 +9,14 @@
 
 ## 요약
 
-이 어셈블리는 **엑셀 → Unity 네이티브 Localization 데이터 파이프라인**이다. 하는 일은 둘이다.
+이 어셈블리는 **엑셀 → Unity 네이티브 Localization 데이터 파이프라인**과 그 데이터를 쓰는 **저작 도구**다. 하는 일은 넷이다.
 
 1. **로컬라이제이션 엑셀을 `Locale` 5개 + `StringTableCollection` 1개로 변환한다** (`HUnityLocalizationTableLoader`).
 2. **텍스트 컴포넌트에 `LocalizeStringEvent` 를 붙여 준다** (`LocalizationWiringWindow`).
+3. **string 키 필드에 키 검색과 영어 미리보기를 붙인다** (`[SearchLocalization]` 의 `SearchLocalizationDrawer`).
+4. **공유 키 데이터에서 키 열거형을 생성한다** (`HCUP/Localization/Key Enum Generator`. 값 = 패키지 키 Id).
 
-변환과 배선이 끝나면 이 어셈블리의 역할은 종료된다. **런타임 소비는 이 어셈블리를 거치지
+넷 모두 에디터 저작 단계에서 끝난다. **런타임 소비는 이 어셈블리를 거치지
 않는다.** UI 텍스트는 Unity 네이티브 API (`LocalizationSettings`, `LocalizeStringEvent`)가
 직접 담당하고, 언어 전환과 코드용 토큰 조회는 런타임 동반 어셈블리
 `HCUP.HUnityLocalization` 이 맡는다 (`../Runtime/README.md`).
@@ -49,6 +51,14 @@ Russian`)과 파서(`LocalizationExcelParser.HEADER_KEYS`)를 공유하므로, �
 |---|---|---|
 | `HUnityLocalization/HUnityLocalizationTableLoader.cs` | 246 | 엑셀 Import / Export. `ExcelLoader<T>` 파생 |
 | `HUnityLocalization/LocalizationWiringWindow.cs` | 875 | 텍스트 컴포넌트에 `LocalizeStringEvent` 배선. `EditorWindow` 파생. 메뉴 `HCUP/Localization/Wiring Window` (`LocalizationWiringWindow.cs:86`, `:152`) |
+| `HUnityLocalization/LocalizationKeyReader.cs` | 58 | 컬렉션의 공유 키 목록을 서수 정렬로 읽는다 |
+| `HUnityLocalization/LocalizationKeySearchCache.cs` | 107 | 컬렉션별 키 목록 캐시, 검색 라벨 규칙(`auth.signup` → `auth/auth.signup`), `.asset` 변경 시 캐시를 버리는 `AssetPostprocessor` (`LocalizationKeySearchCache.cs:68`) |
+| `HUnityLocalization/LocalizationKeyEditorText.cs` | 104 | 키 → 영어(`en`) 문자열 미리보기. 컬렉션별 테이블 참조 캐시 |
+| `HUnityLocalization/SearchLocalizationGUI.cs` | 87 | 검색 버튼과 미리보기 줄 그리기. 검색 팝업은 `HCUP.HInspector.Editor` 의 `HDropdownSearchPopup` 재사용 (`SearchLocalizationGUI.cs:53`) |
+| `HUnityLocalization/SearchLocalizationDrawer.cs` | 143 | `[SearchLocalization]` 의 `PropertyDrawer`. Odin 환경에서도 이 드로어 하나가 그린다 |
+| `HUnityLocalization/LocalizationKeyEnumSettingsSO.cs` | 60 | 키 열거형 생성 설정. `BaseEnumGeneratorSettingsSO<SharedTableData>` 파생 |
+| `HUnityLocalization/LocalizationKeyEnumPanel.cs` | 132 | 키 열거형 생성 패널. `BaseEnumGeneratorPanel<SharedTableData, LocalizationKeyEnumSettingsSO>` 파생 |
+| `HUnityLocalization/LocalizationKeyEnumWindow.cs` | 60 | 패널 호스트 창. 메뉴 `HCUP/Localization/Key Enum Generator` (`LocalizationKeyEnumWindow.cs:22`) |
 
 `LocaleCodeMap` 은 런타임 어셈블리에 있다 (`../Runtime/HUnityLocalization/LocaleCodeMap.cs`). Import 와 런타임 전환이 같은 매핑을 써야 해서 단일 소스를 런타임에 두고 이 어셈블리가 참조한다.
 
@@ -70,11 +80,24 @@ flowchart TD
     subgraph HUL["HCUP.HUnityLocalization.Editor"]
     TLD["HUnityLocalizationTableLoader"]
     WIRE["LocalizationWiringWindow"]
+    SLD["SearchLocalizationDrawer"]
+    KCA["LocalizationKeySearchCache"]
+    KTX["LocalizationKeyEditorText"]
+    KEP["LocalizationKeyEnumPanel"]
+    end
+
+    subgraph HUE["HCUP.HUtil.Editor"]
+    BEP["BaseEnumGeneratorPanel"]
+    end
+
+    subgraph HIE["HCUP.HInspector.Editor"]
+    HSP["HDropdownSearchPopup"]
     end
 
     subgraph HULR["HCUP.HUnityLocalization (Runtime)"]
     LCM["LocaleCodeMap"]
     MGR["UnityLocalizationManager"]
+    ATT["SearchLocalizationAttribute"]
     end
 
     subgraph HCL["HCUP.HcupLocalization"]
@@ -102,10 +125,19 @@ flowchart TD
     LES --> LOC
     LES --> STC
     STC --> ST
+    SLD --> ATT
+    SLD --> HSP
+    SLD --> KCA
+    SLD --> KTX
+    KTX -->|"en 테이블"| ST
+    KEP --> BEP
+    KEP -->|"Key, Id"| STC
 ```
 
 `HcupLocalizationTableLoader`(같은 엑셀로 `LocalizationSO` 를 만드는 쌍둥이 로더)는
 `HCUP.HExcel.Editor` 소속이지 이 어셈블리가 아니다.
+
+**저작 도구 쪽 경계는 `SearchLocalizationAttribute` 하나다.** 속성은 런타임 어셈블리에 있어 게임 코드 필드에 붙일 수 있고, 그리는 일과 키 · 미리보기 조회는 전부 이 어셈블리에 있다. 키 열거형 생성물은 게임 코드 폴더에 쓰이고, 런타임에서는 `UnityLocalizationManager.GetText(long)` 만 부른다.
 
 ---
 
@@ -277,6 +309,71 @@ UID 를 `StringComparer.Ordinal` 로 정렬하므로(`:130`) Export 결과는 �
 
 ---
 
+## 흐름 3 - 키 검색 드로어 (`[SearchLocalization]`)
+
+```mermaid
+flowchart TD
+    G["OnGUI"] --> TY{"string 필드인가"}
+    TY -->|아니오| ER["오류 문구 표시"]
+    TY -->|예| PEND["_ApplyPending - 보류된 선택 반영"]
+    PEND --> ROW1["1줄 - 키 필드 + 검색 버튼"]
+    PEND --> ROW2["2줄 - 읽기 전용 미리보기 (en)"]
+    ROW1 -->|"버튼"| KEYS["LocalizationKeySearchCache.TryGetKeys"]
+    KEYS --> POP["HDropdownSearchPopup - 값은 키 목록 인덱스"]
+    POP -->|"선택"| WR["_WriteNow + 보류 기록 + 리페인트"]
+    ROW2 --> PV["LocalizationKeyEditorText.GetPreviewText"]
+```
+
+- 팝업 선택 콜백은 GUI 주기 밖에서 불린다. 그래서 바로 쓰고(`_WriteNow`, `SearchLocalizationDrawer.cs:84`), 덮였을 때를 대비해 다음 `OnGUI` 에서 한 번 더 쓴다(`_ApplyPending`, `:76`). `HDropdownField` 와 같은 방식이다.
+- 보류 키는 `{대상 EntityId}:{propertyPath}` 다 (`:96`). `GetInstanceID` 폐기 경고를 피해 `GetEntityId` 를 쓴다.
+- **Odin 전용 드로어를 두지 않는다.** Odin 은 `PropertyAttribute` 의 Unity 드로어를 다음 단계로 직접 호출한다. Odin 드로어와 이 드로어를 둘 다 두면 버튼과 미리보기가 두 번 그려진다 (2026-10-03 관측).
+- 미리보기는 컬렉션의 영어(`en`) 테이블에서 읽는다 (`LocalizationKeyEditorText.cs:29`). 키가 비었거나 테이블에 없으면 빈칸이고, `en` 테이블이 없을 때만 괄호 문구를 보인다 (`:43`).
+
+---
+
+## 흐름 4 - 키 열거형 생성
+
+```mermaid
+sequenceDiagram
+    participant W as LocalizationKeyEnumWindow
+    participant P as LocalizationKeyEnumPanel
+    participant B as BaseEnumGeneratorPanel
+    participant C as EnumGeneratorCore
+    participant S as SharedTableData
+
+    W->>P: Draw(this)
+    P->>B: 설정 슬롯 / 대상 목록 / 출력 / Generate
+    B->>C: TryValidateOutput - 열거형 이름, 폴더 존재, HCUP 밖
+    B->>P: CollectSources(대상)
+    P->>S: Entries 순회
+    S-->>P: (Key, Id) - 빈 키 · Id 0 은 오류
+    B->>C: TryMerge - 값 충돌 · 이름 충돌이면 중단
+    B->>B: 정렬 - 키 서수 순 (CompareMembers)
+    B->>C: BuildEnumSource(..., "long")
+    B->>P: AddExtraFiles - {Enum}Text.g.cs
+    B->>C: Write - UTF-8 BOM, ImportAsset
+```
+
+생성물 (게임 코드 폴더):
+
+```csharp
+public enum LocalizationKeys : long {
+    /// <summary> auth.checking </summary>
+    auth_checking = 3929808922,
+    // ...
+}
+public static class LocalizationKeysText {
+    public static string GetText(this LocalizationKeys key) => UnityLocalizationManager.GetText((long)key);
+    public static string GetText(this LocalizationKeys key, params (string name, object value)[] values) => UnityLocalizationManager.GetText((long)key, values);
+}
+```
+
+- 원소 이름은 키를 식별자로 바꾼 것이다 (`.` → `_`). `a.b` 와 `a_b` 처럼 같은 이름이 되는 키가 있으면 생성이 실패한다. 자동 개명하지 않는다.
+- 값은 `SharedTableEntry.Id` 그대로다 (`LocalizationKeyEnumPanel.cs:64-79`). 실제 키 608개 모두 int 범위를 넘어 바탕 타입이 `long` 이다 (`:31`).
+- 대상(`SharedTableData`)은 `UnityLocalizationManager.tableName` 과 같은 컬렉션이어야 한다. 다른 컬렉션의 Id 는 매니저가 찾지 못한다.
+
+---
+
 ## 사용 예
 
 **코드로 호출하는 경로가 아니다.** `[DataEditorEntry("01. HUnityLocalization")]` 로
@@ -295,6 +392,16 @@ await UnityLocalizationManager.SetLanguageAsync(LocalizationLanguage.English);
 
 // 코드에서 동적 값이 끼는 문자열을 조립한다
 string amount = UnityLocalizationManager.GetText("some.count_token", ("count", 3));
+```
+
+```csharp
+// 인스펙터에서 키를 고르는 필드 - 검색 버튼 + 영어 미리보기 (에디터 전용 표시)
+[SearchLocalization]
+[SerializeField]
+string toolTipKey;
+
+// 코드에서 키를 쓸 때 - 생성된 키 열거형 (값 = 패키지 키 Id)
+string fail = LocalizationKeys.auth_fail_network.GetText();
 ```
 
 ---
@@ -338,6 +445,14 @@ string amount = UnityLocalizationManager.GetText("some.count_token", ("count", 3
     이 어디에 쓰는지가 `HExcel` 쪽 규약에 달려 있고, Import 와 달리 사전 가드가 없다.
 12. **`Newtonsoft.Json.Linq` 를 쓰지만 asmdef 에 명시 참조가 없다** (`:33`). asmdef 가 `overrideReferences: false` 라 프로젝트의 자동 참조 precompiled DLL(`Newtonsoft.Json.dll`)로 해석된다. asmdef `references` 는 전이되지 않으므로 `HCUP.HExcel.Editor` 를 거쳐 들어오는 것이 아니다. Newtonsoft.Json 이 없는 프로젝트에서는 `HExcel` 과 함께 컴파일되지 않는다.
 
+### 계약 (키 검색 · 키 열거형)
+
+13. **`[SearchLocalization]` 은 string 필드 전용이다.** 다른 타입이면 오류 문구를 그린다 (`SearchLocalizationDrawer.cs:43`).
+14. **이 속성에 Odin 드로어를 만들지 않는다.** 흐름 3 참조. Odin 종속은 이 어셈블리에 없다.
+15. **키 열거형 설정 에셋은 프로젝트당 1개다.** 2개 이상이면 경고 후 첫 번째를 쓴다 (`LocalizationKeyEnumSettingsSO.cs:40`).
+16. **테이블 컬렉션을 지우고 다시 만들면 키 Id 가 바뀐다.** 키 열거형을 다시 생성한다. 엑셀 Import 는 같은 키의 Id 를 유지한다.
+17. **출력 폴더가 HCUP 패키지 안이면 생성을 거부한다** (`EnumGeneratorCore.TryValidateOutput`, `HCUP.HUtil.Editor`).
+
 ---
 
 ## 확장 지점
@@ -351,10 +466,19 @@ string amount = UnityLocalizationManager.GetText("some.count_token", ("count", 3
 | stale 제거 비활성화 | `ImportData` 에서 `_RemoveStaleEntries` 호출 제거 (`:86`) |
 | 엑셀 헤더 규격 변경 | `LocalizationExcelParser.HEADER_KEYS` (`HCUP.HExcel.Editor`) - 두 로더가 공유하므로 양쪽에 반영된다 |
 | Data Editor Window 표시명 | `[DataEditorEntry("01. HUnityLocalization")]` (`:40`) |
+| 미리보기 언어 변경 | `LocalizationKeyEditorText.PREVIEW_LOCALE_CODE` (`LocalizationKeyEditorText.cs:29`) |
+| 키 열거형 부가 출력 추가 | `LocalizationKeyEnumPanel.AddExtraFiles` (`LocalizationKeyEnumPanel.cs:83`) |
+| 열거형 생성 공통 규칙 | `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` / `BaseEnumGeneratorPanel` |
 
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: 키 검색 드로어와 키 열거형 생성기 추가
+
+- 이전: 파일은 `HUnityLocalizationTableLoader.cs` 와 `LocalizationWiringWindow.cs` 두 개였다. 2026-10-02 에 해시 값 키 열거형 생성기(`LocalizationKeyEnumGenerator` 등)와 int 드롭다운 공급자를 넣었다가 2026-10-03 에 제거했다.
+- 현재: `[SearchLocalization]` 드로어 계열(`LocalizationKeyReader`, `LocalizationKeySearchCache`, `LocalizationKeyEditorText`, `SearchLocalizationGUI`, `SearchLocalizationDrawer`)과 패키지 Id 키 열거형 생성기(`LocalizationKeyEnumSettingsSO`, `LocalizationKeyEnumPanel`, `LocalizationKeyEnumWindow`)가 있다. asmdef 에 `HCUP.HUtil.Editor` · `HCUP.HInspector(.Editor)` 참조가 추가됐다.
+- 현재: 같은 날 만든 Odin 드로어 어셈블리는 Odin 비종속 방침에 따라 삭제됐다.
 
 ### 2026-09-17 :: `LocaleCodeMap` 을 Runtime 어셈블리로 이동, `LocalizationWiringWindow` 추가
 
