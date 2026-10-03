@@ -53,7 +53,7 @@ namespace HUtil.Editor.EnumGenerator {
         /// <summary> 원본 목록을 원소 목록으로 합친다. 충돌이 있으면 false. 결과는 정렬하지 않는다. </summary>
         public static bool TryMerge(IReadOnlyList<EnumGeneratorMember> sources, List<EnumGeneratorMember> members, List<string> errors) {
             int before = errors.Count;
-            var sourceByValue = new Dictionary<int, string>();
+            var sourceByValue = new Dictionary<long, string>();
             var sourceByName = new Dictionary<string, string>(StringComparer.Ordinal);
 
             foreach (EnumGeneratorMember source in sources) {
@@ -103,7 +103,8 @@ namespace HUtil.Editor.EnumGenerator {
             string namespaceName,
             string enumTypeName,
             string enumSummary,
-            IReadOnlyList<string> headerLines) {
+            IReadOnlyList<string> headerLines,
+            string underlyingType = null) {
             var sb = new StringBuilder(1024 + members.Count * 64);
             AppendHeader(sb, enumTypeName, headerLines);
 
@@ -112,7 +113,8 @@ namespace HUtil.Editor.EnumGenerator {
             if (hasNamespace) sb.AppendLine($"namespace {namespaceName} {{");
 
             sb.AppendLine($"{indent}/// <summary> {enumSummary} </summary>");
-            sb.AppendLine($"{indent}public enum {enumTypeName} {{");
+            string baseType = string.IsNullOrWhiteSpace(underlyingType) ? string.Empty : $" : {underlyingType}";
+            sb.AppendLine($"{indent}public enum {enumTypeName}{baseType} {{");
             foreach (EnumGeneratorMember member in members) {
                 sb.AppendLine($"{indent}    /// <summary> {member.Source} </summary>");
                 sb.AppendLine($"{indent}    {member.RawName} = {member.Value},");
@@ -169,6 +171,16 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 long 값과 열거형 바탕 타입 지원
+ *
+ * # 변경
+ * - TryMerge 의 값 표를 long 으로 바꿨다.
+ * - BuildEnumSource 에 underlyingType 인자(선택)를 추가했다. 비우면 지금처럼 바탕 타입 없이 쓴다 (오디오 생성물 불변).
+ *
+ * # 이유
+ * - 로컬라이즈 파생이 패키지 키 Id(long)를 값으로 쓴다. enum 은 기본이 int 라 ": long" 이 필요하다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 EnumGeneratorCore.cs 베이스 코드 생성
  *
