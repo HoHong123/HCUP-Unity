@@ -1,7 +1,7 @@
 # HCUP.HUtil.Editor
 
 > 어셈블리: `HCUP.HUtil.Editor` (`Editor/HCUP.HUtil.Editor.asmdef`, rootNamespace `HUtil.Editor`, `includePlatforms: ["Editor"]`)
-> 의존: `Unity.Addressables.Editor`, `HCUP.HUtil`, `HCUP.HDiagnosis`
+> 의존: `HCUP.HUtil`, `HCUP.HDiagnosis`, `Unity.Addressables.Editor` (Addressables 도구만. `HCUP_ADDRESSABLES` 조건부)
 > 동반 어셈블리: `HCUP.HUtil`(런타임), `HCUP.HUtil.Odin.Editor`(`ODIN_INSPECTOR` 조건부)
 > 사용처: `HCUP.HAudio.Editor`, `HCUP.HUnityLocalization.Editor` (열거형 생성기 파생)
 
@@ -9,120 +9,113 @@
 
 ## 요약
 
-에디터 전용 도구 세 갈래를 담는다.
+에디터 전용 도구 네 갈래를 담는다.
 
-1. **Addressables 주소 일괄 변경** - 엔트리 address 를 파일명 기준으로 재설정하는 메뉴 커맨드.
+1. **Address Composer** - Addressables 엔트리 주소 · 레이블 · 그룹 이름을 그룹별 규칙으로 맞추는 창. 미리보기에서 충돌을 막고 Apply 한다.
 2. **열거형 생성기 슈퍼클래스** - 카탈로그 SO 목록에서 C# 열거형 파일을 생성하는 패널 골조와 공통 규칙. 파생은 원소 수집과 부가 파일만 구현한다.
-3. **`StableHash`** - 실행 환경과 무관하게 같은 값을 내는 문자열 해시 (FNV-1a 32). 에디터 어셈블리에 있어 런타임 코드에서 부를 수 없다.
+3. **`EditorAssetFinder`** - 프로젝트에 1개만 두는 설정 에셋 찾기. 열거형 생성기 설정과 Composer 설정이 같이 쓴다.
+4. **`StableHash`** - 실행 환경과 무관하게 같은 값을 내는 문자열 해시 (FNV-1a 32). 에디터 어셈블리에 있어 런타임 코드에서 부를 수 없다.
+
+**Addressables 도구는 `HCUP_ADDRESSABLES` 안에서만 존재한다.** 심볼은 asmdef 의 `versionDefines` (`com.unity.addressables` 2.0.0 이상) 가 정의한다. Addressables 가 없는 프로젝트에서도 나머지 도구는 컴파일된다.
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressableBatchRenameTool.cs` | 120 | 메뉴 `HCUP/Addressables/Rename All Addresses To File Name` |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 578 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
+| `Inspector/Addressables/AddressComposerGroupRule.cs` | 159 | 그룹 하나의 규칙 (기준 폴더, 깊이, 구분 문자, 레이블) |
+| `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
+| `Inspector/Addressables/AddressComposerNaming.cs` | 169 | 주소 · 그룹 이름 계산, 접두 검사, 구분 문자 검증 (순수 함수) |
+| `Inspector/Addressables/AddressComposerPlanner.cs` | 321 | 미리보기 계획 생성 (읽기 전용) |
+| `Inspector/Addressables/AddressComposerApplier.cs` | 128 | 계획 반영 |
+| `Inspector/Addressables/AddressComposerPlan.cs` 외 6개 | 37~110 | 계획 데이터 (`EntryRow`, `GroupRename`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`) |
+| `Inspector/Addressables/AddressableBatchRenameTool.cs` | 140 | 옛 메뉴 `HCUP/Addressables/Rename All Addresses To File Name`. Composer 가 대체한다 |
+| `Util/EditorAssetFinder.cs` | 56 | `FindFirst<T>(logTag)` |
 | `EnumGenerator/BaseEnumGeneratorPanel.cs` | 338 | 열거형 생성 패널 골조 (`[Serializable]` 추상 클래스). 호스트 `EditorWindow` 가 `Draw(owner)` 를 부른다 |
-| `EnumGenerator/BaseEnumGeneratorSettingsSO.cs` | 117 | 대상 SO 목록 + 출력 폴더 · 네임스페이스 · 열거형 이름 (추상 SO) |
+| `EnumGenerator/BaseEnumGeneratorSettingsSO.cs` | 115 | 대상 SO 목록 + 출력 폴더 · 네임스페이스 · 열거형 이름 (추상 SO) |
 | `EnumGenerator/EnumGeneratorCore.cs` | 195 | 출력 검증, 원소 병합(충돌 판정), 식별자 변환, 열거형 본문, UTF-8 BOM 저장 |
 | `EnumGenerator/EnumGeneratorMember.cs` | 54 | 원소 원본 `(RawName, long Value, Source)` |
 | `EnumGenerator/EnumGeneratorFile.cs` | 39 | 생성 파일 `(FileStem, Content)` |
 | `Hash/StableHash.cs` | 62 | `Fnv1a32(string)` |
 
-아래 "동작" 절부터 "확장 지점" 까지는 Addressables 주소 일괄 변경 도구의 설명이다. 열거형 생성기와 `StableHash` 는 그 뒤 별도 절에 있다.
-
 ---
 
-## 동작
+## Address Composer
+
+### 이름 규칙
+
+규칙 하나가 엔트리 주소와 그룹 이름을 만든다. 둘은 깊이와 구분 문자만 다르다.
+
+| 대상 | 계산 | 코드 |
+|---|---|---|
+| 파일 엔트리 주소 | 기준 폴더 아래 상대 경로 → 확장자 제거(선택) → 끝에서 `Address Depth` 마디 → `Address Separator` 로 잇기 | `AddressComposerNaming.cs:35` |
+| 폴더 엔트리 주소 | 같은 계산. 확장자 제거 없음 | `:48` |
+| 그룹 이름 | 엔트리들의 공통 상위 폴더 → 기준 폴더 아래 상대 경로 → 끝에서 `Group Name Depth` 마디 → `Group Name Separator` 로 잇기 | `:57` |
+
+- 깊이 0 은 상대 경로 전체다 (`_JoinTail`, `:135`).
+- 예: 기준 `Assets`, 깊이 0, `/`, 확장자 제거 → `Assets/Characters/Eliza/Eliza.prefab` 은 `Characters/Eliza/Eliza`.
+- 같은 그룹, 그룹 깊이 2, `_` → 공통 상위 `Assets/Characters/Eliza` 는 `Characters_Eliza`.
+- 오디오 로드 키 `{path}/{token}` 은 기준 폴더 = 오디오 루트, 깊이 0 으로 만든다.
+
+### 흐름
 
 ```mermaid
-flowchart TD
-    M["메뉴 실행"] --> S{"AddressableAssetSettingsDefaultObject.Settings"}
-    S -->|null| L0["HLogger.Log 후 종료"]
-    S -->|있음| G["settings.groups 순회"]
-    G --> E["group.entries 순회"]
-    E --> P{"entry.AssetPath 가 비었나"}
-    P -->|예| SKIP["스킵"]
-    P -->|아니오| B["_BuildAddressFromPath<br/>GetFileNameWithoutExtension → _NormalizeAddress"]
-    B --> N["_NormalizeAddress<br/>Trim + ' '→'_' + '-'→'_'"]
-    N --> T["duplicatedAddressTable 에 (address → path) 누적"]
-    T --> C{"entry.address 와 같은가"}
-    C -->|예| SKIP2["변경 없음"]
-    C -->|아니오| W["entry.SetAddress(newAddress, false)<br/>changedCount++"]
-    W --> FIN
-    SKIP2 --> FIN["전체 순회 종료"]
-    FIN --> D["settings.SetDirty(EntryModified) + AssetDatabase.SaveAssets"]
-    D --> LG["_LogDuplicateAddresses - 2건 이상인 address 만 Warning"]
-    LG --> OK["HLogger.Log 'Rename complete. Changed=n'"]
+sequenceDiagram
+    participant W as AddressComposerWindow
+    participant P as AddressComposerPlanner
+    participant N as AddressComposerNaming
+    participant A as AddressComposerApplier
+    participant S as AddressableAssetSettings
+
+    W->>P: Build(settings, composer, 선택 그룹) - Layout 이벤트에서만
+    P->>S: groups / entries / GatherAllAssets(폴더)
+    P->>N: BuildFileAddress / BuildFolderAddress / BuildGroupName
+    P-->>W: AddressComposerPlan (행, 그룹 이름, 충돌, 규칙 오류)
+    W->>W: 미리보기 표, 레이블 토글 (설정 에셋에 엔트리 예외 기록)
+    W->>P: Apply 직전 Build 다시
+    W->>W: DisplayDialog (Undo 불가 안내)
+    W->>A: Apply(settings, plan)
+    A->>S: SetAddress(a, false) / SetLabel(l, v, true, false) / group.Name
+    A->>S: SetDirty(BatchModification) 1회 + SaveAssets
 ```
 
-| 단계 | 코드 | 행 |
+**경계는 계획 객체 하나다.** 창은 계획을 그리기만 하고, 쓰기는 `AddressComposerApplier` 만 한다. Apply 직전에 계획을 다시 만들어 그린 뒤 바뀐 상태로 쓰는 일을 막는다 (`AddressComposerWindow.cs:534`).
+
+### 검사
+
+| 종류 | 판정 | Apply |
 |---|---|---|
-| 메뉴 등록 | `[MenuItem("HCUP/Addressables/Rename All Addresses To File Name")]` | `:25` |
-| 설정 부재 가드 | `if (settings == null) { HLogger.Log(...); return; }` | `:27-31` |
-| 중복 후보 수집 | `Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)` | `:33` |
-| address 생성 | `_BuildAddressFromPath` → `Path.GetFileNameWithoutExtension` | `:72-76` |
-| 정규화 | `_NormalizeAddress`. `Trim()`, 공백·하이픈을 `_` 로 | `:78-81` |
-| 변경 없으면 스킵 | `string.Equals(entry.address, newAddress, Ordinal)` | `:55` |
-| 반영 | `entry.SetAddress(newAddress, false)` | `:57` |
-| 저장 | `settings.SetDirty(...)` + `AssetDatabase.SaveAssets()` | `:62-63` |
-| 중복 경고 | `_LogDuplicateAddresses` | `:83-90` |
+| 주소 충돌 | 서로 다른 에셋이 같은 주소. 프로젝트 전체 명시 엔트리 + 폴더 파생 주소로 검사하되, 이번 계획 행이 낀 충돌만 보고한다 (`AddressComposerPlanner.cs:249`) | 차단 |
+| 기준 폴더 밖 | 엔트리 경로가 기준 폴더 아래가 아니다 (에셋 없음 포함) | 차단 |
+| 규칙 오류 | 읽기 전용 그룹, 규칙 없음, 없는 기준 폴더, 금지 구분 문자 (`:85`, `AddressComposerNaming.cs:113`) | 차단 |
+| 그룹 이름 충돌 | 새 이름이 다른 그룹의 현재 이름 또는 새 이름과 같다 (`AddressComposerPlanner.cs:267`) | 토글이 켜진 그룹만 차단 |
+| 접두 불일치 | 대표 레이블이 있는 그룹의 파일 엔트리. 앞쪽 숫자 마디를 건너뛴 첫 마디가 대표 레이블이 아니다 (`AddressComposerNaming.cs:101`) | 경고만 |
 
-**중복 검사는 사후 보고다.** 중복이 발생해도 rename 을 되돌리지 않고, 전부 적용한 뒤
-경고만 출력한다 (`:65`). address 충돌은 사용자가 수동으로 해결해야 한다.
-
-**중복 판정만 대소문자 무시다.** `duplicatedAddressTable` 은 `OrdinalIgnoreCase` 이지만
-(`:33`) 실제 `SetAddress` 여부 판정은 `StringComparison.Ordinal` 이다 (`:55`). 즉
-`Icon` 과 `icon` 은 "중복" 으로 경고되지만 각자 다른 address 로 기록된다.
-
----
-
-## 사용 예
-
-메뉴에서 실행하는 것이 정상 경로다. 코드 호출도 가능하다.
-
-```csharp
-// public static 이므로 다른 에디터 스크립트에서 직접 호출할 수 있다
-AddressableBatchRenameTool.RenameAllAddressesToFileName();
-```
-
-실행 전 **버전관리 커밋 상태를 정리해 둘 것.** 되돌리기 기능이 없고
-`AssetDatabase.SaveAssets()` 로 즉시 디스크에 반영된다 (`:8-9` 헤더 주석).
-
----
-
-## 주의할 점
+파일 이름 중복은 검사하지 않는다. 같은 경로에 같은 이름은 있을 수 없고, 경로가 다르면 경로 + 이름이 하나의 토큰이다.
 
 ### 계약
 
-1. **되돌릴 수 없다.** Undo 기록을 남기지 않고 `SaveAssets()` 로 즉시 저장한다 (`:62-63`).
-2. **address 충돌은 막지 않는다.** 파일명만 쓰므로 서로 다른 폴더의 동명 에셋이 같은
-   address 를 갖게 된다. 도구는 경고만 남긴다 (`:83-90`).
-3. **공백과 하이픈은 `_` 로 치환된다** (`:79`). 기존 address 규약이 하이픈을 쓰고 있었다면
-   전부 바뀐다.
-4. **`entry.SetAddress(newAddress, false)` 의 두 번째 인자는 `postEvent`** 다. `false` 라
-   개별 변경 이벤트가 발생하지 않고, 루프가 끝난 뒤 `SetDirty` 한 번으로 묶는다 (`:62`).
+1. **되돌릴 수 없다.** Addressables 설정은 Undo 대상이 아니다. 창이 확인 대화상자에서 이 사실을 알린다 (`AddressComposerWindow.cs:544`).
+2. **그룹 이름 Apply 는 파일을 옮긴다.** `AddressableAssetGroup.Name` setter 가 그룹 `.asset` 과 스키마 에셋을 `AssetDatabase.MoveAsset` 으로 옮긴다 (`AddressComposerApplier.cs:101`).
+3. **관리 레이블만 건드린다.** 대표 레이블 + 그룹 레이블 목록(`AddressComposerGroupRule.cs:96`) 밖의 레이블은 켜지도 끄지도 않는다. 엔트리별 예외는 엔트리 GUID 로 저장한다.
+4. **폴더 엔트리 하위 주소는 바꿀 수 없다.** Addressables 가 `폴더 주소 + 상대 경로` 로 파생하고 확장자가 붙는다 (`AddressComposerPlanner.cs:216`). 확장자 없는 로드 키가 필요한 파일은 명시 엔트리로 등록한다.
+5. **이벤트는 마지막에 한 번이다.** `SetAddress` · `SetLabel` 은 `postEvent=false` 이고, 끝에 `BatchModification` 1회 (`AddressComposerApplier.cs:65`).
 
 ### 정리 대상
 
-5. **헤더의 메뉴 경로가 실제와 다르다.** 하단 주석은 `Tools/DR2/Addressables/Rename All
-   Addresses To File Name` 라고 안내하지만(`:105`), 실제 `[MenuItem]` 은
-   `HCUP/Addressables/...` 다 (`:25`). 어셈블리 prefix 가 `HCUP.*` 로 통일되기 전의 잔재다.
-6. **주석 템플릿이 채워지지 않은 채 남아 있다.** "변수 설명 ::" 아래가 `X` / `XX` /
-   `XXX` 다 (`:108-111`).
-7. **폴더 구조가 내용과 맞지 않는다.** 경로가 `Editor/Inspector/Addressables/` 인데
-   인스펙터 코드가 아니다. `Editor/Addressables/` 가 맞다.
+6. **옛 메뉴 `AddressableBatchRenameTool` 이 남아 있다** (`AddressableBatchRenameTool.cs:26`). Composer 가 대체한다. 파일 삭제는 사용자 확인 후다.
+7. **폴더 구조가 내용과 맞지 않는다.** 경로가 `Editor/Inspector/Addressables/` 인데 인스펙터 코드가 아니다. 옛 도구 위치를 따라 같은 폴더에 두었다.
 
----
-
-## 확장 지점
+### 확장 지점
 
 | 하고 싶은 것 | 손댈 곳 |
 |---|---|
-| 폴더명 prefix 로 충돌 회피 | `_BuildAddressFromPath` (`:72-76`). 상위 폴더명을 붙여 반환 |
-| 정규화 규칙 변경 (소문자화 등) | `_NormalizeAddress` (`:78-81`) |
-| 충돌 시 rename 자체를 중단 | 현재 구조로는 불가. 1패스로 수집·적용을 동시에 한다. 수집 패스와 적용 패스를 분리해야 한다 |
-| 특정 그룹만 대상 | `foreach (var group in settings.groups)` (`:36`)에 그룹명 필터 추가 |
+| 새 검사 종류 | `AddressComposerIssueType` + `AddressComposerPlanner._FindRowIssues` |
+| 주소 정규화(소문자화 등) | `AddressComposerNaming._JoinTail` 직전 |
 | 새 카탈로그 타입의 열거형 생성 | `BaseEnumGeneratorPanel<TCatalog, TSettings>` 파생 + `BaseEnumGeneratorSettingsSO<TCatalog>` 파생 + 호스트 창 |
 
 ---
 
+</content>
 ## 열거형 생성기 슈퍼클래스 (`EnumGenerator/`)
 
 **카탈로그 SO 에서 열거형을 만드는 일 중 대상에 따라 달라지는 것은 "원소를 어떻게 꺼내는가" 하나다.** 화면 골조, 출력 검증, 충돌 판정, 본문 생성, 파일 저장은 공통이라 이 어셈블리에 두고, 파생은 훅만 구현한다.
@@ -188,6 +181,13 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-10-03 :: Address Composer 추가, Addressables 의존 조건부화
+
+- 이전: Addressables 도구는 메뉴 하나(`AddressableBatchRenameTool`)였다. 모든 그룹의 주소를 파일명으로 덮어쓰고, 충돌은 적용 뒤 경고만 했다. asmdef 는 `Unity.Addressables.Editor` 를 조건 없이 참조했다.
+- 현재: `AddressComposerWindow` 와 규칙 · 계획 · 반영 타입 14개가 추가됐다. 그룹 선택, 그룹별 규칙(설정 에셋), 미리보기, 충돌 차단, 레이블 토글, 그룹 이름 규칙을 가진다.
+- 현재: asmdef `versionDefines` 가 `HCUP_ADDRESSABLES` 를 정의하고 Addressables 파일은 이 심볼 안에 있다. 옛 도구도 같은 심볼로 감쌌다.
+- 현재: `BaseEnumGeneratorSettingsSO.FindFirst` 본문을 `Util/EditorAssetFinder` 로 옮겼다.
 
 ### 2026-10-03 :: 열거형 생성기 슈퍼클래스와 `StableHash` 추가
 
