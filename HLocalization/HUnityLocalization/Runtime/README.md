@@ -9,7 +9,7 @@
 
 ## 요약
 
-Unity 네이티브 Localization 의 **언어 전환 단일 경로**, **코드용 문자열 토큰 조회**, **코드용 키 Id 조회**를 담는다. 에디터 전용 속성 `[SearchLocalization]` 의 선언도 이 어셈블리에 있다 (드로어는 Editor 어셈블리).
+Unity 네이티브 Localization 의 **언어 전환 단일 경로**, **코드용 문자열 토큰 조회**, **코드용 키 Id 조회**를 담는다. 에디터 전용 속성 `[HSearchLocalization]` 의 선언도 이 어셈블리에 있다 (드로어는 Editor 어셈블리).
 
 이 어셈블리가 없어도 네이티브 Localization 은 동작한다. `LocalizeStringEvent` 로 배선된 UI 는
 `LocalizationSettings.SelectedLocale` 만 바뀌면 스스로 갱신된다. 이 어셈블리가 메우는 것은 그
@@ -27,7 +27,7 @@ Unity 네이티브 Localization 의 **언어 전환 단일 경로**, **코드용
 |---|---|
 | `HUnityLocalization/UnityLocalizationManager.cs` | 싱글톤 매니저 + static 파사드. 전환과 토큰 조회 |
 | `HUnityLocalization/LocaleCodeMap.cs` | `LocalizationLanguage` ↔ Unity 언어 식별자 매핑 단일 소스 |
-| `HUnityLocalization/SearchLocalizationAttribute.cs` | 에디터 전용 속성 선언. string(키) 또는 long(패키지 키 Id) 필드에 키 검색 + 영어 미리보기를 붙인다. `[Conditional("UNITY_EDITOR")]` (`SearchLocalizationAttribute.cs:29`) |
+| `HUnityLocalization/HSearchLocalizationAttribute.cs` | 에디터 전용 속성 선언. string(키) 또는 long(패키지 키 Id) 필드에 키 검색 + 영어 미리보기를 붙인다. `[Conditional("UNITY_EDITOR")]` (`HSearchLocalizationAttribute.cs:29`) |
 
 Import 와 런타임 전환이 같은 매핑을 써야 하므로 `LocaleCodeMap` 은 런타임에 두고 Editor 어셈블리가 참조한다.
 
@@ -61,7 +61,7 @@ string amount = UnityLocalizationManager.GetText("some.count_token", ("count", 3
 string fail = LocalizationKeys.auth_fail_network.GetText();
 
 // 인스펙터에서 고른 키 - long 필드에 패키지 키 Id 가 저장된다
-[SearchLocalization] [SerializeField] long toolTipId;
+[HSearchLocalization] [SerializeField] long toolTipId;
 string tip = ((LocalizationKeys)toolTipId).GetText();
 ```
 
@@ -168,8 +168,8 @@ Import 는 `SmartFormatTag` 메타데이터를 심지 않으므로 **생성된 �
 6. **`LocalizationLanguage` enum 을 확장하면 `LocaleCodeMap` 도 확장한다.** 매핑이 없으면
    전환이 에러 로그를 남기고 실패한다.
 7. **패키지 키 Id 는 테이블 컬렉션을 지우고 다시 만들면 바뀐다.** 그때는 키 열거형을 다시 생성한다. 엑셀 Import 로 갱신만 하면 유지된다.
-8. **`[SearchLocalization]` 은 런타임 동작이 없다.** `[Conditional("UNITY_EDITOR")]` 라 빌드에서 사용처 메타데이터가 사라진다. string(키) 또는 long(패키지 키 Id) 필드에 붙인다.
-9. **키 열거형(`LocalizationKeys`, 바탕 `long`) 타입 필드는 Unity 가 직렬화하지 않는다.** 에디터 실측에서 `SerializedProperty` 가 null 이고 `EditorJsonUtility` 출력에 필드가 없었으며, 씬에 적힌 값은 0 으로 읽혔다. 인스펙터 값은 `[SearchLocalization] long` 필드에 저장하고 코드에서 `((LocalizationKeys)id).GetText()` 로 쓴다.
+8. **`[HSearchLocalization]` 은 런타임 동작이 없다.** `[Conditional("UNITY_EDITOR")]` 라 빌드에서 사용처 메타데이터가 사라진다. string(키) 또는 long(패키지 키 Id) 필드에 붙인다.
+9. **키 열거형(`LocalizationKeys`, 바탕 `long`) 타입 필드는 Unity 가 직렬화하지 않는다.** 에디터 실측에서 `SerializedProperty` 가 null 이고 `EditorJsonUtility` 출력에 필드가 없었으며, 씬에 적힌 값은 0 으로 읽혔다. 인스펙터 값은 `[HSearchLocalization] long` 필드에 저장하고 코드에서 `((LocalizationKeys)id).GetText()` 로 쓴다.
 
 ---
 
@@ -189,11 +189,12 @@ Import 는 `SmartFormatTag` 메타데이터를 심지 않으므로 **생성된 �
 
 ## 히스토리
 
-### 2026-10-03 :: 키 Id 조회와 `SearchLocalizationAttribute` 추가
+### 2026-10-03 :: 키 Id 조회와 `HSearchLocalizationAttribute` 추가
 
 - 이전: 조회는 `GetText(string)` 하나였다. 2026-10-02 에 해시 값 키 Id 와 `GetText(int)` 를 넣었는데, 첫 호출 때 전체 키를 해시해 역표를 만드는 구조였다.
-- 현재: 해시 키 Id 와 역표를 제거하고, 패키지 키 Id 로 번역 표를 바로 찾는 `GetText(long)` / `GetText(long, values)` 를 두었다. 에디터 전용 속성 `SearchLocalizationAttribute` 를 추가했다.
-- 현재: `[SearchLocalization]` 이 long 필드(패키지 키 Id)도 받는다. 키 열거형 타입 필드가 직렬화되지 않는 것을 에디터에서 확인한 뒤의 결정이다.
+- 현재: 해시 키 Id 와 역표를 제거하고, 패키지 키 Id 로 번역 표를 바로 찾는 `GetText(long)` / `GetText(long, values)` 를 두었다. 에디터 전용 속성 `HSearchLocalizationAttribute` 를 추가했다.
+- 현재: `[HSearchLocalization]` 이 long 필드(패키지 키 Id)도 받는다. 키 열거형 타입 필드가 직렬화되지 않는 것을 에디터에서 확인한 뒤의 결정이다.
+- 현재: 같은 날 `SearchLocalization*` 이름을 `HSearchLocalization*` 으로 바꿨다 (HCUP 속성 접두 H, 드로어 이름 = 속성 이름 관례).
 
 ### 2026-09-17 :: `LocaleCodeMap` 을 Editor 에서 Runtime 으로 이동
 
