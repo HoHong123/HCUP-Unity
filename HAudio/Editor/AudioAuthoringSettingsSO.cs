@@ -4,7 +4,7 @@
  * 오디오 저작 도구가 공유하는 설정 에셋입니다. 에디터 전용입니다.
  *
  * 주요 기능 ::
- * 1. enum 생성 대상 카탈로그 목록 — 생성기와 인스펙터 드롭다운이 이 목록 하나를 본다.
+ * 1. enum 생성 대상 카탈로그 목록. 생성기와 인스펙터 드롭다운이 이 목록 하나를 본다.
  * 2. enum 출력 위치·네임스페이스·타입명.
  *
  * 사용법 ::
@@ -12,96 +12,37 @@
  * 프로젝트당 1개만 둔다. Sound Tools 의 Enum 탭이 자동으로 찾아 쓴다.
  *
  * 주의 ::
- * 1. 대상 카탈로그를 전체 스캔으로 구하지 않는 이유 — 전체 스캔은 HCUP 샘플·테스트
+ * 1. 대상 카탈로그를 전체 스캔으로 구하지 않는 이유. 전체 스캔은 HCUP 샘플·테스트
  *    카탈로그까지 잡아 게임 enum 을 오염시킨다. 특히 Samples~ 를 Samples 로 복제해
  *    쓰는 이 프로젝트의 운용에서는 확실히 재현된다.
  * 2. 생성기와 드로어가 같은 목록을 봐야 인스펙터 드롭다운과 enum 이 어긋나지 않는다.
  *    설정을 창 상태가 아니라 에셋에 둔 이유가 이것이다 (저장소에 남고 PC 를 따라간다).
- * 3. 출력 폴더에 기본값을 두지 않는다 — 저작자가 게임 어셈블리 폴더를 명시하게 강제한다.
+ * 3. 출력 폴더에 기본값을 두지 않는다. 저작자가 게임 어셈블리 폴더를 명시하게 강제한다.
  *    HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어쓴다.
  * =========================================================
  */
 
-using System.Collections.Generic;
-using UnityEditor;
-using UnityEngine;
-using HDiagnosis.Logger;
 using HAudio.Core;
+using HUtil.Editor.EnumGenerator;
+using UnityEngine;
 
 namespace HAudio.Editor {
     [CreateAssetMenu(
         menuName = "HCUP/Audio/Audio Authoring Settings",
         fileName = "AudioAuthoringSettings")]
-    public sealed class AudioAuthoringSettingsSO : ScriptableObject {
-        #region Serialized
-        [SerializeField]
-        List<AudioCatalogSO> catalogs = new();
-
-        [SerializeField]
-        DefaultAsset outputFolder;
-
-        [SerializeField]
-        string namespaceName = string.Empty;
-
-        [SerializeField]
-        string enumTypeName = "AudioClips";
+    public sealed class AudioAuthoringSettingsSO : BaseEnumGeneratorSettingsSO<AudioCatalogSO> {
+        #region Const
+        const string DEFAULT_ENUM_TYPE_NAME = "AudioClips";
+        const string LOG_TAG = "AudioAuthoring";
         #endregion
 
-        #region Properties
-        public IReadOnlyList<AudioCatalogSO> Catalogs => catalogs;
-        public DefaultAsset OutputFolder => outputFolder;
-        public string NamespaceName => namespaceName;
-        public string EnumTypeName => enumTypeName;
-
-        public string OutputFolderPath =>
-            outputFolder ? AssetDatabase.GetAssetPath(outputFolder) : string.Empty;
-        #endregion
-
-        #region Public - Mutation
-        public void SetOutputFolder(DefaultAsset value) => outputFolder = value;
-        public void SetNamespaceName(string value) => namespaceName = value ?? string.Empty;
-        public void SetEnumTypeName(string value) => enumTypeName = value ?? string.Empty;
-
-        public void AddCatalogSlot() => catalogs.Add(null);
-        public void ClearCatalogs() => catalogs.Clear();
-        public void RemoveCatalogAt(int index) {
-            if (index < 0 || index >= catalogs.Count) return;
-            catalogs.RemoveAt(index);
-        }
-
-        public void SetCatalogAt(int index, AudioCatalogSO value) {
-            if (index < 0 || index >= catalogs.Count) return;
-            catalogs[index] = value;
-        }
-
-        /// <summary> 중복은 넣지 않는다. 실제로 추가했으면 true. </summary>
-        public bool TryAddCatalog(AudioCatalogSO catalog) {
-            if (!catalog) return false;
-            if (catalogs.Contains(catalog)) return false;
-
-            catalogs.Add(catalog);
-            return true;
-        }
+        #region Constructors
+        public AudioAuthoringSettingsSO() : base(DEFAULT_ENUM_TYPE_NAME) { }
         #endregion
 
         #region Public - Lookup
-        /// <summary>
-        /// 프로젝트의 설정 에셋을 찾는다. 없으면 null.
-        /// 2개 이상이면 어느 쪽이 정본인지 알 수 없으므로 경고하고 첫 번째를 쓴다.
-        /// </summary>
-        public static AudioAuthoringSettingsSO Find() {
-            string[] guids = AssetDatabase.FindAssets($"t:{nameof(AudioAuthoringSettingsSO)}");
-            if (guids == null || guids.Length < 1) return null;
-
-            if (guids.Length > 1) {
-                HLogger.Warning(
-                    $"[AudioAuthoring] Found {guids.Length} settings assets. Using the first one — " +
-                    "keep exactly one per project or the enum and the inspector dropdown will disagree.");
-            }
-
-            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return AssetDatabase.LoadAssetAtPath<AudioAuthoringSettingsSO>(path);
-        }
+        /// <summary> 프로젝트의 설정 에셋. 없으면 null. 2개 이상이면 경고 후 첫 번째. </summary>
+        public static AudioAuthoringSettingsSO Find() => FindFirst<AudioAuthoringSettingsSO>(LOG_TAG);
         #endregion
     }
 }
@@ -110,6 +51,19 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.03 BaseEnumGeneratorSettingsSO 파생으로 전환
+ *
+ * # 변경
+ * - 필드(catalogs, outputFolder, namespaceName, enumTypeName) 와 편집 API 를 HUtil.Editor 의 BaseEnumGeneratorSettingsSO<AudioCatalogSO> 로 올렸다.
+ * - 이 클래스는 기본 열거형 이름("AudioClips") 과 Find() 만 남는다.
+ *
+ * # 이유
+ * - 열거형 생성기 슈퍼클래스 도입 (사용자 결정).
+ *
+ * # 주의
+ * - 필드 이름이 같아 기존 AudioAuthoringSettings.asset 데이터가 그대로 읽힌다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.06 신규 생성
  *
