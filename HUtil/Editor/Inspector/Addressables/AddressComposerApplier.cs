@@ -4,12 +4,11 @@
  * Address Composer 계획을 Addressables 설정에 반영합니다. 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
- * + 바뀌는 주소, 상태가 다른 관리 레이블, 토글이 켜진 그룹 이름만 씁니다.
+ * + 바뀌는 주소와 상태가 다른 레이블만 씁니다.
  * + 이벤트는 마지막에 BatchModification 1회만 보냅니다.
  *
  * 주의사항 ::
  * + Addressables 설정은 Undo 되지 않습니다. 호출자가 실행 전에 확인을 받습니다.
- * + 그룹 이름 setter 는 그룹 .asset 과 스키마 에셋 파일을 옮깁니다 (git 에서는 파일 이동).
  * + 계획은 Apply 직전에 다시 만든 것을 넘깁니다. 차단 항목이 있으면 예외입니다.
  * =========================================================
  */
@@ -60,12 +59,10 @@ namespace HUtil.Editor.Addressables {
                 labelCount += _ApplyLabels(entry, row.Labels);
             }
 
-            int groupNameCount = _ApplyGroupNames(settings, plan.GroupRenames);
-
             settings.SetDirty(AddressableAssetSettings.ModificationEvent.BatchModification, null, true, true);
             AssetDatabase.SaveAssets();
 
-            return new AddressComposerApplyResult(addressCount, labelCount, groupNameCount, missingCount);
+            return new AddressComposerApplyResult(addressCount, labelCount, missingCount);
         }
         #endregion
 
@@ -84,26 +81,6 @@ namespace HUtil.Editor.Addressables {
 
             return count;
         }
-
-        static int _ApplyGroupNames(AddressableAssetSettings settings, IReadOnlyList<AddressComposerGroupRename> renames) {
-            int count = 0;
-
-            for (int k = 0; k < renames.Count; k++) {
-                AddressComposerGroupRename rename = renames[k];
-                if (!rename.IsEnabled || !rename.HasChange) continue;
-
-                AddressableAssetGroup group = settings.FindGroup(g => g != null && string.Equals(g.Guid, rename.GroupGuid, StringComparison.Ordinal));
-                if (group == null) {
-                    HLogger.Error($"{LOG_TAG} Group '{rename.CurrentName}' ({rename.GroupGuid}) is no longer in the settings. Rebuild the preview and apply again.");
-                    continue;
-                }
-
-                group.Name = rename.NewName;
-                count++;
-            }
-
-            return count;
-        }
         #endregion
     }
 }
@@ -112,6 +89,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - _ApplyGroupNames 를 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerApplier.cs 베이스 코드 생성
  *
