@@ -4,8 +4,8 @@
  * Address Composer 의 미리보기 계획입니다. 계획기가 만들고, 창이 그리고, 반영기가 씁니다.
  *
  * 특징 / 지원기능 ::
- * + 엔트리 행, 그룹 이름 변경, 주소 충돌, 규칙 오류를 담습니다.
- * + Apply 가능 여부: 규칙 오류 0, 차단 행 0, 차단 그룹 이름 0, 바뀌는 것이 하나 이상.
+ * + 엔트리 행, 주소 충돌, 규칙 오류를 담습니다.
+ * + Apply 가능 여부: 규칙 오류 0, 차단 행 0, 바뀌는 것이 하나 이상.
  *
  * 주의사항 ::
  * + 만든 순간의 스냅샷입니다. Apply 직전에 다시 만들어야 합니다.
@@ -21,36 +21,29 @@ namespace HUtil.Editor.Addressables {
     public sealed class AddressComposerPlan {
         #region Fields
         readonly List<AddressComposerEntryRow> rows = new();
-        readonly List<AddressComposerGroupRename> groupRenames = new();
         readonly List<AddressComposerCollision> collisions = new();
         readonly List<string> ruleErrors = new();
         #endregion
 
         #region Properties
         public IReadOnlyList<AddressComposerEntryRow> Rows => rows;
-        public IReadOnlyList<AddressComposerGroupRename> GroupRenames => groupRenames;
         public IReadOnlyList<AddressComposerCollision> Collisions => collisions;
         public IReadOnlyList<string> RuleErrors => ruleErrors;
 
         public int AddressChangeCount => _CountRows(row => row.HasAddressChange);
         public int LabelChangeCount => _SumRows(row => row.LabelChangeCount);
-        public int GroupNameChangeCount => _CountRenames(rename => rename.IsEnabled && rename.HasChange && !rename.IsBlocking);
-        public int BlockingCount => ruleErrors.Count + _CountRows(row => row.IsBlocking) + _CountRenames(rename => rename.IsBlocking);
+        public int BlockingCount => ruleErrors.Count + _CountRows(row => row.IsBlocking);
         public int WarningCount => _CountRows(row => row.HasWarning);
-        public bool HasChanges => AddressChangeCount + LabelChangeCount + GroupNameChangeCount > 0;
+        public bool HasChanges => AddressChangeCount + LabelChangeCount > 0;
         public bool CanApply => BlockingCount == 0 && HasChanges;
         #endregion
 
         #region Public
-        /// <summary> 그룹 목록 배지용. 그 그룹의 차단 행 수 + 차단 그룹 이름 변경. </summary>
+        /// <summary> 그룹 목록 배지용. 그 그룹의 차단 행 수. </summary>
         public int CountBlocking(string groupGuid) {
             int count = 0;
             for (int k = 0; k < rows.Count; k++) {
                 if (rows[k].IsBlocking && string.Equals(rows[k].GroupGuid, groupGuid, StringComparison.Ordinal)) count++;
-            }
-
-            for (int k = 0; k < groupRenames.Count; k++) {
-                if (groupRenames[k].IsBlocking && string.Equals(groupRenames[k].GroupGuid, groupGuid, StringComparison.Ordinal)) count++;
             }
 
             return count;
@@ -59,7 +52,6 @@ namespace HUtil.Editor.Addressables {
 
         #region Internal - Build
         internal void AddRow(AddressComposerEntryRow row) => rows.Add(row);
-        internal void AddGroupRename(AddressComposerGroupRename rename) => groupRenames.Add(rename);
         internal void AddCollision(AddressComposerCollision collision) => collisions.Add(collision);
         internal void AddRuleError(string error) => ruleErrors.Add(error);
         #endregion
@@ -82,15 +74,6 @@ namespace HUtil.Editor.Addressables {
 
             return sum;
         }
-
-        int _CountRenames(Func<AddressComposerGroupRename, bool> predicate) {
-            int count = 0;
-            for (int k = 0; k < groupRenames.Count; k++) {
-                if (predicate(groupRenames[k])) count++;
-            }
-
-            return count;
-        }
         #endregion
     }
 }
@@ -99,6 +82,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - 그룹 이름 변경 목록 · 개수 · 차단을 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 AddressComposerPlan.cs 베이스 코드 생성
  *
