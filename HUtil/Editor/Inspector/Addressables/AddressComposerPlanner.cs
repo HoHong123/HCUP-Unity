@@ -6,7 +6,6 @@
  * 특징 / 지원기능 ::
  * + 선택 그룹의 엔트리마다 새 주소 · 관리 레이블 상태 · 문제를 계산합니다.
  * + 주소 충돌은 프로젝트 전체 명시 엔트리와 폴더 엔트리의 파생 주소로 검사합니다.
- * + 선택 그룹의 그룹 이름 변경과 이름 충돌을 계산합니다.
  *
  * 주의사항 ::
  * + 선택하지 않은 그룹은 현재 주소로 충돌 검사에만 들어갑니다.
@@ -19,7 +18,6 @@
 #if HCUP_ADDRESSABLES
 using System;
 using System.Collections.Generic;
-using System.IO;
 using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
 
@@ -48,8 +46,6 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Const
-        const char PATH_SEPARATOR = '/';
-        const char WINDOWS_PATH_SEPARATOR = '\\';
         #endregion
 
         #region Public
@@ -72,7 +68,6 @@ namespace HUtil.Editor.Addressables {
             }
 
             _MarkCollisions(plan, owners, planned);
-            _MarkGroupNameConflicts(plan, groups);
             return plan;
         }
 
@@ -104,17 +99,6 @@ namespace HUtil.Editor.Addressables {
             }
 
             return new List<string>(labels);
-        }
-
-        /// <summary> 엔트리 공통 상위 폴더로 만든 새 그룹 이름. 만들 수 없으면 null. </summary>
-        public static string BuildGroupName(AddressableAssetGroup group, AddressComposerGroupRule rule) {
-            var containingFolders = new List<string>();
-            foreach (AddressableAssetEntry entry in group.entries) {
-                string path = entry.AssetPath;
-                containingFolders.Add(AssetDatabase.IsValidFolder(path) ? path : _GetDirectory(path));
-            }
-
-            return AddressComposerNaming.BuildGroupName(AddressComposerNaming.FindCommonFolder(containingFolders), rule);
         }
         #endregion
 
@@ -185,7 +169,6 @@ namespace HUtil.Editor.Addressables {
                 planned.Add(new RowAddresses(row, addresses));
             }
 
-            plan.AddGroupRename(new AddressComposerGroupRename(group.Guid, group.Name, BuildGroupName(group, rule), rule.ApplyGroupName));
         }
 
         static string _BuildAddress(string assetPath, AddressComposerGroupRule rule) =>
@@ -277,11 +260,6 @@ namespace HUtil.Editor.Addressables {
 
             if (!paths.Contains(assetPath)) paths.Add(assetPath);
         }
-
-        static string _GetDirectory(string assetPath) {
-            string directory = Path.GetDirectoryName(assetPath);
-            return directory == null ? string.Empty : directory.Replace(WINDOWS_PATH_SEPARATOR, PATH_SEPARATOR);
-        }
         #endregion
 
         #region Private - Conflicts
@@ -307,41 +285,6 @@ namespace HUtil.Editor.Addressables {
                 planned[k].Row.AddIssue(AddressComposerIssueType.AddressCollision);
             }
         }
-
-        /// <summary>
-        /// 새 그룹 이름이 다른 그룹의 현재 이름이나 다른 그룹의 새 이름과 같으면 충돌이다.
-        /// 현재 이름과 겹치면 그룹 에셋 파일 이동이 실패하므로 맞바꾸기도 충돌로 본다.
-        /// </summary>
-        static void _MarkGroupNameConflicts(AddressComposerPlan plan, List<AddressableAssetGroup> groups) {
-            IReadOnlyList<AddressComposerGroupRename> renames = plan.GroupRenames;
-
-            for (int k = 0; k < renames.Count; k++) {
-                AddressComposerGroupRename rename = renames[k];
-                if (!rename.IsEnabled || !rename.HasChange) continue;
-
-                if (_IsNameUsedByOtherGroup(rename, groups) || _IsNameClaimedByOtherRename(rename, renames)) rename.MarkConflict();
-            }
-        }
-
-        static bool _IsNameUsedByOtherGroup(AddressComposerGroupRename rename, List<AddressableAssetGroup> groups) {
-            for (int k = 0; k < groups.Count; k++) {
-                AddressableAssetGroup group = groups[k];
-                if (group == null || string.Equals(group.Guid, rename.GroupGuid, StringComparison.Ordinal)) continue;
-                if (string.Equals(group.Name, rename.NewName, StringComparison.Ordinal)) return true;
-            }
-
-            return false;
-        }
-
-        static bool _IsNameClaimedByOtherRename(AddressComposerGroupRename rename, IReadOnlyList<AddressComposerGroupRename> renames) {
-            for (int k = 0; k < renames.Count; k++) {
-                AddressComposerGroupRename other = renames[k];
-                if (ReferenceEquals(other, rename) || !other.IsEnabled || !other.HasChange) continue;
-                if (string.Equals(other.NewName, rename.NewName, StringComparison.Ordinal)) return true;
-            }
-
-            return false;
-        }
         #endregion
     }
 }
@@ -350,6 +293,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 Group Rename 제거
+ *
+ * # 변경
+ * - BuildGroupName, _GetDirectory, 그룹 이름 충돌 검사(_MarkGroupNameConflicts 등)를 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정: Group Rename 제거 (설계 v1.7 D38). 그룹 이름은 로드에 쓰이지 않는 이름표인데, 바꾸면 그룹 · 스키마 파일 이동과 번들 이름 변경이 따르고, 파일이 흩어진 그룹은 공통 폴더가 너무 위로 올라가 이름이 뜻을 잃는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 기준 폴더 검사 제거
  *
