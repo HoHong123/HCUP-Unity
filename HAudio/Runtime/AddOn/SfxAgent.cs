@@ -7,6 +7,7 @@
  * + 대상은 클립 하나가 아니라 카탈로그(카테고리) 묶음입니다.
  * + Start 시점에 preload, OnDestroy 시점에 release 자동 수행.
  * + release 는 prewarm 완료를 기다린 뒤 실행합니다.
+ * + PrewarmAsync 로 다른 컴포넌트가 로드 완료를 기다릴 수 있습니다 (Start 보다 먼저 불러도 한 번만 실행).
  *
  * 주의사항 ::
  * + preloadCatalogs 의 SfxView.Catalogs 는 인스펙터에서 미리 채워야 합니다.
@@ -35,6 +36,7 @@ namespace HAudio.AddOn {
         SfxView preloadCatalogs = new();
 
         UniTask prewarmTask = UniTask.CompletedTask;
+        bool hasPrewarmStarted;
         #endregion
 
         #region Properties
@@ -49,14 +51,28 @@ namespace HAudio.AddOn {
 #endif
 
         private void Start() {
-            if (!AudioManager.HasInstance) return;
-            prewarmTask = _PrewarmViews();
+            PrewarmAsync().Forget();
         }
 
         private void OnDestroy() {
             if (!Application.isPlaying) return;
             if (!AudioManager.HasInstance) return;
             _ReleaseViewsAfterPrewarm().Forget();
+        }
+        #endregion
+
+        #region Public - Prewarm
+        /// <summary>
+        /// 카탈로그 prewarm 을 시작하고 그 작업을 돌려준다. 이미 시작했으면 같은 작업을 돌려준다.
+        /// Start 보다 먼저 불려도 된다. 다른 컴포넌트가 로드 완료를 기다릴 때 쓴다.
+        /// </summary>
+        public UniTask PrewarmAsync() {
+            if (hasPrewarmStarted || !AudioManager.HasInstance) return prewarmTask;
+
+            hasPrewarmStarted = true;
+            // Start, 외부 호출자, release 대기가 같은 작업을 여러 번 await 한다.
+            prewarmTask = _PrewarmViews().Preserve();
+            return prewarmTask;
         }
         #endregion
 
@@ -85,6 +101,21 @@ namespace HAudio.AddOn {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 로드 완료 대기 API (PrewarmAsync) 추가
+ *
+ * # 변경
+ * - public PrewarmAsync() 추가. 첫 호출에서 prewarm 을 시작하고 이후 호출은 같은 작업을 돌려준다.
+ * - Start 는 PrewarmAsync 를 부른다. prewarmTask 는 Preserve 로 감싸 여러 번 await 할 수 있게 했다.
+ *
+ * # 이유
+ * - 초기화 모듈처럼 Start 순서와 무관하게 "카탈로그가 로드된 뒤" 클립을 재생해야 하는 소비자가 생겼다.
+ *   prewarm 완료 시점이 private 이라 소비자가 같은 카탈로그를 따로 prewarm 하며 참조를 이중으로 잡아야 했다.
+ *
+ * # 주의
+ * - prewarm 예외는 종전처럼 로그 후 삼킨다. 대기자는 완료만 받고 실패 여부는 알 수 없다.
+ * - AudioManager 가 없으면 시작하지 않고 완료된 작업을 돌려준다 (Start 의 종전 동작과 같다).
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.06 클립 단위 재생 API 4종 제거 + 데브로그 정정
  *
