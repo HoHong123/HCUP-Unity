@@ -35,8 +35,8 @@ namespace HAudio.AddOn {
         [SerializeField, FormerlySerializedAs("preloadCatalogs")]
         SfxView preloadCatalogs = new();
 
-        UniTask prewarmTask = UniTask.CompletedTask;
-        bool hasPrewarmStarted;
+        // 시작 전에는 null. 대기자가 여럿일 수 있어 다중 await 를 지원하는 완료 소스로 알린다.
+        UniTaskCompletionSource prewarmSource;
         #endregion
 
         #region Properties
@@ -51,7 +51,8 @@ namespace HAudio.AddOn {
 #endif
 
         private void Start() {
-            PrewarmAsync().Forget();
+            // 시작만 한다. 완료를 기다리는 쪽은 PrewarmAsync 의 반환값을 await 한다.
+            PrewarmAsync();
         }
 
         private void OnDestroy() {
@@ -67,16 +68,21 @@ namespace HAudio.AddOn {
         /// Start 보다 먼저 불려도 된다. 다른 컴포넌트가 로드 완료를 기다릴 때 쓴다.
         /// </summary>
         public UniTask PrewarmAsync() {
-            if (hasPrewarmStarted || !AudioManager.HasInstance) return prewarmTask;
+            if (prewarmSource != null) return prewarmSource.Task;
+            if (!AudioManager.HasInstance) return UniTask.CompletedTask;
 
-            hasPrewarmStarted = true;
-            // Start, 외부 호출자, release 대기가 같은 작업을 여러 번 await 한다.
-            prewarmTask = _PrewarmViews().Preserve();
-            return prewarmTask;
+            prewarmSource = new UniTaskCompletionSource();
+            _RunPrewarm().Forget();
+            return prewarmSource.Task;
         }
         #endregion
 
         #region Private - Prewarm
+        private async UniTaskVoid _RunPrewarm() {
+            await _PrewarmViews();
+            prewarmSource.TrySetResult();
+        }
+
         private async UniTask _PrewarmViews() {
             try {
                 await AudioManager.Instance.PrewarmSfxView(preloadCatalogs);
@@ -90,7 +96,7 @@ namespace HAudio.AddOn {
         private async UniTaskVoid _ReleaseViewsAfterPrewarm() {
             // prewarm 이 in-flight 인 채로 release 가 먼저 실행되면 등록이 뒤늦게 도착해
             // registry refCount 가 영구 잔류한다 - 완료를 기다린 뒤 해제한다.
-            await prewarmTask;
+            if (prewarmSource != null) await prewarmSource.Task;
             if (!AudioManager.HasInstance) return;
             AudioManager.Instance.ReleaseSfxView(preloadCatalogs);
         }
@@ -101,6 +107,17 @@ namespace HAudio.AddOn {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.04 PrewarmAsync 동시 대기 예외 수정
+ *
+ * # 수정
+ * - prewarm 완료 알림을 Preserve() 에서 UniTaskCompletionSource 로 바꿨다. Start 는 시작만 하고 await 하지 않는다.
+ *
+ * # 원인
+ * - Preserve 는 완료 뒤 재await 만 허용한다. 진행 중에 두 번째 대기자가 붙으면 내부 작업에 연속 실행을 두 번 등록해
+ *   "Already continuation registered, can not await twice" 가 났다 (외부 대기자가 먼저 기다리는 중 Start 의 Forget).
+ * - UniTaskCompletionSource 는 두 번째 이후 대기자를 목록으로 보관해 동시 대기를 지원한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 로드 완료 대기 API (PrewarmAsync) 추가
  *
