@@ -4,16 +4,14 @@
  * 카탈로그 단위 SFX preload / release 를 담당하는 컴포넌트입니다.
  *
  * 특징 / 지원기능 ::
- * + 대상은 클립 하나가 아니라 카탈로그(카테고리) 묶음입니다.
- * + Start 시점에 preload, OnDestroy 시점에 release 자동 수행.
- * + release 는 prewarm 완료를 기다린 뒤 실행합니다.
- * + PrewarmAsync 로 다른 컴포넌트가 로드 완료를 기다릴 수 있습니다 (Start 보다 먼저 불러도 한 번만 실행).
+ * + Start 에서 카탈로그 로드를 요청하고, OnDestroy 에서 해제합니다.
+ * + 로드는 AudioManager 가 비동기로 합니다. 로드 중에 에이전트가 죽어도 로드가 끝난 뒤 해제까지 마칩니다.
+ * + 로드를 요청하지 않은 에이전트는 해제하지 않습니다.
+ * + PrewarmAsync 로 다른 컴포넌트가 같은 로드 완료를 기다릴 수 있습니다.
  *
  * 주의사항 ::
  * + preloadCatalogs 의 SfxView.Catalogs 는 인스펙터에서 미리 채워야 합니다.
- * + Prewarm 호출 중 예외 발생 시 catch 가 GameObject 이름 + 예외 타입/메시지를 stack trace 와 함께 출력합니다.
- * + 클립 하나를 재생하는 API 는 여기에 없습니다. AudioManager 를 직접 부르세요
- *   (게임 측 확장 메서드로 AudioManager.Instance.Play(AudioClips.Click) 형태가 됩니다).
+ * + 클립 재생 API 는 없습니다. AudioManager 를 직접 부르세요.
  *
  * 사용법 ::
  * + 인스펙터에서 preloadCatalogs 에 SfxView 추가 (각 SfxView 안에 Catalogs 채움).
@@ -21,12 +19,12 @@
  */
 #endif
 
+using System;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Serialization;
 using HInspector;
 using HDiagnosis.Logger;
-using HDiagnosis.HDebug;
 
 namespace HAudio.AddOn {
     public class SfxAgent : MonoBehaviour {
@@ -35,7 +33,7 @@ namespace HAudio.AddOn {
         [SerializeField, FormerlySerializedAs("preloadCatalogs")]
         SfxView preloadCatalogs = new();
 
-        // 시작 전에는 null. 대기자가 여럿일 수 있어 다중 await 를 지원하는 완료 소스로 알린다.
+        // 로드 요청 여부이자 완료 신호. null 이면 요청하지 않았다.
         UniTaskCompletionSource prewarmSource;
         #endregion
 
@@ -45,59 +43,47 @@ namespace HAudio.AddOn {
 
         #region Unity Life Cycle
 #if UNITY_EDITOR
-        private void OnValidate() {
-            preloadCatalogs?.EditorRebuildPreview();
-        }
+        private void OnValidate() => preloadCatalogs?.EditorRebuildPreview();
 #endif
 
-        private void Start() {
-            // 시작만 한다. 완료를 기다리는 쪽은 PrewarmAsync 의 반환값을 await 한다.
-            PrewarmAsync();
-        }
+        private void Start() => PrewarmAsync();
 
         private void OnDestroy() {
-            if (!Application.isPlaying) return;
-            if (!AudioManager.HasInstance) return;
-            _ReleaseViewsAfterPrewarm().Forget();
+            if (prewarmSource == null) return;
+            _ReleaseAfterPrewarmAsync().Forget();
         }
         #endregion
 
         #region Public - Prewarm
-        /// <summary>
-        /// 카탈로그 prewarm 을 시작하고 그 작업을 돌려준다. 이미 시작했으면 같은 작업을 돌려준다.
-        /// Start 보다 먼저 불려도 된다. 다른 컴포넌트가 로드 완료를 기다릴 때 쓴다.
-        /// </summary>
+        /// <summary> 로드를 시작하고 완료 작업을 돌려준다. 이미 시작했으면 같은 작업을 돌려준다. </summary>
         public UniTask PrewarmAsync() {
             if (prewarmSource != null) return prewarmSource.Task;
             if (!AudioManager.HasInstance) return UniTask.CompletedTask;
 
             prewarmSource = new UniTaskCompletionSource();
-            _RunPrewarm().Forget();
+            _PrewarmAsync().Forget();
             return prewarmSource.Task;
         }
         #endregion
 
-        #region Private - Prewarm
-        private async UniTaskVoid _RunPrewarm() {
-            await _PrewarmViews();
-            prewarmSource.TrySetResult();
-        }
-
-        private async UniTask _PrewarmViews() {
+        #region Private
+        private async UniTaskVoid _PrewarmAsync() {
             try {
                 await AudioManager.Instance.PrewarmSfxView(preloadCatalogs);
             }
-            catch (System.Exception ex) {
-                HDebug.StackTraceError($"[AudioManager] {gameObject.name} : {ex.GetType().Name} - {ex.Message}\n{ex.StackTrace}", 20);
-                HLogger.Exception(ex);
+            catch (Exception ex) {
+                HLogger.Exception(ex, $"[SfxAgent] Prewarm failed on '{name}'. Check the catalog tokens and the AudioManager load mode.");
+            }
+            finally {
+                prewarmSource.TrySetResult();
             }
         }
 
-        private async UniTaskVoid _ReleaseViewsAfterPrewarm() {
-            // prewarm 이 in-flight 인 채로 release 가 먼저 실행되면 등록이 뒤늦게 도착해
-            // registry refCount 가 영구 잔류한다 - 완료를 기다린 뒤 해제한다.
-            if (prewarmSource != null) await prewarmSource.Task;
+        private async UniTaskVoid _ReleaseAfterPrewarmAsync() {
+            // 로드가 끝난 뒤 해제한다. 에이전트가 먼저 죽어도 정리는 끝까지 한다.
+            await prewarmSource.Task;
             if (!AudioManager.HasInstance) return;
+
             AudioManager.Instance.ReleaseSfxView(preloadCatalogs);
         }
         #endregion
@@ -107,6 +93,18 @@ namespace HAudio.AddOn {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.05 로드하지 않은 에이전트의 해제 차단
+ *
+ * # 수정
+ * - 로드를 요청하지 않은 에이전트는 OnDestroy 에서 해제하지 않는다.
+ *
+ * # 원인
+ * - 로드 없이 파괴된 사본이 같은 카탈로그를 해제해, 상주 에이전트의 몫까지 0 으로 깎았다.
+ *
+ * # 정리
+ * - 로드 함수를 하나로 합치고 완료 알림을 finally 로 옮겼다. 예외 로그는 한 번만 남긴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 PrewarmAsync 동시 대기 예외 수정
  *
