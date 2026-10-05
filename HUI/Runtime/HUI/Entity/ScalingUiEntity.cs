@@ -1,3 +1,18 @@
+#if UNITY_EDITOR
+/* =========================================================
+ * @Jason - PKH
+ * 대상 Transform 의 크기를 원래 값과 지정 값 사이에서 바꾸는 직렬화 단위입니다.
+ *
+ * 특징 / 지원기능 ::
+ * + Scale / Reset 으로 지정 크기와 원래 크기를 오갑니다. 애니메이션을 켜면 DOTween 으로 바뀝니다.
+ *
+ * 주의사항 ::
+ * + 시작할 때 대상의 트윈을 모두 끕니다(DOKill). 다른 트윈이 붙은 Transform 은 대상으로 쓰지 않습니다.
+ * + 크기는 x·y 만 저장합니다. z 는 대상의 현재 값을 유지합니다.
+ * =========================================================
+ */
+#endif
+
 using System;
 using UnityEngine;
 using DG.Tweening;
@@ -45,15 +60,34 @@ namespace HUI.Entity {
             return target.gameObject.activeInHierarchy;
         }
 
-        private void _ApplyScale(Vector3 scale, bool immediate = false) {
+        // 저장 값은 x·y 뿐이다. z 는 대상의 현재 값을 유지한다 (0 이 되면 UI 레이캐스트가 깨진다).
+        private void _ApplyScale(Vector2 scale, bool immediate = false) {
             target.DOKill();
 
+            Vector3 next = new Vector3(scale.x, scale.y, target.localScale.z);
             if (_CanAnimate() && !immediate) {
-                target.DOScale(scale, animationDuration).SetUpdate(true);
+                target.DOScale(next, animationDuration).SetUpdate(true);
                 return;
             }
 
-            target.localScale = scale;
+            target.localScale = next;
         }
     }
 }
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.05 z 크기 0 버그 수정
+ *
+ * # 변경
+ * - _ApplyScale 이 Vector2 를 받고, z 는 대상의 현재 localScale.z 를 유지한다.
+ *
+ * # 이유
+ * - Vector2 저장 값이 Vector3 로 넘어가며 z 가 0 이 됐다. 한 번 누르면 원래 크기로 돌아가도 z 가 0 으로 남는다.
+ * - z 크기 0 은 변환 행렬의 역행렬이 없어 UI 레이캐스트 판정을 깨뜨릴 수 있다.
+ *
+ * =============================================================================
+ */
+#endif
