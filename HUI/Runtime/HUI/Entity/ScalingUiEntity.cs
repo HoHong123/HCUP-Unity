@@ -7,7 +7,7 @@
  * + Scale / Reset 으로 지정 크기와 원래 크기를 오갑니다. 애니메이션을 켜면 DOTween 으로 바뀝니다.
  *
  * 주의사항 ::
- * + 시작할 때 대상의 트윈을 모두 끕니다(DOKill). 다른 트윈이 붙은 Transform 은 대상으로 쓰지 않습니다.
+ * + 자기가 시작한 크기 트윈만 끕니다. 같은 대상의 이동 · 다른 트윈과 함께 쓸 수 있습니다.
  * + 크기는 x·y 만 저장합니다. z 는 대상의 현재 값을 유지합니다.
  * =========================================================
  */
@@ -44,6 +44,9 @@ namespace HUI.Entity {
         [SerializeField]
         float scaleFactor = 1f;
 
+        [NonSerialized]
+        Tween scaleTween;
+
 
         private void _Init() {
             originalScale = target.localScale;
@@ -62,11 +65,11 @@ namespace HUI.Entity {
 
         // 저장 값은 x·y 뿐이다. z 는 대상의 현재 값을 유지한다 (0 이 되면 UI 레이캐스트가 깨진다).
         private void _ApplyScale(Vector2 scale, bool immediate = false) {
-            target.DOKill();
+            scaleTween?.Kill();
 
             Vector3 next = new Vector3(scale.x, scale.y, target.localScale.z);
             if (_CanAnimate() && !immediate) {
-                target.DOScale(next, animationDuration).SetUpdate(true);
+                scaleTween = target.DOScale(next, animationDuration).SetUpdate(true);
                 return;
             }
 
@@ -78,6 +81,15 @@ namespace HUI.Entity {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.05 자기 트윈만 끄기
+ *
+ * # 변경
+ * - target.DOKill() 대신 자기가 만든 크기 트윈만 끈다.
+ *
+ * # 이유
+ * - DOKill 은 대상의 모든 트윈을 끈다. 같은 Transform 에 이동 단위와 함께 걸면 나중에 시작한 쪽이 이동 트윈을 시작 프레임에 죽인다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.05 z 크기 0 버그 수정
  *
