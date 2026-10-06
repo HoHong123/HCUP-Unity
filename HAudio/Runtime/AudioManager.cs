@@ -23,6 +23,8 @@ using Sirenix.OdinInspector;
  * 주의사항 ::
  * 1. 재생 전에 token 또는 catalog를 prewarm한 뒤 사용해야 합니다.
  * 2. AssetProvider 가 이 매니저를 소유자로 지문 발급하고, 파괴 시 자동 회수합니다.
+ * 3. 볼륨 · 음소거의 정본은 이 매니저가 로컬에 저장한 값입니다 (Audio.* 키, 없으면 볼륨 1 · 음소거 꺼짐). Get 은 적용 중인 값을 돌려줍니다.
+ * 4. 음소거(SetMute)는 마스터 믹서만 최저로 내립니다. 음소거 중 SetMasterVolume 은 값만 기억했다가 해제할 때 적용합니다.
  * =========================================================
  */
 #endif
@@ -44,6 +46,8 @@ namespace HAudio {
         const string PREF_SFX = "Audio.SFX";
         const string PREF_UI = "Audio.UI";
         const string PREF_BGM = "Audio.BGM";
+        const string PREF_VOICE = "Audio.Voice";
+        const string PREF_MUTE = "Audio.Mute";
         #endregion
 
         #region Static
@@ -77,6 +81,13 @@ namespace HAudio {
 
         int inFlightPrewarmCount;
         bool isDestroyed;
+        // 적용 중인 볼륨(0~1)과 음소거. 저장 여부와 관계없이 마지막으로 받은 값이다.
+        float masterVolume01 = 1f;
+        float sfxVolume01 = 1f;
+        float uiVolume01 = 1f;
+        float bgmVolume01 = 1f;
+        float voiceVolume01 = 1f;
+        bool isMuted;
 
         [HTitle("Audio Mixer")]
         [SerializeField]
@@ -91,6 +102,8 @@ namespace HAudio {
         AudioSource bgmAltAudio;
         [SerializeField]
         AudioSource uiAudio;
+        [SerializeField]
+        AudioSource voiceAudio;
         [SerializeField]
         AudioSpatialPool spatialPool;
         #endregion
@@ -188,6 +201,8 @@ namespace HAudio {
             SetSfxVolume(PlayerPrefsHandler.GetFloat(PREF_SFX, 1f), save: false);
             SetUiVolume(PlayerPrefsHandler.GetFloat(PREF_UI, 1f), save: false);
             SetBgmVolume(PlayerPrefsHandler.GetFloat(PREF_BGM, 1f), save: false);
+            SetVoiceVolume(PlayerPrefsHandler.GetFloat(PREF_VOICE, 1f), save: false);
+            SetMute(PlayerPrefsHandler.GetBool(PREF_MUTE, false), save: false);
 
             int fallbackUid = initialDefaultClickUid;
             if (!PlayerPrefsHandler.HasKey(DEFAULT_CLICK_KEY)) {
@@ -314,6 +329,25 @@ namespace HAudio {
             sfxAudio.PlayOneShot(clip);
         }
 
+        public void PlayVoice(int uid) {
+            if (voiceAudio == null) {
+                HLogger.Error(
+                    $"[AudioManager] voiceAudio on '{name}' is not assigned, so voice uid {uid} was not played. " +
+                    "Assign an AudioSource for voice in the inspector.");
+                return;
+            }
+
+            if (!_TryGetLoadedClip(uid, out var clip)) return;
+
+            voiceAudio.Stop();
+            voiceAudio.clip = clip;
+            voiceAudio.Play();
+        }
+
+        public void StopVoice() {
+            if (voiceAudio != null) voiceAudio.Stop();
+        }
+
         public void Play3D(int uid, Transform parent) {
             if (!_TryGetLoadedClip(uid, out var clip)) return;
             spatialPool.PlayAt(clip, parent, sfxAudio.volume);
@@ -427,34 +461,71 @@ namespace HAudio {
         #endregion
 
         #region Public - Volume Control
-        public bool IsMasterOn => GetMasterVolume01() > 0f;
-        public bool IsSfxOn => GetSfxVolume01() > 0f;
-        public bool IsUiOn => GetUiVolume01() > 0f;
-        public bool IsBgmOn => GetBgmVolume01() > 0f;
+        public bool IsMasterOn => masterVolume01 > 0f;
+        public bool IsSfxOn => sfxVolume01 > 0f;
+        public bool IsUiOn => uiVolume01 > 0f;
+        public bool IsBgmOn => bgmVolume01 > 0f;
+        public bool IsMuted => isMuted;
 
-        public float GetMasterVolume01() => _GetLocalMixerVolume01(PREF_MASTER);
-        public float GetSfxVolume01() => _GetLocalMixerVolume01(PREF_SFX);
-        public float GetUiVolume01() => _GetLocalMixerVolume01(PREF_UI);
-        public float GetBgmVolume01() => _GetLocalMixerVolume01(PREF_BGM);
+        // 적용 중인 값이다. 시작할 때 저장값(없으면 1)으로 채우고, save: false 로 바꾼 값도 그대로 돌려준다.
+        public float GetMasterVolume01() => masterVolume01;
+        public float GetSfxVolume01() => sfxVolume01;
+        public float GetUiVolume01() => uiVolume01;
+        public float GetBgmVolume01() => bgmVolume01;
+        public float GetVoiceVolume01() => voiceVolume01;
 
         public void SetMasterVolume(float volume, bool save = true) {
-            _SetMixerVolume(MIXER_MASTER, volume);
-            if (save) PlayerPrefsHandler.SetFloat(PREF_MASTER, Mathf.Clamp01(volume));
+            masterVolume01 = Mathf.Clamp01(volume);
+            if (!isMuted) _SetMixerVolume(MIXER_MASTER, masterVolume01);
+            if (save) PlayerPrefsHandler.SetFloat(PREF_MASTER, masterVolume01);
         }
 
         public void SetSfxVolume(float volume, bool save = true) {
-            _SetMixerVolume(MIXER_SFX, volume);
-            if (save) PlayerPrefsHandler.SetFloat(PREF_SFX, Mathf.Clamp01(volume));
+            sfxVolume01 = Mathf.Clamp01(volume);
+            _SetMixerVolume(MIXER_SFX, sfxVolume01);
+            if (save) PlayerPrefsHandler.SetFloat(PREF_SFX, sfxVolume01);
         }
 
         public void SetUiVolume(float volume, bool save = true) {
-            _SetMixerVolume(MIXER_UI, volume);
-            if (save) PlayerPrefsHandler.SetFloat(PREF_UI, Mathf.Clamp01(volume));
+            uiVolume01 = Mathf.Clamp01(volume);
+            _SetMixerVolume(MIXER_UI, uiVolume01);
+            if (save) PlayerPrefsHandler.SetFloat(PREF_UI, uiVolume01);
         }
 
         public void SetBgmVolume(float volume, bool save = true) {
-            _SetMixerVolume(MIXER_BGM, volume);
-            if (save) PlayerPrefsHandler.SetFloat(PREF_BGM, Mathf.Clamp01(volume));
+            bgmVolume01 = Mathf.Clamp01(volume);
+            _SetMixerVolume(MIXER_BGM, bgmVolume01);
+            if (save) PlayerPrefsHandler.SetFloat(PREF_BGM, bgmVolume01);
+        }
+
+        /// <summary> 대사 볼륨(0~1). 믹서 파라미터가 없어 대사 소스의 볼륨으로 적용한다. voiceAudio 가 비어 있으면 값만 기억한다. </summary>
+        public void SetVoiceVolume(float volume, bool save = true) {
+            voiceVolume01 = Mathf.Clamp01(volume);
+            if (voiceAudio != null) voiceAudio.volume = voiceVolume01;
+            if (save) PlayerPrefsHandler.SetFloat(PREF_VOICE, voiceVolume01);
+        }
+
+        /// <summary> 음소거를 켜면 마스터 믹서를 최저로 내리고, 끄면 마스터 볼륨으로 되돌린다. 볼륨 값은 바꾸지 않는다. </summary>
+        public void SetMute(bool isMuted, bool save = true) {
+            this.isMuted = isMuted;
+            if (isMuted) {
+                audioMix.SetFloat(MIXER_MASTER, MIN_DB);
+            }
+            else {
+                _SetMixerVolume(MIXER_MASTER, masterVolume01);
+            }
+
+            if (save) PlayerPrefsHandler.SetBool(PREF_MUTE, isMuted);
+        }
+
+        /// <summary> 적용 중인 볼륨 · 음소거를 모두 저장한다. save: false 로 바꾼 값을 한 번에 저장할 때 쓴다. </summary>
+        public void SaveVolumes() {
+            PlayerPrefsHandler.SetFloat(PREF_MASTER, masterVolume01);
+            PlayerPrefsHandler.SetFloat(PREF_SFX, sfxVolume01);
+            PlayerPrefsHandler.SetFloat(PREF_UI, uiVolume01);
+            PlayerPrefsHandler.SetFloat(PREF_BGM, bgmVolume01);
+            PlayerPrefsHandler.SetFloat(PREF_VOICE, voiceVolume01);
+            PlayerPrefsHandler.SetBool(PREF_MUTE, isMuted);
         }
         #endregion
 
@@ -514,6 +585,62 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.06 볼륨 적용값 보관 · 대사 / 음소거 저장
+ *
+ * # 변경
+ * - 채널별 적용값(master · sfx · ui · bgm · voice)을 필드로 기억한다. Get{Channel}Volume01 · Is{Channel}On 은 저장값이 아니라 적용값을 돌려준다.
+ * - GetVoiceVolume01 을 추가했다. SetVoiceVolume · SetMute 에 save 인자를 붙여 Audio.Voice · Audio.Mute 로 저장하고, 시작할 때 복원한다.
+ * - SaveVolumes 를 추가했다. save: false 로 바꾼 적용값을 한 번에 저장한다.
+ * - voiceAudio 가 비어 있으면 대사 볼륨은 값만 기억한다. 대사를 쓰지 않는 프로젝트에서 시작할 때마다 오류가 나지 않게 한다.
+ *
+ * # 이유
+ * - 볼륨 · 음소거의 정본은 이 매니저가 저장한 값이다. 사용하는 쪽은 상태를 따로 두지 않고 이 값을 읽고 쓴다.
+ * - 종전 Get 은 저장값을 읽어, 슬라이더를 끄는 동안 save: false 로 적용한 값을 돌려주지 못했다.
+ *
+ * # 주의
+ * - _GetLocalMixerVolume01 은 이제 쓰는 곳이 없다.
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.10.06 대사 볼륨 추가
+ *
+ * # 변경
+ * - SetVoiceVolume(float) 를 추가했다. voiceAudio 의 소스 볼륨을 바꾼다.
+ *
+ * # 이유
+ * - 대사 볼륨을 다른 채널과 따로 조절해야 한다. 믹서에 대사 그룹 · 파라미터가 없어 소스 볼륨으로 둔다.
+ *
+ * # 주의
+ * - 대사 소스를 효과음 그룹에 연결하면 효과음 볼륨이 대사에도 곱해진다. 대사만 따로 조절하려면 마스터 그룹에 연결한다.
+ * - 저장하지 않는다. 사용하는 쪽이 값을 저장하고 시작할 때 다시 부른다.
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.10.06 음소거 추가
+ *
+ * # 변경
+ * - SetMute(bool) / IsMuted 를 추가했다. 음소거 중에는 마스터 믹서를 MIN_DB 로 두고, 해제하면 마지막 마스터 볼륨으로 되돌린다.
+ * - masterVolume01 필드로 마지막 마스터 볼륨을 기억한다. 음소거 중 SetMasterVolume 은 값만 기억하고 믹서에는 적용하지 않는다.
+ *
+ * # 이유
+ * - 음소거해도 이전 볼륨이 유지되어야 한다. 마스터 볼륨을 0 으로 저장하는 방식은 그 값을 잃는다.
+ * - 모든 소스가 믹서 그룹을 거치므로 마스터 믹서 한 곳에서 끈다. AudioSource 마다 mute 를 걸면 풀링 · 런타임 생성 소스를 따로 쫓아야 한다.
+ *
+ * # 주의
+ * - 음소거 상태는 저장하지 않는다. 앱을 다시 켤 때 음소거를 복원하려면 사용하는 쪽이 저장하고 SetMute 를 다시 부른다.
+ * - 믹서 그룹을 거치지 않는 AudioSource 는 음소거되지 않는다.
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.10.05 대사 재생 추가
+ *
+ * # 변경
+ * - voiceAudio 소스와 PlayVoice(uid) / StopVoice 를 추가했다. PlayVoice 는 재생 중인 대사를 멈추고 새 대사를 재생한다.
+ *
+ * # 이유
+ * - Play(uid) 는 PlayOneShot 이라 연속 재생하면 대사가 겹친다. 대사는 한 번에 하나만 들려야 한다.
+ *
+ * # 주의
+ * - voiceAudio 를 비워 두면 재생하지 않고 오류를 남긴다. 다른 채널로 대신 재생하면 그 채널의 소리를 멈추게 된다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 Resources 루트 설정 추가
  *
