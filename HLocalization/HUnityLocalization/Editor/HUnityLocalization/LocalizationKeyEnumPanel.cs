@@ -6,7 +6,7 @@
  * 특징 / 지원기능 ::
  * + 원소 = 공유 키 데이터의 (키, 패키지 Id). 이름은 키를 식별자로 바꾼 것 (auth.signup -> auth_signup).
  * + 열거형 바탕 타입 long. 값은 패키지가 발급한 Id 그대로입니다. 해시 · 역표가 없습니다.
- * + 부가 파일 LocalizationTable.g.cs : key.GetText() / key.GetText(values) 확장 메서드.
+ * + 부가 파일 LocalizationTable.g.cs : key.GetText() / key.GetText(values) 확장 메서드, 에디터 전용 key.GetPreviewText().
  *
  * 주의사항 ::
  * + 생성물은 게임 코드 폴더에 둡니다. HCUP 안이면 생성을 거부합니다.
@@ -103,6 +103,10 @@ namespace HUnityLocalization.Editor {
             sb.AppendLine($"{indent}public static class {typeName} {{");
             sb.AppendLine($"{indent}    public static string GetText(this {enumTypeName} key) => UnityLocalizationManager.GetText((long)key);");
             sb.AppendLine($"{indent}    public static string GetText(this {enumTypeName} key, params (string name, object value)[] values) => UnityLocalizationManager.GetText((long)key, values);");
+            sb.AppendLine("#if UNITY_EDITOR");
+            sb.AppendLine($"{indent}    // 에디터 전용 미리보기. 빌드에 들어가지 않는다.");
+            sb.AppendLine($"{indent}    public static string GetPreviewText(this {enumTypeName} key) => UnityLocalizationManager.GetPreviewText((long)key);");
+            sb.AppendLine("#endif");
             sb.AppendLine($"{indent}}}");
             if (hasNamespace) sb.AppendLine("}");
             return sb.ToString();
@@ -115,6 +119,15 @@ namespace HUnityLocalization.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.08 에디터 전용 GetPreviewText 확장 생성
+ *
+ * # 변경
+ * - 부가 파일에 #if UNITY_EDITOR 로 감싼 key.GetPreviewText() 를 함께 쓴다. UnityLocalizationManager.GetPreviewText 로 위임한다.
+ *
+ * # 이유
+ * - 데이터 에셋 인스펙터에서 열거형 키의 실제 문장을 보여 주기 위해서다. 빌드에는 들어가지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 GetText 확장 클래스 이름을 LocalizationTable 로 고정
  *
