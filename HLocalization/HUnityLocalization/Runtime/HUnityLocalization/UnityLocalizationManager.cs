@@ -19,11 +19,13 @@
  * - 조회: UnityLocalizationManager.GetText("some.token")
  * - 키 Id 조회: UnityLocalizationManager.GetText(keyId)  (패키지가 발급한 long Id. 생성 열거형 LocalizationKeys 가 이 값)
  * - 조합: UnityLocalizationManager.GetText("some.token", ("count", 3))
+ * - 미리보기(에디터 전용): UnityLocalizationManager.GetPreviewText(keyId)  String Table 에셋을 직접 읽는다. 빌드에 없다
  * =========================================================
  */
 #endif
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -149,6 +151,41 @@ namespace HUnityLocalization {
             return _Compose(source, values);
         }
         #endregion
+
+
+#if UNITY_EDITOR
+        #region Editor - 미리보기 (빌드 제외)
+        const string PREVIEW_LOCALE_CODE = "ko";
+        static readonly Dictionary<string, List<StringTable>> previewTableCache = new();
+
+        /// <summary>
+        /// 에디터 전용. 키 Id 의 문장을 String Table 에셋에서 직접 읽는다. 찾지 못하면 빈 문자열.
+        /// 에디터에서는 런타임 테이블 캐시가 없어 GetText 가 빈 문자열이므로 인스펙터 미리보기는 이 함수를 쓴다.
+        /// </summary>
+        public static string GetPreviewText(long keyId, string localeCode = PREVIEW_LOCALE_CODE) {
+            foreach (StringTable table in _GetPreviewTables(localeCode)) {
+                StringTableEntry entry = table.GetEntry(keyId);
+                if (entry != null) return entry.LocalizedValue;
+            }
+
+            return string.Empty;
+        }
+
+        // 인스펙터는 매 프레임 다시 그린다. 언어별 테이블 목록을 한 번 찾아 둔다 (삭제 · 미발견이면 다시 찾는다).
+        private static List<StringTable> _GetPreviewTables(string localeCode) {
+            if (previewTableCache.TryGetValue(localeCode, out List<StringTable> cached) && cached.Count > 0 && !cached.Exists(table => table == null)) return cached;
+
+            var tables = new List<StringTable>();
+            foreach (string guid in UnityEditor.AssetDatabase.FindAssets("t:StringTable")) {
+                StringTable table = UnityEditor.AssetDatabase.LoadAssetAtPath<StringTable>(UnityEditor.AssetDatabase.GUIDToAssetPath(guid));
+                if (table != null && table.LocaleIdentifier.Code == localeCode) tables.Add(table);
+            }
+
+            previewTableCache[localeCode] = tables;
+            return tables;
+        }
+        #endregion
+#endif
 
 
         #region Private - 전환
@@ -412,6 +449,16 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.08 에디터 전용 미리보기 조회 추가
+ *
+ * # 변경
+ * - GetPreviewText(long keyId, string localeCode = "ko") 를 #if UNITY_EDITOR 로 추가했다. String Table 에셋을 AssetDatabase 로 찾아 읽는다.
+ *
+ * # 이유
+ * - 데이터 에셋의 키 필드 옆에 실제 문장을 보여 주는 인스펙터 미리보기가 필요하다. 에디터에서는 런타임 캐시가 비어 GetText 가 빈 문자열이다.
+ * - Unity.Localization.Editor 어셈블리를 참조하지 않으려고 런타임 타입 StringTable 을 AssetDatabase 로 읽는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 패키지 키 Id 조회 추가
  *
