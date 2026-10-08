@@ -27,7 +27,8 @@ namespace HAudio.AddOn {
 
         #region Protected - Handler
         protected override void _HandleClick() {
-            if (!AudioManager.HasInstance) return;
+            // 컴포넌트를 끄면 클릭음도 끈다. 버튼 클릭 자체는 그대로 받는다 (예: 거부음을 따로 낼 때).
+            if (!enabled || !AudioManager.HasInstance) return;
 
             if (overrideClickUid != 0) {
                 AudioManager.Instance.PlayUI(overrideClickUid);
@@ -43,6 +44,15 @@ namespace HAudio.AddOn {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.10.08 꺼진 애드온은 소리를 내지 않음
+ *
+ * # 변경
+ * - _HandleClick 이 enabled 를 확인한다. 전에는 Start 에서 구독한 뒤 컴포넌트를 꺼도 클릭음이 났다.
+ *
+ * # 이유
+ * - 버튼 클릭은 받되 클릭음만 다른 소리로 바꿔야 하는 경우(거부음 등) 클릭음과 겹쳤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.07 _HandleClick 구현 이전 (BaseSfxAddon abstract 전환)
  *
