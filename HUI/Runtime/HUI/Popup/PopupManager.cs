@@ -95,7 +95,7 @@ namespace HUI.Popup {
         [SerializeField]
         protected Transform gameParent;
 
-        // Unity 는 Queue<T> 를 직렬화하지 않고 LogQue 는 Action 필드를 가진다 —
+        // Unity 는 Queue<T> 를 직렬화하지 않고 LogQue 는 Action 필드를 가진다 -
         // [SerializeField] 는 무효였으므로 제거한다.
         protected Queue<LogQue> logHistory = new();
 
@@ -147,13 +147,14 @@ namespace HUI.Popup {
             }
 
             if (background != null) background.SetActive(true);
-            // 큐 진행 콜백은 OK/Cancel 양쪽에 결합해야 한다 — Cancel 에만 걸려 있던 종전 코드는
+            // 큐 진행 콜백은 OK/Cancel 양쪽에 결합해야 한다 - Cancel 에만 걸려 있던 종전 코드는
             // OK 를 누르면 큐가 영구 정체되고 background 가 입력을 막았다.
+            // 큐 진행이 사용자 콜백보다 먼저 돌아야 콜백 안에서 연 새 팝업을 닫지 않는다.
             bool hasOk = onClickOk != null;
-            var okWrapper = onClickOk;
-            okWrapper += _SetTextPopup;
-            var cancelWrapper = onClickCancel;
-            cancelWrapper += _SetTextPopup;
+            Action okWrapper = _SetTextPopup;
+            okWrapper += onClickOk;
+            Action cancelWrapper = _SetTextPopup;
+            cancelWrapper += onClickCancel;
             logHistory.Enqueue(new(uid, level, title, message, okWrapper, cancelWrapper, okTxt, cancelTxt, hasOk));
 
             // Create one text popup
@@ -400,6 +401,19 @@ namespace HUI.Popup {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.01 텍스트 팝업 큐 진행을 사용자 콜백보다 먼저 실행
+ *
+ * # 변경
+ * - ShowLog 의 okWrapper / cancelWrapper 를 "_SetTextPopup 다음 사용자 콜백" 순서로 합성한다.
+ *
+ * # 이유
+ * - 취소 클릭은 Close -> 사용자 콜백 -> _SetTextPopup 순서였다. 콜백이 ShowLog 를 부르면 닫힌 팝업이라
+ *   새 로그를 바로 꺼내 열고, 뒤이은 _SetTextPopup 이 빈 큐를 보고 그 팝업을 닫아 로그가 사라졌다.
+ *
+ * # 결과
+ * - 큐를 먼저 정리하고 콜백을 부르므로, 콜백 안의 ShowLog 는 정상적으로 다음 팝업을 연다. 확인 버튼도 같은 순서다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.09.16 AwaitCover 팝업 API 추가
  *
