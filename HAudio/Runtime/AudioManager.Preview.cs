@@ -15,7 +15,7 @@ using HAudio.Core;
  */
 
 namespace HAudio {
-    public sealed partial class AudioManager {
+    public partial class AudioManager {
         readonly Dictionary<AudioCatalogSO, int> previewCatalogRefs = new Dictionary<AudioCatalogSO, int>();
         readonly HashSet<string> previewTokens = new HashSet<string>(StringComparer.Ordinal);
 
