@@ -89,6 +89,11 @@ namespace HAudio {
         float voiceVolume01 = 1f;
         bool isMuted;
 
+        // 진행 중인 BGM 페이드의 세대 번호. PlayBGM · StopBGM 이 올리면 이전 페이드 루프가 멈춘다.
+        int bgmFadeVersion;
+        bool isBgmFading;
+        float bgmFadeStartVolume;
+
         [HTitle("Audio Mixer")]
         [SerializeField]
         AudioMixer audioMix;
@@ -360,6 +365,7 @@ namespace HAudio {
 
         public void PlayBGM(int uid, bool ignoreSameClip = true) {
             if (!_TryGetLoadedClip(uid, out var clip)) return;
+            _CancelBgmFade();
             if (ignoreSameClip && bgmAudio.isPlaying && bgmAudio.clip == clip) return;
 
             bgmAudio.clip = clip;
@@ -396,6 +402,7 @@ namespace HAudio {
         public void PlayBGM(string token, bool ignoreSameClip = true) {
             if (string.IsNullOrWhiteSpace(token)) return;
             if (!_TryGetLoadedClip(token, out var clip)) return;
+            _CancelBgmFade();
             if (ignoreSameClip && bgmAudio.isPlaying && bgmAudio.clip == clip) return;
 
             bgmAudio.clip = clip;
@@ -403,23 +410,39 @@ namespace HAudio {
         }
 
         public async void StopBGM(float fadeOut = 0f) {
+            _CancelBgmFade();
             if (fadeOut <= 0f) {
                 bgmAudio.Stop();
                 return;
             }
 
+            int version = ++bgmFadeVersion;
             float time = 0f;
-            float volume = bgmAudio.volume;
+            bgmFadeStartVolume = bgmAudio.volume;
+            isBgmFading = true;
 
             while (time < fadeOut) {
                 time += Time.unscaledDeltaTime;
                 float fade = Mathf.Clamp01(time / fadeOut);
-                bgmAudio.volume = Mathf.Lerp(volume, 0f, fade);
+                bgmAudio.volume = Mathf.Lerp(bgmFadeStartVolume, 0f, fade);
                 await UniTask.Yield();
+                if (version != bgmFadeVersion) return;
             }
 
             bgmAudio.Stop();
-            bgmAudio.volume = volume;
+            bgmAudio.volume = bgmFadeStartVolume;
+            isBgmFading = false;
+        }
+        #endregion
+
+        #region Private - BGM Fade
+        // 진행 중인 페이드를 무효로 만들고 페이드 전 볼륨으로 돌린다. 새 곡이 줄어든 볼륨으로 나오지 않게 한다.
+        private void _CancelBgmFade() {
+            if (!isBgmFading) return;
+
+            bgmFadeVersion++;
+            isBgmFading = false;
+            bgmAudio.volume = bgmFadeStartVolume;
         }
         #endregion
 
@@ -585,6 +608,20 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.01 BGM 페이드아웃을 새 재생 요청이 취소
+ *
+ * # 변경
+ * - bgmFadeVersion · isBgmFading · bgmFadeStartVolume 추가. StopBGM 페이드 루프는 매 프레임 세대를 확인하고 바뀌면 멈춘다.
+ * - PlayBGM (uid / token) 과 StopBGM 은 시작할 때 _CancelBgmFade 로 진행 중인 페이드를 무효로 하고 볼륨을 되돌린다.
+ *
+ * # 이유
+ * - 페이드 중 PlayBGM 으로 튼 새 곡을 루프 끝의 bgmAudio.Stop() 이 멈췄다.
+ * - 페이드가 낮춘 볼륨이 남아 새 곡이 줄어든 볼륨으로 재생됐다.
+ *
+ * # 주의
+ * - 페이드 도중 매니저가 파괴되는 경우는 이번 변경 범위 밖이다 (기존과 같음).
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.06 볼륨 적용값 보관 · 대사 / 음소거 저장
  *
