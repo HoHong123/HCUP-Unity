@@ -25,12 +25,14 @@ using Sirenix.OdinInspector;
  * 2. AssetProvider 가 이 매니저를 소유자로 지문 발급하고, 파괴 시 자동 회수합니다.
  * 3. 볼륨 · 음소거의 정본은 이 매니저가 로컬에 저장한 값입니다 (Audio.* 키, 없으면 볼륨 1 · 음소거 꺼짐). Get 은 적용 중인 값을 돌려줍니다.
  * 4. 음소거(SetMute)는 마스터 믹서만 최저로 내립니다. 음소거 중 SetMasterVolume 은 값만 기억했다가 해제할 때 적용합니다.
+ * 5. 한 번 재생(UI · SFX · 3D · 대사)은 음소거 · 마스터 0 · 채널 0 이면 재생하지 않습니다. BGM 은 재생하고 믹서가 끕니다.
+ * 6. 상속할 수 있습니다. 파생 클래스는 protected 소스 · 클립 조회 · BGM 페이드 훅으로 같은 경로를 씁니다.
  * =========================================================
  */
 #endif
 
 namespace HAudio {
-    public sealed partial class AudioManager : SingletonBehaviour<AudioManager> {
+    public partial class AudioManager : SingletonBehaviour<AudioManager> {
         #region Const
         const string DEFAULT_CLICK_KEY = "Audio.DefaultClickUid";
 
@@ -325,12 +327,14 @@ namespace HAudio {
 
         #region Public - Play (uid)
         public void PlayUI(int uid) {
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!IsOneShotAudible(uiVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
             uiAudio.PlayOneShot(clip);
         }
 
         public void Play(int uid) {
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
             sfxAudio.PlayOneShot(clip);
         }
 
@@ -342,7 +346,8 @@ namespace HAudio {
                 return;
             }
 
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!IsOneShotAudible(voiceVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
 
             voiceAudio.Stop();
             voiceAudio.clip = clip;
@@ -354,17 +359,19 @@ namespace HAudio {
         }
 
         public void Play3D(int uid, Transform parent) {
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
             spatialPool.PlayAt(clip, parent, sfxAudio.volume);
         }
 
         public void Play3D(int uid, Vector3 worldPos) {
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
             spatialPool.PlayAt(clip, worldPos, sfxAudio.volume);
         }
 
         public void PlayBGM(int uid, bool ignoreSameClip = true) {
-            if (!_TryGetLoadedClip(uid, out var clip)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
             _CancelBgmFade();
             if (ignoreSameClip && bgmAudio.isPlaying && bgmAudio.clip == clip) return;
 
@@ -380,28 +387,32 @@ namespace HAudio {
         }
 
         public void PlayUI(string token) {
-            if (!_TryGetLoadedClip(token, out var clip)) return;
+            if (!IsOneShotAudible(uiVolume01)) return;
+            if (!TryGetLoadedClip(token, out var clip)) return;
             uiAudio.PlayOneShot(clip);
         }
 
         public void Play(string token) {
-            if (!_TryGetLoadedClip(token, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(token, out var clip)) return;
             sfxAudio.PlayOneShot(clip);
         }
 
         public void Play3D(string token, Transform parent) {
-            if (!_TryGetLoadedClip(token, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(token, out var clip)) return;
             spatialPool.PlayAt(clip, parent, sfxAudio.volume);
         }
 
         public void Play3D(string token, Vector3 worldPos) {
-            if (!_TryGetLoadedClip(token, out var clip)) return;
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(token, out var clip)) return;
             spatialPool.PlayAt(clip, worldPos, sfxAudio.volume);
         }
 
         public void PlayBGM(string token, bool ignoreSameClip = true) {
             if (string.IsNullOrWhiteSpace(token)) return;
-            if (!_TryGetLoadedClip(token, out var clip)) return;
+            if (!TryGetLoadedClip(token, out var clip)) return;
             _CancelBgmFade();
             if (ignoreSameClip && bgmAudio.isPlaying && bgmAudio.clip == clip) return;
 
@@ -416,20 +427,49 @@ namespace HAudio {
                 return;
             }
 
-            int version = ++bgmFadeVersion;
+            int version = BeginBgmFade();
             float time = 0f;
-            bgmFadeStartVolume = bgmAudio.volume;
-            isBgmFading = true;
 
             while (time < fadeOut) {
                 time += Time.unscaledDeltaTime;
                 float fade = Mathf.Clamp01(time / fadeOut);
-                bgmAudio.volume = Mathf.Lerp(bgmFadeStartVolume, 0f, fade);
+                bgmAudio.volume = Mathf.Lerp(BgmFadeRestVolume, 0f, fade);
                 await UniTask.Yield();
-                if (version != bgmFadeVersion) return;
+                if (!IsBgmFadeCurrent(version)) return;
             }
 
             bgmAudio.Stop();
+            EndBgmFade(version);
+        }
+        #endregion
+
+        #region Protected - Extension
+        // 파생 클래스가 같은 소스 · 믹서 경로로 재생하도록 읽기 전용으로만 연다.
+        protected AudioSource SfxSource => sfxAudio;
+        protected AudioSource UiSource => uiAudio;
+        protected AudioSource BgmSource => bgmAudio;
+        protected AudioSource VoiceSource => voiceAudio;
+
+        // 한 번 재생 공통 규칙. 음소거 · 마스터 0 · 채널 0 이면 재생하지 않는다. BGM · 루프는 이 규칙을 쓰지 않는다.
+        protected bool IsOneShotAudible(float channelVolume01) => !isMuted && masterVolume01 > 0f && channelVolume01 > 0f;
+
+        // BGM 볼륨 페이드를 시작한다. 진행 중인 페이드는 무효로 하고 볼륨을 되돌린 뒤, 지금 볼륨을 복원 기준으로 잡는다.
+        protected int BeginBgmFade() {
+            _CancelBgmFade();
+            bgmFadeStartVolume = bgmAudio.volume;
+            isBgmFading = true;
+            return ++bgmFadeVersion;
+        }
+
+        protected bool IsBgmFadeCurrent(int version) => version == bgmFadeVersion;
+
+        // 페이드가 끝났을 때 돌아갈 볼륨 (BeginBgmFade 시점의 볼륨).
+        protected float BgmFadeRestVolume => bgmFadeStartVolume;
+
+        // 아직 유효한 페이드면 복원 기준 볼륨으로 되돌리고 끝낸다.
+        protected void EndBgmFade(int version) {
+            if (!IsBgmFadeCurrent(version)) return;
+
             bgmAudio.volume = bgmFadeStartVolume;
             isBgmFading = false;
         }
@@ -446,8 +486,8 @@ namespace HAudio {
         }
         #endregion
 
-        #region Private - Clip
-        private bool _TryGetLoadedClip(int uid, out AudioClip clip) {
+        #region Protected - Clip
+        protected bool TryGetLoadedClip(int uid, out AudioClip clip) {
             clip = null;
             if (clipRepository == null) {
                 HLogger.Error("[AudioManager] clipRepository is null.");
@@ -463,7 +503,7 @@ namespace HAudio {
             return false;
         }
 
-        private bool _TryGetLoadedClip(string token, out AudioClip clip) {
+        protected bool TryGetLoadedClip(string token, out AudioClip clip) {
             if (clipRepository == null) {
                 HLogger.Error("[AudioManager] clipRepository is null.");
                 clip = null;
@@ -608,6 +648,24 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.02 상속 개방 · 한 번 재생 무음 정책
+ *
+ * # 변경
+ * - sealed 제거 (AudioManager.cs, AudioManager.Preview.cs).
+ * - sfx / ui / bgm / voice 소스를 protected 읽기 전용 속성으로 연다. 필드와 직렬화는 그대로다.
+ * - _TryGetLoadedClip 을 protected TryGetLoadedClip 으로 바꾼다 (두 오버로드).
+ * - BGM 페이드 훅 BeginBgmFade · IsBgmFadeCurrent · BgmFadeRestVolume · EndBgmFade 추가. StopBGM 도 이 훅을 쓴다.
+ * - IsOneShotAudible 추가. PlayUI · Play · Play3D · PlayVoice 는 음소거 · 마스터 0 · 채널 0 이면 재생하지 않는다.
+ *
+ * # 이유
+ * - 프로젝트 전용 기능은 패키지를 고치지 않고 파생 클래스에 둔다. 파생 클래스가 같은 소스와 믹서 경로를 쓰려면 접근점이 필요하다.
+ * - 페이드 인을 파생 쪽에서 하려면 페이드 아웃과 같은 세대 번호를 공유해야 서로 볼륨을 덮어쓰지 않는다.
+ * - 들리지 않는 한 번 재생을 채널마다 다르게 처리하지 않도록 판정을 한 규칙으로 모았다.
+ *
+ * # 주의
+ * - BGM 은 무음 규칙을 쓰지 않는다. 건너뛰면 음소거를 풀어도 곡이 다시 나오지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.01 BGM 페이드아웃을 새 재생 요청이 취소
  *
