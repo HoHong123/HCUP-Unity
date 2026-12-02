@@ -415,10 +415,12 @@ namespace HAudio {
             _RequestBgm(clip, ignoreSameClip);
         }
 
-        /// <summary> BGM 을 페이드아웃(BGM_STOP_FADE_SECONDS)으로 정지한다. 이미 정지 중이면 경고만 남긴다. </summary>
+        /// <summary> BGM 을 페이드아웃(BGM_STOP_FADE_SECONDS)으로 정지한다. 이미 정지 중이면 경고를 남기고 예약된 다음 곡만 취소한다. </summary>
         public void StopBGM() {
             if (isBgmStopping) {
-                HLogger.Warning($"[AudioManager] StopBGM ignored on '{name}': BGM is already stopping.");
+                string cancelNote = pendingBgmClip != null ? " The queued next BGM was cancelled." : string.Empty;
+                pendingBgmClip = null;
+                HLogger.Warning($"[AudioManager] StopBGM ignored on '{name}': BGM is already stopping.{cancelNote}");
                 return;
             }
 
@@ -661,7 +663,7 @@ namespace HAudio {
  * # 변경
  * - StopBGM(float fadeOut) 를 인자 없는 일반 함수 StopBGM() 로 바꾼다. 페이드는 내부 비동기 _FadeOutBgmAsync 가 맡는다.
  * - 페이드 시간은 BGM_STOP_FADE_SECONDS (0.6초). 정지 중 PlayBGM 이 오면 남은 시간이 BGM_SWITCH_FADE_SECONDS (0.2초) 보다 길 때만 그 안에 끝나도록 빠르게 내리고, 끝나면 그 곡을 재생한다.
- * - 정지 중 StopBGM 은 경고만 남긴다.
+ * - 정지 중 StopBGM 은 경고를 남기고, 정지 중 PlayBGM 으로 예약된 다음 곡이 있으면 취소한다 (마지막 요청인 정지가 이긴다).
  * - 페이드 대상을 AudioSource.volume 에서 BGM 믹서로 바꾼다. bgmVolume01 을 지역 값으로 복사해 0 까지 내리고, 끝나면 bgmVolume01 로 되돌린다.
  * - bgmFadeVersion · isBgmFading · bgmFadeStartVolume · _CancelBgmFade 와 protected 페이드 훅 (BeginBgmFade 등) 을 지운다. 상태는 isBgmStopping · pendingBgmClip 두 개다.
  *
