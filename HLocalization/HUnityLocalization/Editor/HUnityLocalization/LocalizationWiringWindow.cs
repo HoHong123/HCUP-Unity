@@ -149,8 +149,9 @@ namespace HUnityLocalization {
 
 
         #region 에디터 윈도우 라이프사이클
+        /// <summary> 창을 연다. 메뉴 외에 다른 에디터 창 버튼에서도 열 수 있게 공개한다. </summary>
         [MenuItem(MENU_PATH)]
-        private static void _Open() {
+        public static void Open() {
             GetWindow<LocalizationWiringWindow>(WINDOW_TITLE).Show();
         }
 
@@ -777,6 +778,15 @@ namespace HUnityLocalization {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.02 창 열기 함수 공개
+ *
+ * # 변경
+ * - private _Open 을 public Open 으로 바꾼다. [MenuItem] 은 그대로 둔다.
+ *
+ * # 이유
+ * - 메뉴 진입은 유지하면서, 소비 프로젝트의 통합 에디터 창에서도 이 창을 열 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.09.17 HCUP 패키지로 이관 - HUnityLocalization Editor 어셈블리
  *
