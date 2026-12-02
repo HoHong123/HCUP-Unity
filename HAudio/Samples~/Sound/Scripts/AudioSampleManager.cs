@@ -65,7 +65,7 @@ namespace HAudio.Sample.Sound {
         }
 
         private void _OnClickStop() {
-            AudioManager.Instance.StopBGM(0);
+            AudioManager.Instance.StopBGM();
         }
     }
 }
