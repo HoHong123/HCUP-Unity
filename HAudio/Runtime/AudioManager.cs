@@ -27,7 +27,7 @@ using Sirenix.OdinInspector;
  * 4. 음소거(SetMute)는 마스터 믹서만 최저로 내립니다. 음소거 중 SetMasterVolume 은 값만 기억했다가 해제할 때 적용합니다.
  * 5. 한 번 재생(UI · SFX · 3D · 대사)은 음소거 · 마스터 0 · 채널 0 이면 재생하지 않습니다. BGM 은 재생하고 믹서가 끕니다.
  * 6. 상속할 수 있습니다. 파생 클래스는 protected 소스 · 클립 조회로 같은 경로를 씁니다.
- * 7. BGM 정지는 StopBGM() 하나입니다. 0.6초 동안 BGM 믹서를 내린 뒤 멈춥니다. 정지 중 PlayBGM 은 0.2초 안에 내리고 그 곡을 재생합니다.
+ * 7. BGM 정지는 StopBGM() 하나입니다. Inspector 의 BGM 정지 페이드 시간(기본 0.6초) 동안 BGM 믹서를 내린 뒤 멈춥니다. 정지 중 PlayBGM 은 0.2초 안에 내리고 그 곡을 재생합니다.
  * =========================================================
  */
 #endif
@@ -40,7 +40,9 @@ namespace HAudio {
         const float MIN_DB = -80f;
         const float MAX_DB = 0f;
 
-        const float BGM_STOP_FADE_SECONDS = 0.6f;
+        const float DEFAULT_BGM_STOP_FADE_SECONDS = 0.6f;
+        const float MIN_BGM_STOP_FADE_SECONDS = 0.05f;
+        const float MAX_BGM_STOP_FADE_SECONDS = 3f;
         const float BGM_SWITCH_FADE_SECONDS = 0.2f;
 
         const string MIXER_MASTER = "MasterVolume";
@@ -102,6 +104,12 @@ namespace HAudio {
         [HTitle("Audio Mixer")]
         [SerializeField]
         AudioMixer audioMix;
+
+        // StopBGM 이 BGM 믹서를 0 까지 내리는 시간(초). 0 이면 속도 계산이 나눗셈 0 이 되어 최소값을 둔다.
+        [HTitle("BGM")]
+        [Range(MIN_BGM_STOP_FADE_SECONDS, MAX_BGM_STOP_FADE_SECONDS)]
+        [SerializeField]
+        float bgmStopFadeSeconds = DEFAULT_BGM_STOP_FADE_SECONDS;
 
         [HTitle("Audio Sources")]
         [SerializeField]
@@ -415,7 +423,7 @@ namespace HAudio {
             _RequestBgm(clip, ignoreSameClip);
         }
 
-        /// <summary> BGM 을 페이드아웃(BGM_STOP_FADE_SECONDS)으로 정지한다. 이미 정지 중이면 경고를 남기고 예약된 다음 곡만 취소한다. </summary>
+        /// <summary> BGM 을 페이드아웃(Inspector 의 bgmStopFadeSeconds)으로 정지한다. 이미 정지 중이면 경고를 남기고 예약된 다음 곡만 취소한다. </summary>
         public void StopBGM() {
             if (isBgmStopping) {
                 string cancelNote = pendingBgmClip != null ? " The queued next BGM was cancelled." : string.Empty;
@@ -463,7 +471,7 @@ namespace HAudio {
         // 다음 곡 요청이 들어오면 남은 시간이 BGM_SWITCH_FADE_SECONDS 보다 길 때만 그 안에 끝나도록 빠르게 내린다.
         private async UniTaskVoid _FadeOutBgmAsync() {
             float fadeVolume01 = bgmVolume01;
-            float fadeRate = fadeVolume01 / BGM_STOP_FADE_SECONDS;
+            float fadeRate = fadeVolume01 / bgmStopFadeSeconds;
             bool isSwitchRateApplied = false;
 
             while (fadeVolume01 > 0f) {
@@ -657,6 +665,16 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.02 BGM 정지 페이드 시간을 Inspector 로
+ *
+ * # 변경
+ * - 상수 BGM_STOP_FADE_SECONDS 를 직렬화 필드 bgmStopFadeSeconds 로 바꾼다. [Range] 슬라이더 0.05 ~ 3초, 기본 0.6초.
+ *
+ * # 이유
+ * - 씬 · 프리팹마다 정지 페이드 길이를 오브젝트에서 조정한다.
+ * - 0 이면 페이드 속도 계산이 나눗셈 0 이 되므로 최소값을 둔다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.02 BGM 정지 경로 단순화
  *
