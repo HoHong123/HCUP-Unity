@@ -4,9 +4,9 @@
  * -- 카탈로그 단위 BGM + sfx.* 이벤트 SFX 컨트롤러 (HCUP-2.4.0 Phase 1).
  *
  * 특징 / 지원기능 ::
- * + Bind(DialogueDirector) / Unbind() — 디렉터 이벤트 구독·해제
- * + OnCatalogStart  → AudioManager.PlayBGM(catalog.BgmKey) — BgmKey 비어 있으면 스킵
- * + OnCatalogExit   → AudioManager.StopBGM(bgmFadeOut) — BGM 재생 중일 때만 정지
+ * + Bind(DialogueDirector) / Unbind() - 디렉터 이벤트 구독·해제
+ * + OnCatalogStart  → AudioManager.PlayBGM(catalog.BgmKey) - BgmKey 비어 있으면 스킵
+ * + OnCatalogExit   → AudioManager.StopBGM() - BGM 재생 중일 때만 정지. 페이드 시간은 AudioManager 가 정한다
  * + OnEventFired    → "sfx." 접두 키 감지 → AudioManager.Play(arg)
  *
  * 주의사항 ::
@@ -18,7 +18,6 @@
 
 using System;
 using HAudio;
-using HInspector;
 using UnityEngine;
 
 namespace HDialogue {
@@ -28,10 +27,6 @@ namespace HDialogue {
         #endregion
 
         #region Fields
-        [HTitle("BGM")]
-        [SerializeField]
-        float bgmFadeOut = 0.5f;
-
         DialogueDirector director;
         bool isBgmPlaying;
         #endregion
@@ -71,7 +66,7 @@ namespace HDialogue {
         private void _OnCatalogExit(DialogueCatalogSO catalog, string exitKey) {
             if (!isBgmPlaying) return;
             if (AudioManager.Instance == null) return;
-            AudioManager.Instance.StopBGM(bgmFadeOut);
+            AudioManager.Instance.StopBGM();
             isBgmPlaying = false;
         }
 
@@ -89,10 +84,19 @@ namespace HDialogue {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
+ * @Jason - PKH 2026.12.02 BGM 정지를 AudioManager.StopBGM() 하나로
+ *
+ * # 변경
+ * - bgmFadeOut 필드를 지우고 StopBGM() 을 인자 없이 부른다.
+ *
+ * # 이유
+ * - AudioManager.StopBGM 이 페이드 시간을 스스로 정하는 일반 함수로 바뀌었다. 외부는 정지만 요청한다.
+ *
+ * =============================================================================
  * @Jason - PKH 2026.05.19 DialogueAudioController 베이스 코드 생성
  *
  * # 목적
- * - 카탈로그 단위 BGM 자동 재생·정지 + sfx.* 이벤트 SFX 재생 — HCUP-2.4.0 Phase 1
+ * - 카탈로그 단위 BGM 자동 재생·정지 + sfx.* 이벤트 SFX 재생 - HCUP-2.4.0 Phase 1
  *
  * # 설계 결정
  * - Bind/Unbind 패턴: DialogueManager.Awake()에서 wire. OnDestroy Unbind로 리스너 누수 방지.
