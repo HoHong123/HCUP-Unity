@@ -190,10 +190,10 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
         #region Public - Editor
         [ContextMenu("Editor/Clear Entries")]
+        // 저장은 호출하는 쪽이 이 에셋만 한다 (SaveAssetIfDirty). 프로젝트 전체 저장을 하지 않는다.
         public void EditorClearEntries() {
             entries.Clear();
             EditorUtility.SetDirty(this);
-            AssetDatabase.SaveAssets();
         }
 
         public void EditorAddEntry(
@@ -364,6 +364,15 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 EditorClearEntries 의 전체 저장 제거
+ *
+ * # 변경
+ * - EditorClearEntries 가 AssetDatabase.SaveAssets 를 부르지 않는다. 유일한 호출부 (카탈로그 Search) 가 이 에셋만 저장한다.
+ *
+ * # 이유
+ * - 리뷰 V6 (2026-12-04): 사용자가 저장하지 않은 다른 에셋까지 저장했다. 비운 뒤 예외가 나면 빈 카탈로그가 디스크에 남을 수 있었다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 디렉토리를 목록으로
  *
