@@ -40,18 +40,6 @@ namespace HAudio.Editor {
         const string LOG_TAG = "[AudioUid]";
         const string NO_FOLDER_LABEL = "(no folder)";
 
-        // C# 예약어. HUtil 의 EnumGeneratorCore.IsCSharpKeyword 로 옮길 예정 (HCUP 미커밋 정리 뒤).
-        static readonly HashSet<string> csharpKeywords = new HashSet<string>(StringComparer.Ordinal) {
-            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
-            "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else", "enum",
-            "event", "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto",
-            "if", "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace",
-            "new", "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
-            "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
-            "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked",
-            "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
-        };
-
         static readonly Random prefixRandom = new Random();
         #endregion
 
@@ -178,7 +166,7 @@ namespace HAudio.Editor {
                 return;
             }
 
-            if (csharpKeywords.Contains(name)) {
+            if (EnumGeneratorCore.IsCSharpKeyword(name)) {
                 errors.Add($"{LOG_TAG} File name is a C# keyword. path={path}, name={name}. Rename the file (for example {name}_sfx).");
                 return;
             }
@@ -386,6 +374,15 @@ namespace HAudio.Editor {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
+ * @Jason - PKH 2026.12.03 예약어 판정을 HUtil 로 이동
+ *
+ * # 변경
+ * - 임시로 두었던 C# 예약어 목록을 지우고 EnumGeneratorCore.IsCSharpKeyword 를 부른다.
+ *
+ * # 이유
+ * - 열거형 생성기와 같은 판정을 한 곳에서 쓴다. HCUP 레포 미커밋 정리가 끝나 HUtil 을 고칠 수 있게 됐다.
+ *
+ * =============================================================================
  * @Jason - PKH 2026.12.03 AudioUidAllocator.cs 베이스 코드 생성
  *
  * # 목적
@@ -397,9 +394,6 @@ namespace HAudio.Editor {
  * - 첫 발급 순서는 이전 uid 오름차순, 그다음 파일 이름 Ordinal. 지금 끝 두 자리와 비슷하게 남긴다.
  * - 옮겨진 클립은 UID 를 유지하고 경고한다. 다른 루트로 옮겨진 클립만 새로 발급하고 변환표에 남긴다.
  * - 작업 사본에서 모두 계산한 뒤 에러가 없을 때만 기록에 반영한다.
- *
- * # 주의
- * - 예약어 목록은 임시로 이 클래스에 둔다. HUtil 쪽 파일이 HCUP 레포에서 미커밋 상태라, 정리 뒤 EnumGeneratorCore.IsCSharpKeyword 로 옮긴다.
  *
  * =============================================================================
  */
