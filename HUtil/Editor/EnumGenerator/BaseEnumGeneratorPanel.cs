@@ -6,6 +6,7 @@
  * 특징 / 지원기능 ::
  * + 골조: 설정 슬롯(찾기 · 생성) / 대상 목록(슬롯 · 폴더 스캔) / 출력 / Generate / 로그.
  * + 생성: 파생이 넘긴 원본 -> EnumGeneratorCore 병합 · 정렬 -> 열거형 + 파생 부가 파일 저장.
+ * + 원본 수집: 기본은 카탈로그마다 CollectSources. 다른 원천을 쓰는 파생은 CollectAllSources 를 바꿉니다.
  *
  * 렌더 구성 ::
  * + 창이 아니라 패널입니다. 호스트 EditorWindow 가 Draw(owner) 를 부릅니다 (예: SoundToolsWindow 의 탭).
@@ -72,6 +73,19 @@ namespace HUtil.Editor.EnumGenerator {
         protected abstract TSettings FindSettings();
         /// <summary> 대상 하나에서 원소 원본을 꺼낸다. 규칙 위반은 errors 에 원인과 조치를 담는다. </summary>
         protected abstract void CollectSources(TCatalog catalog, List<EnumGeneratorMember> sources, List<string> errors);
+
+        /// <summary> 원소 원본을 모두 모은다. 기본은 설정의 카탈로그마다 CollectSources. 카탈로그가 아닌 원천을 쓰는 파생이 바꾼다. </summary>
+        protected virtual void CollectAllSources(TSettings settings, List<EnumGeneratorMember> sources, List<string> errors) {
+            int validCount = 0;
+            foreach (TCatalog catalog in settings.Catalogs) {
+                if (!catalog) continue;
+
+                validCount++;
+                CollectSources(catalog, sources, errors);
+            }
+
+            if (validCount < 1) errors.Add("No valid catalog in the list.");
+        }
 
         /// <summary> 열거형 외의 생성 파일 (예: 확장 메서드). 기본은 없음. </summary>
         protected virtual void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) { }
@@ -257,17 +271,11 @@ namespace HUtil.Editor.EnumGenerator {
         }
 
         private void _Generate(string outputPath) {
-            var targets = new List<TCatalog>();
-            foreach (TCatalog catalog in settings.Catalogs) {
-                if (catalog) targets.Add(catalog);
-            }
-
             var errors = new List<string>();
-            if (targets.Count < 1) errors.Add("No valid catalog in the list.");
             EnumGeneratorCore.TryValidateOutput(outputPath, settings.EnumTypeName, errors);
 
             var sources = new List<EnumGeneratorMember>();
-            foreach (TCatalog catalog in targets) CollectSources(catalog, sources, errors);
+            CollectAllSources(settings, sources, errors);
 
             var members = new List<EnumGeneratorMember>();
             if (errors.Count == 0) EnumGeneratorCore.TryMerge(sources, members, errors);
@@ -285,7 +293,7 @@ namespace HUtil.Editor.EnumGenerator {
 
             // 생성 직후 드롭다운이 옛 목록을 보이면 방금 만든 항목을 못 고른다.
             OnGenerated();
-            logs.Add($"[Enum] Done :: catalogs={targets.Count}, members={members.Count}");
+            logs.Add($"[Enum] Done :: sources={sources.Count}, members={members.Count}");
             foreach (string path in paths) logs.Add($"[Enum]   {path}");
             _Repaint();
         }
@@ -313,6 +321,19 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 원본 수집 훅 추가
+ *
+ * # 변경
+ * - CollectAllSources 를 virtual 로 추가했다. 기본 구현은 이전 _Generate 의 카탈로그 순회와 같다.
+ * - _Generate 는 출력 검증 뒤 CollectAllSources 를 부른다. 완료 로그는 catalogs 대신 sources 수를 쓴다.
+ *
+ * # 이유
+ * - 오디오 열거형은 카탈로그 token 대신 UID 원장에서 원본을 모은다. 로컬라이즈 파생은 그대로 카탈로그를 쓴다.
+ *
+ * # 주의
+ * - 출력 검증 에러가 있어도 CollectAllSources 는 불린다. 원천을 고치는 파생은 들어온 errors 를 먼저 본다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 열거형 바탕 타입 훅 추가
  *
