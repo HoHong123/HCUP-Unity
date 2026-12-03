@@ -136,6 +136,13 @@ namespace HAudio.Editor {
                 if (!currentNames.Contains(name)) changes.Add($"{LOG_TAG} Removed :: {name} uid={ToUid(name)}, {assetPath}");
             }
         }
+
+        /// <summary> 이전 엔트리 가운데 새 스캔에 없는 이름. 덮어쓰기 전에 사람에게 보여 준다. </summary>
+        public static List<string> FindRemovedNames(
+            IReadOnlyList<(string Name, string AssetPath)> previous, IReadOnlyList<(string Name, string AssetPath)> current) {
+            var currentNames = new HashSet<string>(current.Select(item => item.Name), StringComparer.Ordinal);
+            return previous.Select(item => item.Name).Where(name => !currentNames.Contains(name)).Distinct(StringComparer.Ordinal).ToList();
+        }
         #endregion
 
         #region Private
@@ -148,6 +155,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 FindRemovedNames
+ *
+ * # 변경
+ * - FindRemovedNames 추가: 이전 엔트리 중 새 스캔에 없는 이름. Search 가 덮어쓰기 전에 확인 창에 쓴다.
+ *
+ * # 이유
+ * - 리뷰 V4 (2026-12-04): 패널의 오래된 목록으로 Search 하면 엔트리가 확인 없이 빠졌다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 이름 대소문자 구분
  *
