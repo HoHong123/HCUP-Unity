@@ -37,7 +37,7 @@ namespace HAudio.Editor {
 
                 string assetPath = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token;
                 string source = AudioClipsMerge.FormatSource(assetPath, AssetDatabase.AssetPathToGUID(assetPath));
-                sources.Add(new EnumGeneratorMember(entry.Token, entry.Uid, source, catalog.name));
+                sources.Add(new EnumGeneratorMember(entry.Token, AudioCatalogSearch.ToUid(entry.Token), source, catalog.name));
             }
         }
         #endregion
@@ -91,6 +91,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 값은 이름 해시로 계산
+ *
+ * # 변경
+ * - 멤버 값을 저장된 entry.Uid 대신 AudioCatalogSearch.ToUid(token) 로 계산한다. 저장값과 다르면 패널이 먼저 에러를 낸다.
+ *
+ * # 이유
+ * - 리뷰 V3 (2026-12-04): Search 를 다시 하지 않은 옛 카탈로그의 0 이나 옛 값이 열거형에 들어갈 수 있었다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 summary 에 클립 GUID 기록
  *
