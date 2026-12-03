@@ -25,6 +25,8 @@ namespace HAudio.Editor.Tests {
         const string CATALOG_C = "CACSO";
 
         static readonly HashSet<string> None = new HashSet<string>();
+        static readonly Dictionary<string, string> NoRegions = new Dictionary<string, string>();
+        static readonly Dictionary<string, ISet<string>> NoGuids = new Dictionary<string, ISet<string>>();
 
         List<EnumGeneratorMember> result;
         List<string> skipped;
@@ -71,7 +73,7 @@ namespace HAudio.Editor.Tests {
         public void Merge_SkipsDuplicateNameInAnotherRegion() {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A)));
 
-            _Merge(existing, new[] { CATALOG_B }, new[] { _Member("Click", CATALOG_B) });
+            _Merge(existing, new[] { CATALOG_B }, new[] { _Member("Click", CATALOG_B, guid: "g-other") });
 
             Assert.AreEqual(CATALOG_A, AudioClipsMerge.ToRegion(result.Single()));
             StringAssert.Contains("Duplicate name", skipped.Single());
@@ -98,24 +100,70 @@ namespace HAudio.Editor.Tests {
         }
 
         [Test]
-        public void IncomingSameNameTwice_Errors() {
-            AudioClipsMerge.ValidateIncomingNames(new[] { _Member("Click", CATALOG_A), _Member("Click", CATALOG_B, guid: "g-other") }, errors);
+        public void Dedupe_SameNameDifferentFiles_Errors() {
+            var deduped = new List<EnumGeneratorMember>();
 
-            StringAssert.Contains("more than one listed catalog", errors.Single());
+            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("Click", CATALOG_B, guid: "g-other") }, NoRegions, deduped, skipped, errors);
+
+            StringAssert.Contains("different files", errors.Single());
         }
 
         [Test]
-        public void IncomingCaseOnlyDifference_IsAllowed() {
-            AudioClipsMerge.ValidateIncomingNames(new[] { _Member("Click", CATALOG_A), _Member("click", CATALOG_B) }, errors);
+        public void Dedupe_SharedClip_KeepsFirstListedRegionAndWarns() {
+            var deduped = new List<EnumGeneratorMember>();
 
+            AudioClipsMerge.DedupeShared(new[] { _Member("Attack", CATALOG_A), _Member("Attack", CATALOG_B), _Member("Attack", CATALOG_C) }, NoRegions, deduped, skipped, errors);
+
+            Assert.AreEqual(CATALOG_A, AudioClipsMerge.ToRegion(deduped.Single()));
+            StringAssert.Contains("Shared clip", skipped.Single());
             Assert.IsEmpty(errors);
+        }
+
+        [Test]
+        public void Dedupe_SharedClip_KeepsExistingRegion() {
+            var deduped = new List<EnumGeneratorMember>();
+            var existingRegion = new Dictionary<string, string> { { "Attack", CATALOG_B } };
+
+            AudioClipsMerge.DedupeShared(new[] { _Member("Attack", CATALOG_A), _Member("Attack", CATALOG_B) }, existingRegion, deduped, skipped, errors);
+
+            Assert.AreEqual(CATALOG_B, AudioClipsMerge.ToRegion(deduped.Single()));
+        }
+
+        [Test]
+        public void Dedupe_CaseOnlyDifference_IsTwoMembers() {
+            var deduped = new List<EnumGeneratorMember>();
+
+            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("click", CATALOG_B) }, NoRegions, deduped, skipped, errors);
+
+            Assert.AreEqual(2, deduped.Count);
+            Assert.IsEmpty(errors);
+        }
+
+        [Test]
+        public void FindConflicts_OldCatalogStillHasClip_IsSharedNotMove() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Attack", CATALOG_A)));
+            var guidsByCatalog = new Dictionary<string, ISet<string>> { { CATALOG_A, new HashSet<string> { "g-Attack" } } };
+
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Attack", CATALOG_B) }, guidsByCatalog);
+
+            Assert.IsEmpty(conflicts);
+        }
+
+        [Test]
+        public void Merge_SharedClip_StaysInFirstRegion() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Attack", CATALOG_A)));
+
+            _Merge(existing, new[] { CATALOG_B }, new[] { _Member("Attack", CATALOG_B) });
+
+            Assert.AreEqual(CATALOG_A, AudioClipsMerge.ToRegion(result.Single()));
+            StringAssert.Contains("Shared clip kept", skipped.Single());
         }
 
         [Test]
         public void FindConflicts_DifferentGuid_IsDifferentFile() {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old")));
 
-            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") });
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") }, NoGuids);
 
             Assert.IsTrue(conflicts.Single().IsDifferentFile);
         }
@@ -125,7 +173,7 @@ namespace HAudio.Editor.Tests {
             var legacy = new EnumGeneratorMember("Back", 600103, "600103_UI_Back");
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(legacy, _Member("Click", CATALOG_A)));
 
-            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) });
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) }, NoGuids);
 
             Assert.AreEqual("Click", conflicts.Single().Existing.RawName);
             Assert.IsFalse(conflicts.Single().IsDifferentFile);
@@ -135,7 +183,7 @@ namespace HAudio.Editor.Tests {
         public void FindConflicts_SameGuidSameRegion_IsNone() {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A)));
 
-            Assert.IsEmpty(AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A) }));
+            Assert.IsEmpty(AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A) }, NoGuids));
         }
 
         [Test]
@@ -185,6 +233,13 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 공유 클립 테스트
+ *
+ * # 변경
+ * - ValidateIncomingNames 테스트를 DedupeShared (공유 = 경고 + 하나, 다른 파일 = 에러, 기존 region 우선, 대소문자 구분) 로 바꿨다.
+ * - 옛 카탈로그가 아직 클립을 가지면 이동이 아니라 공유인지, 공유 클립이 첫 region 에 남는지 확인한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 GUID 판별 테스트
  *
