@@ -108,7 +108,7 @@ namespace HAudio.Editor {
                 if (!otherCatalogByName.TryGetValue(name, out string catalogName)) continue;
 
                 warnings.Add($"{LOG_TAG} Name is also listed in another catalog. name={name}, path={assetPath}, catalog={catalogName}. " +
-                             "If the move is intended, Generate will ask whether to move its enum member. Search that catalog again to drop the old entry.");
+                             "A shared clip (same file) is fine. A different file or a move is checked when you Generate.");
             }
         }
         #endregion
