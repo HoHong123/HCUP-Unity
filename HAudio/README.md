@@ -90,7 +90,7 @@
 ### 2026-10-03 :: Enum Generator 를 열거형 생성기 슈퍼클래스 파생으로 전환, `resourcesRoot` 추가
 
 - 이전: `AudioClipEnumPanel` 이 패널 골조 전부를, `AudioClipEnumGenerator` 가 검증·충돌 판정·enum 본문·파일 쓰기를, `AudioAuthoringSettingsSO` 가 필드 4개를 직접 가졌다.
-- 현재: 골조와 공통 규칙은 `HCUP.HUtil.Editor` 의 `BaseEnumGeneratorPanel<TCatalog, TSettings>` · `EnumGeneratorCore` · `BaseEnumGeneratorSettingsSO<TCatalog>` 로 올라갔고, 이 모듈에는 오디오 규칙(원소 수집, PlayExtensions 본문)만 남는다.
+- 현재: 골조와 공통 규칙은 `HCUP.HUtil.Editor` 의 `BaseEnumGeneratorPanel<TCatalog, TSettings>` · `EnumGeneratorCore` · `BaseEnumGeneratorSettingsSO<TCatalog>` 로 올라갔고, 이 모듈에는 오디오 규칙(원소 수집, `AudioPlay` 확장 메서드 본문)만 남는다.
 - 현재: 설정 필드 이름이 같아 기존 `AudioAuthoringSettings` 에셋이 그대로 읽힌다. 출력 폴더가 HCUP 안이면 생성을 거부한다. 다시 생성하면 머리 주석 2줄(생성기 이름, 옛 대시 문자)만 바뀐다.
 - 현재: `AudioManager` 에 `resourcesRoot` 가 추가됐다. load key 연결은 아직이다.
 
