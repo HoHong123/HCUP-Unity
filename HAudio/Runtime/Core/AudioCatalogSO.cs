@@ -30,7 +30,7 @@ namespace HAudio.Core {
             [SerializeField]
             AudioMajorCategory major;
 
-            // 런타임 신원. [카탈로그 UID 6자리][클립 번호 3자리]. 카탈로그 Search 가 채운다.
+            // 런타임 신원. token 의 해시이며 카탈로그 Search 가 채운다. 재생마다 문자열을 다루지 않으려고 따로 둔다.
             // 이 값이 게임 쪽 AudioClips enum 의 원소 값이 된다.
             [HTitle("Identity")]
             [SerializeField]
@@ -75,12 +75,6 @@ namespace HAudio.Core {
         #region Private - Fields
         [SerializeField]
         List<Entry> entries = new();
-        // 카탈로그 신원. 첫 Search 때 디렉토리 GUID 로 만들고 이후 고정한다. 클립 UID 의 앞 6자리다.
-        [SerializeField]
-        int catalogUid;
-        // 마지막으로 발급한 클립 번호. 지운 클립의 번호를 다시 쓰지 않으려고 둔다.
-        [SerializeField]
-        int lastClipNumber;
 #if UNITY_EDITOR
         // 이 카탈로그가 모으는 디렉토리 (하위 포함). 에디터 전용.
         [SerializeField]
@@ -92,8 +86,6 @@ namespace HAudio.Core {
 
         #region Public - Properties
         public IReadOnlyList<Entry> Entries => entries;
-        public int CatalogUid => catalogUid;
-        public int LastClipNumber => lastClipNumber;
 #if UNITY_EDITOR
         public DefaultAsset SourceFolder => sourceFolder;
 #endif
@@ -215,12 +207,8 @@ namespace HAudio.Core {
             entries.Add(entry);
         }
 
-        /// <summary> Search 결과의 카탈로그 신원을 기록한다. 디렉토리 · 카탈로그 UID · 마지막 클립 번호. </summary>
-        public void EditorSetIdentity(DefaultAsset folder, int newCatalogUid, int newLastClipNumber) {
-            sourceFolder = folder;
-            catalogUid = newCatalogUid;
-            lastClipNumber = newLastClipNumber;
-        }
+        /// <summary> 이 카탈로그가 모으는 디렉토리를 기록한다. </summary>
+        public void EditorSetSourceFolder(DefaultAsset folder) => sourceFolder = folder;
 
         [ContextMenu("Editor/Update Token And Path From Clips")]
         public void EditorUpdateTokenAndPathFromClips() {
@@ -359,6 +347,16 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 카탈로그 UID 제거, uid 는 token 해시
+ *
+ * # 변경
+ * - catalogUid, lastClipNumber, EditorSetIdentity 를 지우고 EditorSetSourceFolder 만 남겼다.
+ * - 엔트리 uid 는 token 의 해시 (AudioCatalogSearch.ToUid) 다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 열거형 이름이 UID 다. 카탈로그 SO 의 신원은 token 이 맡는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 카탈로그 신원 추가
  *
