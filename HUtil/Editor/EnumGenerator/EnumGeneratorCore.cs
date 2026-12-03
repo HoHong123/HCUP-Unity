@@ -6,7 +6,8 @@
  * 특징 / 지원기능 ::
  * + 출력 검증: 열거형 이름 식별자, 출력 폴더 존재, HCUP 패키지 밖.
  * + 병합: 같은 값 + 같은 원본은 공유 엔트리로 한 번만, 같은 값 + 다른 원본은 값 충돌, 같은 원소 이름은 이름 충돌.
- * + 열거형 본문 생성과 UTF-8(BOM) 저장 · 임포트.
+ * + 열거형 본문 생성과 UTF-8(BOM) 저장 · 임포트. 원소 Group 이 있으면 중첩 #region 으로 묶습니다.
+ * + C# 식별자 · 예약어 판정.
  *
  * 주의사항 ::
  * + 충돌은 자동 개명하지 않고 실패로 끝냅니다. 원본 이름을 고치는 것이 유일한 해소 경로입니다.
@@ -27,6 +28,19 @@ namespace HUtil.Editor.EnumGenerator {
         const string FILE_SUFFIX = ".g.cs";
         const char IDENTIFIER_FILL = '_';
         const string RULE_LINE = "// =============================================================================";
+        const string REGION_START = "#region ";
+        const string REGION_END = "#endregion";
+
+        static readonly HashSet<string> csharpKeywords = new HashSet<string>(StringComparer.Ordinal) {
+            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+            "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else", "enum",
+            "event", "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto",
+            "if", "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace",
+            "new", "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
+            "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
+            "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked",
+            "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+        };
         #endregion
 
         #region Public - Validate
@@ -80,7 +94,7 @@ namespace HUtil.Editor.EnumGenerator {
 
                 sourceByValue.Add(source.Value, source.Source);
                 sourceByName.Add(name, source.Source);
-                members.Add(new EnumGeneratorMember(name, source.Value, source.Source));
+                members.Add(new EnumGeneratorMember(name, source.Value, source.Source, source.Group));
             }
 
             if (errors.Count == before && members.Count < 1) errors.Add("No valid entry found.");
@@ -97,7 +111,7 @@ namespace HUtil.Editor.EnumGenerator {
             sb.AppendLine();
         }
 
-        /// <summary> members 는 TryMerge 결과 (RawName 자리에 식별자). </summary>
+        /// <summary> members 는 TryMerge 결과 (RawName 자리에 식별자). Group 이 바뀌는 자리에 중첩 #region 을 연다. </summary>
         public static string BuildEnumSource(
             IReadOnlyList<EnumGeneratorMember> members,
             string namespaceName,
@@ -115,10 +129,7 @@ namespace HUtil.Editor.EnumGenerator {
             sb.AppendLine($"{indent}/// <summary> {enumSummary} </summary>");
             string baseType = string.IsNullOrWhiteSpace(underlyingType) ? string.Empty : $" : {underlyingType}";
             sb.AppendLine($"{indent}public enum {enumTypeName}{baseType} {{");
-            foreach (EnumGeneratorMember member in members) {
-                sb.AppendLine($"{indent}    /// <summary> {member.Source} </summary>");
-                sb.AppendLine($"{indent}    {member.RawName} = {member.Value},");
-            }
+            _AppendMembers(sb, members, indent + "    ");
             sb.AppendLine($"{indent}}}");
             if (hasNamespace) sb.AppendLine("}");
             return sb.ToString();
@@ -140,6 +151,49 @@ namespace HUtil.Editor.EnumGenerator {
         }
         #endregion
 
+        #region Private - Source
+        // region 표시가 연달아 오면 사이에 빈 줄을 둔다. 원소 줄 사이에는 두지 않는다.
+        private static void _AppendMembers(StringBuilder sb, IReadOnlyList<EnumGeneratorMember> members, string indent) {
+            string[] openGroups = Array.Empty<string>();
+            bool isAfterRegionLine = false;
+            foreach (EnumGeneratorMember member in members) {
+                string[] groups = _SplitGroup(member.Group);
+                int shared = _SharedDepth(openGroups, groups);
+                for (int depth = openGroups.Length - 1; depth >= shared; depth--) {
+                    _AppendRegionLine(sb, indent + REGION_END, ref isAfterRegionLine);
+                }
+                for (int depth = shared; depth < groups.Length; depth++) {
+                    _AppendRegionLine(sb, indent + REGION_START + groups[depth], ref isAfterRegionLine);
+                }
+
+                sb.AppendLine($"{indent}/// <summary> {member.Source} </summary>");
+                sb.AppendLine($"{indent}{member.RawName} = {member.Value},");
+                isAfterRegionLine = false;
+                openGroups = groups;
+            }
+
+            for (int depth = openGroups.Length - 1; depth >= 0; depth--) {
+                _AppendRegionLine(sb, indent + REGION_END, ref isAfterRegionLine);
+            }
+        }
+
+        private static void _AppendRegionLine(StringBuilder sb, string line, ref bool isAfterRegionLine) {
+            if (isAfterRegionLine) sb.AppendLine();
+            sb.AppendLine(line);
+            isAfterRegionLine = true;
+        }
+
+        private static string[] _SplitGroup(string group) =>
+            string.IsNullOrEmpty(group) ? Array.Empty<string>() : group.Split(EnumGeneratorMember.GROUP_SEPARATOR);
+
+        private static int _SharedDepth(string[] left, string[] right) {
+            int shared = 0;
+            int limit = Math.Min(left.Length, right.Length);
+            while (shared < limit && string.Equals(left[shared], right[shared], StringComparison.Ordinal)) shared++;
+            return shared;
+        }
+        #endregion
+
         #region Public - Identifier
         // 식별자로 못 쓰는 문자는 '_' 로, 숫자로 시작하면 '_' 를 앞에 붙인다.
         public static string ToIdentifier(string raw) {
@@ -154,6 +208,9 @@ namespace HUtil.Editor.EnumGenerator {
             if (identifier.Length > 0 && char.IsDigit(identifier[0])) identifier = IDENTIFIER_FILL + identifier;
             return identifier;
         }
+
+        /// <summary> C# 예약어면 true. 식별자 형태가 맞아도 원소 이름으로 쓸 수 없다. </summary>
+        public static bool IsCSharpKeyword(string value) => value != null && csharpKeywords.Contains(value);
 
         public static bool IsValidIdentifier(string value) {
             if (string.IsNullOrWhiteSpace(value)) return false;
@@ -171,6 +228,18 @@ namespace HUtil.Editor.EnumGenerator {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 region 그룹 출력과 예약어 판정
+ *
+ * # 변경
+ * - BuildEnumSource 가 원소 Group 으로 중첩 #region 을 쓴다. region 표시가 연달아 오면 빈 줄을 둔다.
+ * - TryMerge 가 원소 Group 을 보존한다.
+ * - IsCSharpKeyword 추가.
+ *
+ * # 이유
+ * - 원소가 많은 열거형을 디렉토리 단위로 묶어 읽게 한다. Group 이 비면 출력은 이전과 같다.
+ * - 예약어 파일 이름을 생성 전에 막는다. 식별자 판정만으로는 class 같은 이름이 통과한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 long 값과 열거형 바탕 타입 지원
  *
