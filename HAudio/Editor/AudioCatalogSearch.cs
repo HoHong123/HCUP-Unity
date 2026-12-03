@@ -4,14 +4,13 @@
  * 카탈로그 Search 의 계산부입니다. AssetDatabase 를 쓰지 않는 순수 C# 입니다.
  *
  * 특징 / 지원기능 ::
- * + 카탈로그 UID: 디렉토리 GUID 해시로 6자리를 만들고, 이미 쓰는 번호면 다음 빈 번호를 씁니다.
- * + 클립 번호: 클립 GUID 로 기존 번호를 유지하고, 새 클립은 마지막으로 준 번호 + 1 을 받습니다.
- * + 재연결: 참조가 끊긴 엔트리와 같은 이름의 새 클립은 같은 파일로 보고 번호를 유지합니다.
- * + 검사: 파일 이름 (식별자 · 예약어 · 대소문자 중복), 디렉토리 범위 겹침, 옛 번호 카탈로그. 다른 카탈로그 소속은 경고만 합니다.
+ * + UID: 파일 이름 (token) 의 해시입니다. 같은 이름이면 언제나 같은 값이라 저장할 번호가 없습니다.
+ * + 검사: 파일 이름 (식별자 · 예약어 · 대소문자 중복), 해시 겹침, 디렉토리 범위 겹침. 다른 카탈로그 소속은 경고만 합니다.
+ * + 변경 로그: 이전 엔트리와 비교해 추가 · 제거 · 경로 변경을 남깁니다.
  *
  * 주의사항 ::
- * + 클립 UID = 카탈로그 UID * 1000 + 클립 번호. 9자리라 옛 6자리 UID 와 범위가 겹치지 않습니다.
- * + 에러가 하나라도 있으면 결과를 쓰지 않습니다. 호출하는 쪽은 false 를 받으면 카탈로그를 고치지 않습니다.
+ * + 이름이 곧 식별자입니다. 이름을 바꾸면 다른 클립이 되어 저장된 값 (씬 · 프리팹) 이 끊깁니다.
+ * + 해시는 FNV-1a 32비트의 양수 부분입니다. 값을 바꾸면 이미 저장된 모든 값이 바뀌므로 함수를 고치지 않습니다.
  *
  * 사용 ::
  * + AudioCatalogGeneratorPanel 이 스캔 결과와 기존 카탈로그 정보를 넘겨 부릅니다.
@@ -21,43 +20,46 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using HUtil.Editor.EnumGenerator;
 
 namespace HAudio.Editor {
     public static class AudioCatalogSearch {
         #region Const
-        public const int MIN_CATALOG_UID = 100000;
-        public const int MAX_CATALOG_UID = 999999;
-        public const int MAX_CLIP_NUMBER = 999;
-        public const int CLIP_UNIT = 1000;
-
         const uint FNV_OFFSET_BASIS = 2166136261;
         const uint FNV_PRIME = 16777619;
+        const uint POSITIVE_MASK = 0x7FFFFFFF;
         const char PATH_SEPARATOR = '/';
         const string LOG_TAG = "[AudioCatalog]";
         #endregion
 
         #region Public - Uid
-        public static int ComposeUid(int catalogUid, int clipNumber) => catalogUid * CLIP_UNIT + clipNumber;
-
-        public static int ToCatalogUid(int uid) => uid / CLIP_UNIT;
-
-        public static int ToClipNumber(int uid) => uid % CLIP_UNIT;
-
-        /// <summary> 디렉토리 GUID 로 카탈로그 UID 를 만든다. usedCatalogUids 에 있으면 다음 빈 번호를 쓴다. </summary>
-        public static int CreateCatalogUid(string folderGuid, ISet<int> usedCatalogUids) {
-            const int range = MAX_CATALOG_UID - MIN_CATALOG_UID + 1;
-            int candidate = MIN_CATALOG_UID + (int)(_HashFnv1a(folderGuid) % range);
-            for (int tried = 0; tried < range; tried++) {
-                if (!usedCatalogUids.Contains(candidate)) return candidate;
-
-                candidate = candidate == MAX_CATALOG_UID ? MIN_CATALOG_UID : candidate + 1;
+        /// <summary> token 의 UID. FNV-1a 32비트를 양수로 자른 값이다. 0 은 조회 실패 값이라 Search 가 막는다. </summary>
+        public static int ToUid(string token) {
+            uint hash = FNV_OFFSET_BASIS;
+            foreach (char character in token) {
+                hash ^= character;
+                hash *= FNV_PRIME;
             }
+            return (int)(hash & POSITIVE_MASK);
+        }
 
-            throw new InvalidOperationException(
-                $"{LOG_TAG} Every catalog uid between {MIN_CATALOG_UID} and {MAX_CATALOG_UID} is in use. Remove unused catalogs.");
+        /// <summary> 서로 다른 이름이 같은 UID 를 받으면 에러. UID 0 도 에러. </summary>
+        public static void ValidateUids(IReadOnlyList<(string Name, int Uid)> items, List<string> errors) {
+            var firstNameByUid = new Dictionary<int, string>();
+            foreach ((string name, int uid) in items) {
+                if (uid == 0) {
+                    errors.Add($"{LOG_TAG} Uid of the name is 0, which means 'not found' at runtime. name={name}. Rename the file.");
+                    continue;
+                }
+
+                if (firstNameByUid.TryGetValue(uid, out string firstName)) {
+                    if (firstName != name) errors.Add($"{LOG_TAG} Two names have the same uid. uid={uid}, first={firstName}, second={name}. Rename one of the files.");
+                    continue;
+                }
+
+                firstNameByUid.Add(uid, name);
+            }
         }
         #endregion
 
@@ -93,113 +95,52 @@ namespace HAudio.Editor {
                 if (!_IsSameOrInside(folderPath, otherPath) && !_IsSameOrInside(otherPath, folderPath)) continue;
 
                 errors.Add($"{LOG_TAG} Catalog folders overlap. folder={folderPath}, other={otherPath} ({catalogName}). " +
-                           "A catalog collects its folder and every subfolder, so one clip would get two uids. Pick folders that do not contain each other.");
+                           "A catalog collects its folder and every subfolder, so one clip would be listed twice. Pick folders that do not contain each other.");
             }
         }
 
-        /// <summary> 스캔한 클립이 다른 카탈로그에도 있으면 경고한다. 의도한 이동인지는 Generate 가 사람에게 묻는다. </summary>
-        public static void FindForeignClips(
-            IReadOnlyList<(string ClipGuid, string AssetPath)> clips,
-            IReadOnlyDictionary<string, (string CatalogName, int Uid)> otherEntriesByGuid,
+        /// <summary> 스캔한 이름이 다른 카탈로그에도 있으면 경고한다. 의도한 이동인지는 Generate 가 사람에게 묻는다. </summary>
+        public static void FindForeignNames(
+            IReadOnlyList<(string Name, string AssetPath)> clips,
+            IReadOnlyDictionary<string, string> otherCatalogByName,
             List<string> warnings) {
-            foreach ((string clipGuid, string assetPath) in clips) {
-                if (!otherEntriesByGuid.TryGetValue(clipGuid, out var owner)) continue;
+            foreach ((string name, string assetPath) in clips) {
+                if (!otherCatalogByName.TryGetValue(name, out string catalogName)) continue;
 
-                warnings.Add($"{LOG_TAG} Clip is also listed in another catalog. path={assetPath}, catalog={owner.CatalogName}, uid={owner.Uid}. " +
-                             "If the move is intended, Generate will ask whether to move its enum member. Search that catalog again to retire the old uid.");
+                warnings.Add($"{LOG_TAG} Name is also listed in another catalog. name={name}, path={assetPath}, catalog={catalogName}. " +
+                             "If the move is intended, Generate will ask whether to move its enum member. Search that catalog again to drop the old entry.");
             }
         }
         #endregion
 
-        #region Public - Number
-        /// <summary>
-        /// 클립 번호를 정한다. 기존 클립은 번호 유지, 참조가 끊긴 엔트리는 같은 이름의 새 클립에 다시 잇고,
-        /// 나머지 새 클립은 lastClipNumber + 1, 빠진 클립은 퇴역. 결과는 UID 순. 에러가 있으면 false 이고 result 는 비어 있다.
-        /// existing 의 ClipGuid 가 빈 문자열이면 참조가 끊긴 엔트리다.
-        /// </summary>
-        public static bool TryNumber(
-            int catalogUid,
-            int lastClipNumber,
-            IReadOnlyList<(string ClipGuid, int Uid, string AssetPath, string Token)> existing,
-            IReadOnlyList<(string ClipGuid, string AssetPath)> scanned,
-            List<(string ClipGuid, int Uid, string AssetPath)> result,
-            out int newLastClipNumber,
-            List<string> errors,
+        #region Public - Diff
+        /// <summary> 이전 엔트리와 새 스캔을 이름으로 비교해 추가 · 제거 · 경로 변경을 changes 에 남긴다. </summary>
+        public static void Diff(
+            IReadOnlyList<(string Name, string AssetPath)> previous,
+            IReadOnlyList<(string Name, string AssetPath)> current,
             List<string> changes) {
-            int errorCountBefore = errors.Count;
-            newLastClipNumber = lastClipNumber;
-            _ValidateExistingNumbers(catalogUid, existing, errors);
-            if (errors.Count > errorCountBefore) return false;
+            var previousPathByName = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach ((string name, string assetPath) in previous) previousPathByName[name] = assetPath;
+            var currentNames = new HashSet<string>(current.Select(item => item.Name), StringComparer.Ordinal);
 
-            Dictionary<string, (int Uid, string AssetPath)> existingByGuid = existing
-                .Where(item => !string.IsNullOrEmpty(item.ClipGuid))
-                .ToDictionary(item => item.ClipGuid, item => (item.Uid, item.AssetPath));
-            var brokenByToken = new Dictionary<string, (int Uid, string Token)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in existing.Where(item => string.IsNullOrEmpty(item.ClipGuid))) brokenByToken[item.Token] = (item.Uid, item.Token);
-
-            int last = Math.Max(lastClipNumber, existing.Select(item => ToClipNumber(item.Uid)).DefaultIfEmpty(0).Max());
-            var numbered = new List<(string ClipGuid, int Uid, string AssetPath)>();
-            var keptUids = new HashSet<int>();
-            var pendingChanges = new List<string>();
-
-            foreach ((string clipGuid, string assetPath) in scanned.OrderBy(item => item.AssetPath, StringComparer.Ordinal)) {
-                if (existingByGuid.TryGetValue(clipGuid, out var kept)) {
-                    numbered.Add((clipGuid, kept.Uid, assetPath));
-                    keptUids.Add(kept.Uid);
-                    if (kept.AssetPath != assetPath) pendingChanges.Add($"{LOG_TAG} Moved or renamed :: uid={kept.Uid}, {kept.AssetPath} -> {assetPath}");
+            foreach ((string name, string assetPath) in current.OrderBy(item => item.Name, StringComparer.Ordinal)) {
+                if (!previousPathByName.TryGetValue(name, out string previousPath)) {
+                    changes.Add($"{LOG_TAG} Added :: {name} uid={ToUid(name)}, {assetPath}");
                     continue;
                 }
 
-                if (brokenByToken.TryGetValue(Path.GetFileNameWithoutExtension(assetPath), out var broken) && keptUids.Add(broken.Uid)) {
-                    numbered.Add((clipGuid, broken.Uid, assetPath));
-                    pendingChanges.Add($"{LOG_TAG} Relinked :: uid={broken.Uid}, {broken.Token} -> {assetPath} (the clip reference was broken; same name, same number)");
-                    continue;
-                }
-
-                last++;
-                if (last > MAX_CLIP_NUMBER) {
-                    errors.Add($"{LOG_TAG} Clip number exceeds {MAX_CLIP_NUMBER}. catalogUid={catalogUid}, clip={assetPath}. Split the folder into smaller catalogs.");
-                    return false;
-                }
-
-                int uid = ComposeUid(catalogUid, last);
-                numbered.Add((clipGuid, uid, assetPath));
-                pendingChanges.Add($"{LOG_TAG} Added :: uid={uid}, {assetPath}");
+                if (previousPath != assetPath) changes.Add($"{LOG_TAG} Moved :: {name}, {previousPath} -> {assetPath}");
             }
 
-            foreach (var item in existing.OrderBy(item => item.Uid)) {
-                if (!keptUids.Contains(item.Uid)) pendingChanges.Add($"{LOG_TAG} Retired :: uid={item.Uid}, {item.AssetPath} (the number is not reused)");
+            foreach ((string name, string assetPath) in previous.OrderBy(item => item.Name, StringComparer.Ordinal)) {
+                if (!currentNames.Contains(name)) changes.Add($"{LOG_TAG} Removed :: {name} uid={ToUid(name)}, {assetPath}");
             }
-
-            result.AddRange(numbered.OrderBy(item => item.Uid));
-            changes.AddRange(pendingChanges);
-            newLastClipNumber = last;
-            return true;
         }
         #endregion
 
         #region Private
-        // 옛 번호 (파일 이름 접두에서 온 6자리) 를 가진 카탈로그는 Search 하면 번호가 바뀐다. 이관에서 처리한다.
-        private static void _ValidateExistingNumbers(
-            int catalogUid, IReadOnlyList<(string ClipGuid, int Uid, string AssetPath, string Token)> existing, List<string> errors) {
-            int legacyCount = existing.Count(item => ToCatalogUid(item.Uid) != catalogUid);
-            if (legacyCount == 0) return;
-
-            errors.Add($"{LOG_TAG} Catalog has {legacyCount} entry(s) with legacy uids (not {catalogUid}xxx). " +
-                       "Searching would change stored uids and break references. Migrate this catalog with the one-time migration step instead.");
-        }
-
         private static bool _IsSameOrInside(string path, string container) =>
             path == container || path.StartsWith(container + PATH_SEPARATOR, StringComparison.Ordinal);
-
-        private static uint _HashFnv1a(string value) {
-            uint hash = FNV_OFFSET_BASIS;
-            foreach (char character in value) {
-                hash ^= character;
-                hash *= FNV_PRIME;
-            }
-            return hash;
-        }
         #endregion
     }
 }
@@ -208,30 +149,28 @@ namespace HAudio.Editor {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
+ * @Jason - PKH 2026.12.03 UID 를 이름의 해시로 변경
+ *
+ * # 변경
+ * - 카탈로그 UID (6자리) 와 클립 번호, 번호 매기기 (TryNumber), 끊긴 참조 재연결, 옛 번호 검사를 지웠다.
+ * - ToUid (token 의 FNV-1a 해시), ValidateUids (해시 겹침 · 0), Diff (이름 기준 변경 로그) 를 추가했다.
+ * - FindForeignClips 를 FindForeignNames 로 바꿨다. GUID 가 아니라 이름으로 다른 카탈로그 소속을 찾는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 열거형 이름이 곧 UID 다. GUID 와 번호표가 필요 없다.
+ * - Unity 는 열거형 필드를 숫자로 저장한다 (씬 bgmClip: 604000). 숫자를 이름에서 계산하면 정렬 · 이동에도 저장된 값이 그대로다.
+ *
+ * =============================================================================
  * @Jason - PKH 2026.12.03 끊긴 참조 재연결, 다른 카탈로그 소속은 경고로
  *
  * # 변경
- * - 참조가 끊긴 엔트리 (ClipGuid 빈 문자열) 와 같은 이름 (대소문자 무시) 의 새 클립은 번호를 유지하고 Relinked 로 남긴다.
- * - ValidateForeignClips 를 FindForeignClips 로 바꿨다. 에러가 아니라 경고다.
- *
- * # 이유
- * - 사용자 결정 (2026-12-03): GUID 는 처음 번호를 정할 때 겹치지 않게 하는 도구다. 이미 만든 번호는 바꾸지 않는다.
- * - 클립을 다른 카탈로그로 옮기는 것은 의도일 수 있다. 바꿀지는 Generate 가 사람에게 묻는다.
- *
- * # 주의
- * - 재연결은 참조가 끊긴 엔트리에만 한다. 옛 클립이 살아 있는데 같은 이름의 다른 파일이 오면 새 번호를 준다.
+ * - 참조가 끊긴 엔트리와 같은 이름의 새 클립은 번호를 유지했다. 다른 카탈로그 소속은 경고로 바꿨다.
  *
  * =============================================================================
  * @Jason - PKH 2026.12.03 AudioCatalogSearch.cs 베이스 코드 생성
  *
  * # 목적
  * - 오디오 UID 를 원장 없이 카탈로그 SO 가 직접 가지게 한다 (사용자 설계 2026-12-03). 이 클래스는 Search 의 계산부다.
- *
- * # 설계 결정
- * - 카탈로그 UID 는 디렉토리 GUID 해시 (FNV-1a) 로 처음 한 번 고르고 SO 에 저장한다. 폴더를 다시 만들어도 UID 는 그대로다.
- * - 클립 번호는 lastClipNumber + 1. 지운 번호를 다시 쓰지 않는다. 첫 번호는 경로 Ordinal 순.
- * - 범위 겹침, 다른 카탈로그 소속, 옛 번호 카탈로그는 멈춘다. 이 셋은 모두 저장된 UID 를 조용히 바꾸는 경우다.
- * - 에러 문구는 이전 원장 발급기 (AudioUidAllocator) 의 이름 검사 문구를 그대로 옮겼다.
  *
  * =============================================================================
  */
