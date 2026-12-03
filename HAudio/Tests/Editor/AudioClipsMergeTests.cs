@@ -5,7 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 생성 소스를 다시 읽기 (이름 · 값 · summary · region), 덧붙이기 (고르지 않은 카탈로그 region 유지), 고른 region 교체.
- * + 이동 후보와 승인된 이동, 옛 멤버 (region 없음) 보호, 이름 중복 건너뛰기, 값 겹침 에러.
+ * + 충돌 (다른 GUID = 다른 파일, 같은 GUID 다른 region = 이동), 승인 · 거절, 목록 안 같은 이름 에러, 대소문자 구분, 옛 멤버 보호, 값 겹침 에러.
  *
  * 주의사항 ::
  * + 소스는 EnumGeneratorCore.BuildEnumSource 로 만들어 실제 생성 형식과 같게 둡니다.
@@ -24,7 +24,7 @@ namespace HAudio.Editor.Tests {
         const string CATALOG_B = "BACSO";
         const string CATALOG_C = "CACSO";
 
-        static readonly HashSet<string> NoMoves = new HashSet<string>();
+        static readonly HashSet<string> None = new HashSet<string>();
 
         List<EnumGeneratorMember> result;
         List<string> skipped;
@@ -43,7 +43,8 @@ namespace HAudio.Editor.Tests {
 
             Assert.AreEqual("Click", member.RawName);
             Assert.AreEqual(AudioCatalogSearch.ToUid("Click"), member.Value);
-            Assert.AreEqual("Assets/A/Click.wav", member.Source);
+            Assert.AreEqual("Assets/A/Click.wav", AudioClipsMerge.ToPath(member));
+            Assert.AreEqual("g-Click", AudioClipsMerge.ToGuid(member));
             Assert.AreEqual(CATALOG_A, AudioClipsMerge.ToRegion(member));
         }
 
@@ -97,35 +98,83 @@ namespace HAudio.Editor.Tests {
         }
 
         [Test]
-        public void FindMoveCandidates_FindsSameNameInAnotherRegion_IgnoresLegacy() {
-            var legacy = new EnumGeneratorMember("Back", 600103, "600103_UI_Back");
-            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(legacy, _Member("Click", CATALOG_A)));
+        public void IncomingSameNameTwice_Errors() {
+            AudioClipsMerge.ValidateIncomingNames(new[] { _Member("Click", CATALOG_A), _Member("Click", CATALOG_B, guid: "g-other") }, errors);
 
-            var candidates = AudioClipsMerge.FindMoveCandidates(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) });
-
-            Assert.AreEqual("Click", candidates.Single().Existing.RawName);
+            StringAssert.Contains("more than one listed catalog", errors.Single());
         }
 
         [Test]
-        public void Merge_MovedName_KeepsValueInNewRegion() {
-            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A), _Member("Back", CATALOG_A)));
+        public void IncomingCaseOnlyDifference_IsAllowed() {
+            AudioClipsMerge.ValidateIncomingNames(new[] { _Member("Click", CATALOG_A), _Member("click", CATALOG_B) }, errors);
 
-            AudioClipsMerge.Merge(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B) }, new HashSet<string> { "Click" }, result, skipped, errors);
+            Assert.IsEmpty(errors);
+        }
 
-            EnumGeneratorMember moved = result.Single(member => member.RawName == "Click");
-            Assert.AreEqual(CATALOG_B, AudioClipsMerge.ToRegion(moved));
-            Assert.AreEqual(AudioCatalogSearch.ToUid("Click"), moved.Value);
+        [Test]
+        public void FindConflicts_DifferentGuid_IsDifferentFile() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old")));
+
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") });
+
+            Assert.IsTrue(conflicts.Single().IsDifferentFile);
+        }
+
+        [Test]
+        public void FindConflicts_SameGuidOtherRegion_IsMove_IgnoresLegacy() {
+            var legacy = new EnumGeneratorMember("Back", 600103, "600103_UI_Back");
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(legacy, _Member("Click", CATALOG_A)));
+
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) });
+
+            Assert.AreEqual("Click", conflicts.Single().Existing.RawName);
+            Assert.IsFalse(conflicts.Single().IsDifferentFile);
+        }
+
+        [Test]
+        public void FindConflicts_SameGuidSameRegion_IsNone() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A)));
+
+            Assert.IsEmpty(AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A) }));
+        }
+
+        [Test]
+        public void Merge_Approved_TakesNewMemberWithSameValue() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old"), _Member("Back", CATALOG_A)));
+
+            AudioClipsMerge.Merge(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B, guid: "g-new") },
+                new HashSet<string> { "Click" }, None, result, skipped, errors);
+
+            EnumGeneratorMember updated = result.Single(member => member.RawName == "Click");
+            Assert.AreEqual(CATALOG_B, AudioClipsMerge.ToRegion(updated));
+            Assert.AreEqual("g-new", AudioClipsMerge.ToGuid(updated));
+            Assert.AreEqual(AudioCatalogSearch.ToUid("Click"), updated.Value);
             Assert.IsTrue(result.Any(member => member.RawName == "Back"));
             Assert.IsEmpty(skipped);
             Assert.IsEmpty(errors);
         }
 
+        [Test]
+        public void Merge_DeclinedInSameRegion_KeepsExistingMember() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old")));
+
+            AudioClipsMerge.Merge(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") },
+                None, new HashSet<string> { "Click" }, result, skipped, errors);
+
+            Assert.AreEqual("g-old", AudioClipsMerge.ToGuid(result.Single()));
+            StringAssert.Contains("declined", skipped.Single());
+        }
+
         #region Private
         private void _Merge(IReadOnlyList<EnumGeneratorMember> existing, string[] regions, IReadOnlyList<EnumGeneratorMember> incoming) =>
-            AudioClipsMerge.Merge(existing, new HashSet<string>(regions), incoming, NoMoves, result, skipped, errors);
+            AudioClipsMerge.Merge(existing, new HashSet<string>(regions), incoming, None, None, result, skipped, errors);
 
-        private static EnumGeneratorMember _Member(string name, string catalog, string source = null) =>
-            new EnumGeneratorMember(name, AudioCatalogSearch.ToUid(name), source ?? $"Assets/{catalog}/{name}.wav", catalog);
+        private static EnumGeneratorMember _Member(string name, string catalog, string path = null, string guid = null) =>
+            new EnumGeneratorMember(
+                name,
+                AudioCatalogSearch.ToUid(name),
+                AudioClipsMerge.FormatSource(path ?? $"Assets/{catalog}/{name}.wav", guid ?? $"g-{name}"),
+                catalog);
 
         private static string _Build(params EnumGeneratorMember[] members) =>
             EnumGeneratorCore.BuildEnumSource(members.OrderBy(member => member.Group).ThenBy(member => member.Value).ToList(), "JQK.RD.Audio", "AudioClips", "summary", new[] { "test" });
@@ -136,6 +185,12 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 GUID 판별 테스트
+ *
+ * # 변경
+ * - summary 에 GUID 를 넣고, 다른 파일 · 이동 충돌, 승인 · 거절, 목록 안 같은 이름 에러, 대소문자 구분 테스트로 바꿨다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 region 이름 기준으로 다시 씀
  *
