@@ -5,6 +5,7 @@
         "Unity.Addressables.Editor",
         "HCUP.HUtil",
         "HCUP.HDiagnosis",
+        "HCUP.HInspector",
         "HCUP.HInspector.Editor"
     ],
     "includePlatforms": [
