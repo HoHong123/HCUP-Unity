@@ -2,15 +2,16 @@
 using System;
 using System.Collections.Generic;
 using HAudio.Core;
+using HDiagnosis.Logger;
 using HUtil.Editor.EnumGenerator;
 
 /* =========================================================
  * @Jason - PKH
- * 카탈로그에서 게임 쪽 AudioClips enum + 재생 확장 메서드를 생성하는 탭 패널입니다.
+ * UID 원장에서 게임 쪽 AudioClips enum + 재생 확장 메서드를 생성하는 탭 패널입니다.
  *
  * 주요 기능 ::
  * BaseEnumGeneratorPanel 의 오디오 파생입니다. 골조는 베이스가, 오디오 규칙은 이 클래스가 맡습니다.
- * 원소 = 토큰 "{uid}_{name}" 의 (name, uid). 부가 파일 = {Enum}PlayExtensions.g.cs.
+ * 원소 = 원장 클립의 (파일 이름, uid). 생성 직전에 원장을 갱신한다. 부가 파일 = {Enum}PlayExtensions.g.cs.
  *
  * 사용법 ::
  * SoundToolsWindow 의 "Enum" 탭으로 표시됩니다.
@@ -35,8 +36,9 @@ namespace HAudio.Editor {
 
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
-            "원본   : AudioCatalogSO 의 token (\"{uid}_{name}\" 규약)",
-            "변경이 필요하면 원본 클립 파일명을 바꾼 뒤 카탈로그와 함께 재생성하세요.",
+            "원본   : AudioAuthoringSettings 의 UID 원장",
+            "UID    : [루트 4자리][디렉토리 2자리][클립 2자리]. 멤버 이름 = 파일명.",
+            "변경이 필요하면 클립 파일을 옮기거나 이름을 바꾼 뒤 재생성하세요.",
         };
         #endregion
 
@@ -44,7 +46,7 @@ namespace HAudio.Editor {
         protected override string Title => "Audio Clip Enum Generator";
 
         protected override string HelpText =>
-            "카탈로그의 token(\"{uid}_{name}\") 에서 enum 과 재생 확장 메서드를 생성합니다.\n" +
+            "UID 원장을 갱신한 뒤 원장에서 enum 과 재생 확장 메서드를 생성합니다. 루트는 UID 탭에서 등록합니다.\n" +
             "생성물은 프로젝트별 산출물이므로 반드시 게임 어셈블리 폴더에 출력하세요. " +
             "HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어씁니다.";
 
@@ -56,14 +58,27 @@ namespace HAudio.Editor {
 
         protected override string SettingsDefaultFileName => SETTINGS_FILE_NAME;
         protected override IReadOnlyList<string> HeaderLines => HEADER_LINES;
-        protected override string EnumSummary => "카탈로그 token 의 uid 를 원소 값으로 갖는 재생 식별자.";
+        protected override string EnumSummary => "오디오 클립 UID. 값은 원장에 저장된 값이며 파일명에서 계산하지 않는다.";
         #endregion
 
         #region Hooks - Generate
         protected override AudioAuthoringSettingsSO FindSettings() => AudioAuthoringSettingsSO.Find();
 
+        // 원천이 카탈로그가 아니라 원장이라 CollectAllSources 를 바꿨다. 베이스가 이 함수를 부르지 않는다.
         protected override void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
-            AudioClipEnumGenerator.CollectSources(catalog, sources, errors);
+            throw new NotSupportedException(
+                $"{nameof(AudioClipEnumPanel)} collects sources from the uid ledger in {nameof(CollectAllSources)}. Do not call {nameof(CollectSources)}.");
+        }
+
+        protected override void CollectAllSources(AudioAuthoringSettingsSO settings, List<EnumGeneratorMember> sources, List<string> errors) {
+            // 출력 검증이 실패했으면 원장을 고치지 않는다.
+            if (errors.Count > 0) return;
+
+            var warnings = new List<string>();
+            if (!AudioUidUpdater.TryUpdate(settings, errors, warnings)) return;
+
+            foreach (string warning in warnings) HLogger.Warning(warning);
+            AudioClipEnumGenerator.CollectSources(settings, sources);
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -82,6 +97,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 원본을 UID 원장으로 전환
+ *
+ * # 변경
+ * - CollectAllSources 를 재정의해 AudioUidUpdater.TryUpdate 뒤 원장에서 원소를 모은다. 경고는 콘솔로 낸다.
+ * - 카탈로그 단위 CollectSources 는 부르지 않으므로 NotSupportedException 을 던진다.
+ * - 헤더 문구와 enum summary 를 원장 기준으로 바꿨다.
+ *
+ * # 이유
+ * - 오디오 UID 개편 2단계. 생성 직전에 원장을 갱신해야 새 파일이 바로 enum 에 들어간다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 열거형 생성기 슈퍼클래스 파생으로 전환
  *
