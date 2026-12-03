@@ -78,11 +78,25 @@ namespace HAudio.Editor {
         protected override AudioAuthoringSettingsSO FindSettings() => AudioAuthoringSettingsSO.Find();
 
         protected override void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
+            foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
+                if (entry == null || entry.Uid == AudioCatalogSearch.ToUid(entry.Token)) continue;
+
+                errors.Add($"[AudioClips] Catalog uid is not the name hash. catalog={catalog.name}, token={entry.Token}, stored={entry.Uid}, expected={AudioCatalogSearch.ToUid(entry.Token)}. " +
+                           "Search this catalog again in the Catalog Generator tab.");
+                return;
+            }
+
             AudioClipEnumGenerator.CollectSources(catalog, sources);
         }
 
+        // 출력 순서: 카탈로그 region 이름 다음 값. 값 (해시) 순만으로는 region 이 조각난다.
+        protected override int CompareMembers(EnumGeneratorMember a, EnumGeneratorMember b) => AudioClipsMerge.CompareForOutput(a, b);
+
         // 덧붙이기 생성: 목록에 없는 카탈로그의 기존 멤버는 남기고, 목록의 카탈로그만 새로 넣는다.
         protected override void CollectAllSources(AudioAuthoringSettingsSO settings, List<EnumGeneratorMember> sources, List<string> errors) {
+            Dictionary<string, ISet<string>> clipGuidsByCatalog = _LoadClipGuidsByCatalog(settings.Catalogs, errors);
+            if (errors.Count > 0) return;
+
             var incoming = new List<EnumGeneratorMember>();
             base.CollectAllSources(settings, incoming, errors);
             if (errors.Count > 0) return;
@@ -99,16 +113,18 @@ namespace HAudio.Editor {
             if (errors.Count > 0) return;
 
             foreach (string message in sharedWarnings) HLogger.Warning(message);
-            var conflicts = AudioClipsMerge.FindConflicts(existing, replacedRegions, deduped, _LoadClipGuidsByCatalog());
-            if (!_TryConfirmConflicts(conflicts, out HashSet<string> approvedNames, out HashSet<string> declinedNames)) {
+            var conflicts = AudioClipsMerge.FindConflicts(existing, deduped, clipGuidsByCatalog);
+            if (!_TryConfirmConflicts(conflicts, out Dictionary<string, bool> approvalByName)) {
                 errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
                 return;
             }
 
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(existing, replacedRegions, deduped, approvedNames, declinedNames, sources, skipped, errors);
+            AudioClipsMerge.Merge(existing, replacedRegions, deduped, approvalByName, sources, skipped, errors);
             foreach (string message in skipped) HLogger.Warning(message);
-            foreach (string name in approvedNames) HLogger.Log($"[AudioClips] Updated to the new file or catalog (same value) :: {name}");
+            foreach (KeyValuePair<string, bool> decision in approvalByName) {
+                if (decision.Value) HLogger.Log($"[AudioClips] Updated to the new file or catalog (same value) :: {decision.Key}");
+            }
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -126,10 +142,8 @@ namespace HAudio.Editor {
         // 같은 이름의 다른 파일 (GUID 다름) 과 카탈로그 이동을 한 창에서 묻는다. 취소하면 false.
         private static bool _TryConfirmConflicts(
             List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming, bool IsDifferentFile)> conflicts,
-            out HashSet<string> approvedNames,
-            out HashSet<string> declinedNames) {
-            approvedNames = new HashSet<string>(StringComparer.Ordinal);
-            declinedNames = new HashSet<string>(StringComparer.Ordinal);
+            out Dictionary<string, bool> approvalByName) {
+            approvalByName = new Dictionary<string, bool>(StringComparer.Ordinal);
             if (conflicts.Count == 0) return true;
 
             var message = new StringBuilder();
@@ -147,8 +161,8 @@ namespace HAudio.Editor {
             int choice = EditorUtility.DisplayDialogComplex(CONFLICT_DIALOG_TITLE, message.ToString(), "모두 적용", "생성 취소", "모두 건너뜀");
             if (choice == DIALOG_CANCEL) return false;
 
-            HashSet<string> target = choice == DIALOG_OK ? approvedNames : declinedNames;
-            foreach (var (existing, _, _) in conflicts) target.Add(existing.RawName);
+            bool isApproved = choice == DIALOG_OK;
+            foreach (var (existing, _, _) in conflicts) approvalByName[existing.RawName] = isApproved;
             return true;
         }
 
@@ -163,17 +177,33 @@ namespace HAudio.Editor {
         }
 
         // 프로젝트의 모든 카탈로그 이름 -> 클립 GUID. 옛 region 의 카탈로그가 아직 그 클립을 가지는지 (공유) 본다.
-        private static Dictionary<string, ISet<string>> _LoadClipGuidsByCatalog() {
+        // 카탈로그 이름은 #region 키라 유일해야 한다. 목록의 카탈로그 이름이 겹치거나 앞뒤 공백 · '|' 가 있으면 에러.
+        private static Dictionary<string, ISet<string>> _LoadClipGuidsByCatalog(IReadOnlyList<AudioCatalogSO> listed, List<string> errors) {
             var guidsByCatalog = new Dictionary<string, ISet<string>>(StringComparer.Ordinal);
+            var pathByName = new Dictionary<string, string>(StringComparer.Ordinal);
+            var duplicatedNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (string catalogGuid in AssetDatabase.FindAssets(CATALOG_FILTER, new[] { CATALOG_SEARCH_ROOT })) {
-                var catalog = AssetDatabase.LoadAssetAtPath<AudioCatalogSO>(AssetDatabase.GUIDToAssetPath(catalogGuid));
+                string catalogPath = AssetDatabase.GUIDToAssetPath(catalogGuid);
+                var catalog = AssetDatabase.LoadAssetAtPath<AudioCatalogSO>(catalogPath);
                 if (catalog == null) continue;
 
+                if (!pathByName.TryAdd(catalog.name, catalogPath)) duplicatedNames.Add(catalog.name);
                 var clipGuids = new HashSet<string>(StringComparer.Ordinal);
                 foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                     if (entry != null && entry.EditorClip) clipGuids.Add(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(entry.EditorClip)));
                 }
                 guidsByCatalog[catalog.name] = clipGuids;
+            }
+
+            foreach (AudioCatalogSO catalog in listed) {
+                if (!catalog) continue;
+
+                if (duplicatedNames.Contains(catalog.name)) {
+                    errors.Add($"[AudioClips] Catalog name is used by more than one catalog. name={catalog.name}. The name is the enum #region key; rename one of the catalog assets.");
+                }
+                if (catalog.name != catalog.name.Trim() || catalog.name.IndexOf(EnumGeneratorMember.GROUP_SEPARATOR) >= 0) {
+                    errors.Add($"[AudioClips] Catalog name has leading or trailing spaces or '{EnumGeneratorMember.GROUP_SEPARATOR}'. name=\"{catalog.name}\". Rename the catalog asset.");
+                }
             }
             return guidsByCatalog;
         }
@@ -190,6 +220,18 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 검증 반영
+ *
+ * # 변경
+ * - CompareMembers 재정의: 카탈로그 region 이름 다음 값 순 (AudioClipsMerge.CompareForOutput). region 이 한 번만 열린다.
+ * - 저장된 엔트리 uid 가 이름 해시와 다르면 생성 에러 (Search 를 다시 하라는 안내). 값은 이름에서 계산한 값과 같아야 한다.
+ * - 카탈로그 이름이 프로젝트에서 겹치거나 앞뒤 공백 · '|' 가 있으면 생성 에러. 이름이 #region 키다.
+ * - 이동 판정에 목록 안 카탈로그도 포함 (FindConflicts 시그니처 변경). 승인 · 거절은 approvalByName 사전 하나로.
+ *
+ * # 이유
+ * - 리뷰어 3명 검증 (2026-12-04) 의 V1 · V2 · V3 · V5 와 컨벤션 (매개변수 상한). 사용자 승인.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 여러 카탈로그의 같은 클립 (공유)
  *
