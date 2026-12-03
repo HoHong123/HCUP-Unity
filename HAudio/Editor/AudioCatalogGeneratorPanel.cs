@@ -12,7 +12,8 @@
  * + SoundToolsWindow 의 "Catalog Generator" 탭이 Draw(owner) 를 부릅니다.
  *
  * 주의사항 ::
- * + 디렉토리 = 카탈로그입니다. 범위 겹침, 다른 카탈로그 소속 클립, 옛 번호 카탈로그는 Search 가 멈춥니다.
+ * + 디렉토리 = 카탈로그입니다. 범위 겹침과 옛 번호 카탈로그는 Search 가 멈춥니다. 다른 카탈로그에도 있는 클립은 경고만 합니다.
+ * + 참조가 끊긴 엔트리는 같은 이름의 클립에 다시 이어 번호를 유지합니다.
  * + 계산은 AudioCatalogSearch 가 합니다. 이 패널은 AssetDatabase 조회, 주소 검사, 카탈로그 쓰기, 화면만 맡습니다.
  * =========================================================
  */
@@ -46,7 +47,7 @@ namespace HAudio.Editor {
         const string CATALOG_SEARCH_ROOT = "Assets";
         const string CATALOG_FILE_SUFFIX = "ACSO.asset";
         const string RESOURCES_ROOT = "Assets/Resources/";
-        const string MISSING_CLIP_GUID_PREFIX = "missing:";
+        const string MISSING_FILE_LABEL = "(missing file)";
         const string UNDO_LABEL = "Search Audio Catalog";
         const string LOG_TAG = "[AudioCatalog]";
         const char PATH_SEPARATOR = '/';
@@ -192,6 +193,7 @@ namespace HAudio.Editor {
         private void _Search() {
             string folderPath = AssetDatabase.GetAssetPath(sourceFolder);
             var errors = new List<string>();
+            var warnings = new List<string>();
             var changes = new List<string>();
             logs.Add($"[Search] Start :: {folderPath}");
 
@@ -202,7 +204,7 @@ namespace HAudio.Editor {
 
             AudioCatalogSearch.ValidateOverlap(folderPath, _ToFolderList(others), errors);
             AudioCatalogSearch.ValidateNames(scanned.Select(item => (item.AssetPath, item.FileName)).ToList(), errors);
-            AudioCatalogSearch.ValidateForeignClips(scanned.Select(item => (item.ClipGuid, item.AssetPath)).ToList(), _ToEntryOwners(others), errors);
+            AudioCatalogSearch.FindForeignClips(scanned.Select(item => (item.ClipGuid, item.AssetPath)).ToList(), _ToEntryOwners(others), warnings);
             _ValidateAddresses(scanned, errors);
             if (target == null && !_IsFolder(outputFolder)) {
                 errors.Add($"{LOG_TAG} Output folder is empty. Set 'Output Folder (new)' to create the catalog for {folderPath}.");
@@ -242,6 +244,7 @@ namespace HAudio.Editor {
 
             logs.Add($"[Search] Done :: catalog={target.name}, catalogUid={catalogUid}, clips={numbered.Count}, changes={changes.Count}");
             logs.AddRange(changes.Count > 0 ? changes : new List<string> { "[Search] No changes." });
+            logs.AddRange(warnings);
             _Repaint();
         }
 
@@ -335,21 +338,17 @@ namespace HAudio.Editor {
             return owners;
         }
 
-        // 클립 파일이 지워진 엔트리는 GUID 를 알 수 없다. 자리표 GUID 로 넘겨 퇴역으로 처리되게 한다.
-        private static List<(string ClipGuid, int Uid, string AssetPath)> _ToExistingEntries(AudioCatalogSO target) {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath)>();
+        // 클립 참조가 끊긴 엔트리는 GUID 를 빈 문자열로 넘긴다. 같은 이름의 클립이 있으면 다시 이어지고, 없으면 퇴역한다.
+        private static List<(string ClipGuid, int Uid, string AssetPath, string Token)> _ToExistingEntries(AudioCatalogSO target) {
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)>();
             if (target == null) return existing;
 
-            for (int k = 0; k < target.Entries.Count; k++) {
-                AudioCatalogSO.Entry entry = target.Entries[k];
+            foreach (AudioCatalogSO.Entry entry in target.Entries) {
                 if (entry == null) continue;
 
                 string clipGuid = _ToClipGuid(entry);
-                bool isMissing = string.IsNullOrEmpty(clipGuid);
-                existing.Add((
-                    isMissing ? MISSING_CLIP_GUID_PREFIX + k : clipGuid,
-                    entry.Uid,
-                    isMissing ? $"(missing file) {entry.Token}" : AssetDatabase.GetAssetPath(entry.EditorClip)));
+                string assetPath = string.IsNullOrEmpty(clipGuid) ? $"{MISSING_FILE_LABEL} {entry.Token}" : AssetDatabase.GetAssetPath(entry.EditorClip);
+                existing.Add((clipGuid, entry.Uid, assetPath, entry.Token));
             }
             return existing;
         }
@@ -423,6 +422,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 다른 카탈로그 소속은 경고, 끊긴 참조는 재연결
+ *
+ * # 변경
+ * - 다른 카탈로그에도 있는 클립은 Search 를 멈추지 않고 로그에 경고한다 (AudioCatalogSearch.FindForeignClips).
+ * - 기존 엔트리를 token 과 함께 넘기고, 참조가 끊긴 엔트리는 GUID 를 빈 문자열로 넘긴다. 재연결은 AudioCatalogSearch 가 한다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 이미 만든 번호는 바꾸지 않는다. 카탈로그 사이 이동은 Generate 에서 사람이 정한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 디렉토리 = 카탈로그 Search 패널로 재작성
  *
