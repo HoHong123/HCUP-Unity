@@ -49,6 +49,8 @@ namespace HAudio.Editor {
         const string CATALOG_FILTER = "t:AudioCatalogSO";
         const string CATALOG_SEARCH_ROOT = "Assets";
         const string DEFAULT_CATALOG_SUFFIX = "ACSO";
+        const string REMOVAL_DIALOG_TITLE = "Audio Catalog - 엔트리 제거 확인";
+        const int REMOVAL_LIST_LIMIT = 15;
         const string ASSET_EXTENSION = ".asset";
         const float REMOVE_BUTTON_WIDTH = 22f;
         const float LIST_BUTTON_WIDTH = 110f;
@@ -258,14 +260,23 @@ namespace HAudio.Editor {
             AudioCatalogSearch.ValidateNames(scanned.Select(item => (item.AssetPath, item.FileName)).ToList(), errors);
             AudioCatalogSearch.ValidateUids(scanned.Select(item => (item.FileName, AudioCatalogSearch.ToUid(item.FileName))).ToList(), errors);
             AudioCatalogSearch.FindForeignNames(scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), _ToCatalogByName(others), warnings);
-            _ValidateAddresses(scanned, errors);
+            _ValidateAddresses(scanned, errors, warnings);
+            _ValidateCatalogName(target != null ? target.name : newCatalogName.Trim(), others, errors);
             if (target == null) _ValidateNewCatalog(errors);
             if (errors.Count > 0) {
                 _ReportFailure(errors);
                 return;
             }
 
-            AudioCatalogSearch.Diff(_ToPreviousEntries(target), scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), changes);
+            List<(string Name, string AssetPath)> previous = _ToPreviousEntries(target);
+            List<(string Name, string AssetPath)> current = scanned.Select(item => (item.FileName, item.AssetPath)).ToList();
+            if (!_ConfirmRemovals(AudioCatalogSearch.FindRemovedNames(previous, current))) {
+                logs.Add("[Search] Cancelled :: the catalog was not changed.");
+                _Repaint();
+                return;
+            }
+
+            AudioCatalogSearch.Diff(previous, current, changes);
             if (target == null && !_TryCreateCatalog(out target, errors)) {
                 _ReportFailure(errors);
                 return;
@@ -298,14 +309,20 @@ namespace HAudio.Editor {
         }
 
         // 클립은 파일 이름으로 로드한다. 명시 등록된 주소만 본다 (폴더 등록의 암시 항목은 경로 주소라 제외).
-        private void _ValidateAddresses(IReadOnlyList<(string ClipGuid, string AssetPath, string FileName)> scanned, List<string> errors) {
+        private void _ValidateAddresses(
+            IReadOnlyList<(string ClipGuid, string AssetPath, string FileName)> scanned, List<string> errors, List<string> warnings) {
 #if HCUP_ADDRESSABLES
             AddressableAssetSettings addressables = AddressableAssetSettingsDefaultObject.Settings;
             if (addressables == null) return;
 
             foreach ((string clipGuid, string assetPath, string fileName) in scanned) {
                 AddressableAssetEntry entry = addressables.FindAssetEntry(clipGuid);
-                if (entry == null || entry.address == fileName) continue;
+                if (entry == null) {
+                    warnings.Add($"{LOG_TAG} Clip is not an explicit Addressables entry. path={assetPath}. " +
+                                 "In Addressable load mode it loads by the file name, so add it to a group with the address set to the file name.");
+                    continue;
+                }
+                if (entry.address == fileName) continue;
 
                 errors.Add($"{LOG_TAG} Addressable address differs from the file name. path={assetPath}, address={entry.address}, expected={fileName}. " +
                            "Set the address to the file name; the clip loads by file name.");
@@ -316,10 +333,37 @@ namespace HAudio.Editor {
         // 새 카탈로그 이름은 #region 이름이 된다. region 단계 구분 문자는 쓸 수 없다.
         private void _ValidateNewCatalog(List<string> errors) {
             if (!_IsFolder(outputFolder)) errors.Add($"{LOG_TAG} Output folder is empty. Set 'Output Folder (new)' to create a catalog.");
-            if (string.IsNullOrWhiteSpace(newCatalogName)) errors.Add($"{LOG_TAG} New catalog name is empty. Set 'New Catalog Name'.");
-            else if (newCatalogName.IndexOf(EnumGeneratorMember.GROUP_SEPARATOR) >= 0) {
-                errors.Add($"{LOG_TAG} New catalog name contains '{EnumGeneratorMember.GROUP_SEPARATOR}'. name={newCatalogName}. Remove it; the name becomes the enum #region label.");
+            if (string.IsNullOrWhiteSpace(newCatalogName)) {
+                errors.Add($"{LOG_TAG} New catalog name is empty. Set 'New Catalog Name'.");
+                return;
             }
+            if (newCatalogName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) {
+                errors.Add($"{LOG_TAG} New catalog name has characters a file name cannot use. name={newCatalogName}. Use letters, digits and '_'.");
+            }
+        }
+
+        // 카탈로그 이름은 열거형 #region 키다. 프로젝트에서 유일해야 하고, 앞뒤 공백과 region 구분 문자를 쓸 수 없다.
+        private static void _ValidateCatalogName(string name, IEnumerable<AudioCatalogSO> others, List<string> errors) {
+            if (string.IsNullOrEmpty(name)) return;
+
+            if (others.Any(item => item.name == name)) {
+                errors.Add($"{LOG_TAG} Another catalog already uses this name. name={name}. The name is the enum #region key; pick a unique name.");
+            }
+            if (name.IndexOf(EnumGeneratorMember.GROUP_SEPARATOR) >= 0) {
+                errors.Add($"{LOG_TAG} Catalog name contains '{EnumGeneratorMember.GROUP_SEPARATOR}'. name={name}. Remove it; the name becomes the enum #region label.");
+            }
+        }
+
+        // 기존 엔트리가 빠지면 쓰기 전에 묻는다. 오래된 목록이나 빠뜨린 폴더로 덮어쓰는 실수를 막는다.
+        private static bool _ConfirmRemovals(List<string> removedNames) {
+            if (removedNames.Count == 0) return true;
+
+            var message = new StringBuilder();
+            message.AppendLine($"이번 Search 로 카탈로그에서 {removedNames.Count}개 엔트리가 빠집니다. 열거형을 다시 생성하면 그 멤버도 빠집니다.");
+            message.AppendLine();
+            foreach (string name in removedNames.Take(REMOVAL_LIST_LIMIT)) message.AppendLine(name);
+            if (removedNames.Count > REMOVAL_LIST_LIMIT) message.AppendLine($"... 외 {removedNames.Count - REMOVAL_LIST_LIMIT}개");
+            return EditorUtility.DisplayDialog(REMOVAL_DIALOG_TITLE, message.ToString(), "진행", "취소");
         }
 
         private bool _TryCreateCatalog(out AudioCatalogSO created, List<string> errors) {
@@ -332,6 +376,13 @@ namespace HAudio.Editor {
 
             created = ScriptableObject.CreateInstance<AudioCatalogSO>();
             AssetDatabase.CreateAsset(created, assetPath);
+            if (!AssetDatabase.Contains(created)) {
+                errors.Add($"{LOG_TAG} Could not create the catalog asset. path={assetPath}. Check the name and the output folder.");
+                UnityEngine.Object.DestroyImmediate(created);
+                created = null;
+                return false;
+            }
+
             logs.Add($"[Search] Created :: {assetPath}");
             return true;
         }
@@ -468,6 +519,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 검증 반영
+ *
+ * # 변경
+ * - 기존 엔트리가 빠지면 쓰기 전에 확인 창 (진행 / 취소).
+ * - 카탈로그 이름은 프로젝트에서 유일해야 하고 '|' 를 쓸 수 없다. 새 이름의 파일 이름 금지 문자도 막는다.
+ * - Addressables 에 명시 등록되지 않은 클립은 경고. 새 카탈로그 생성 실패 (AssetDatabase.Contains) 를 확인한다.
+ *
+ * # 이유
+ * - 리뷰어 3명 검증 (2026-12-04) 의 V2 · V4 · V8 · V9. 사용자 승인.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 Source Folders 목록, 편집 중 카탈로그 고정
  *
