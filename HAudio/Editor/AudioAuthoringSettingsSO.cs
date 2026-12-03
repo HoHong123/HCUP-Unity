@@ -6,7 +6,6 @@
  * 주요 기능 ::
  * 1. enum 생성 대상 카탈로그 목록. 생성기와 인스펙터 드롭다운이 이 목록 하나를 본다.
  * 2. enum 출력 위치·네임스페이스·타입명.
- * 3. 오디오 UID 기록 (uidRoots). 루트 폴더, 접두, 클립 발급 기록.
  *
  * 사용법 ::
  * Project 창 우클릭 → Create → HCUP/Audio/Audio Authoring Settings.
@@ -23,7 +22,6 @@
  * =========================================================
  */
 
-using System.Collections.Generic;
 using HAudio.Core;
 using HUtil.Editor.EnumGenerator;
 using UnityEngine;
@@ -38,12 +36,6 @@ namespace HAudio.Editor {
         const string LOG_TAG = "AudioAuthoring";
         #endregion
 
-        #region Fields
-        // UID 기록. 루트 폴더, 접두, 클립 발급 기록. AudioUidAllocator 가 갱신한다.
-        [SerializeField]
-        List<AudioUidRootRecord> uidRoots = new List<AudioUidRootRecord>();
-        #endregion
-
         #region Constructors
         public AudioAuthoringSettingsSO() : base(DEFAULT_ENUM_TYPE_NAME) { }
         #endregion
@@ -52,10 +44,6 @@ namespace HAudio.Editor {
         /// <summary> 프로젝트의 설정 에셋. 없으면 null. 2개 이상이면 경고 후 첫 번째. </summary>
         public static AudioAuthoringSettingsSO Find() => FindFirst<AudioAuthoringSettingsSO>(LOG_TAG);
         #endregion
-
-        #region Public - Uid
-        public List<AudioUidRootRecord> UidRoots => uidRoots;
-        #endregion
     }
 }
 #endif
@@ -63,6 +51,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 오디오 UID 기록 필드 제거
+ *
+ * # 변경
+ * - uidRoots 와 UidRoots 를 지웠다 (필드에 붙어 있던 HTitle 포함).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): UID 는 카탈로그 SO 가 정본이다. 원장 코드는 삭제 승인을 받아 지운다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 오디오 UID 기록 필드 추가
  *
