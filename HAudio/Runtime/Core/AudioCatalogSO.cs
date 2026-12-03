@@ -76,9 +76,12 @@ namespace HAudio.Core {
         [SerializeField]
         List<Entry> entries = new();
 #if UNITY_EDITOR
-        // 이 카탈로그가 모으는 디렉토리 (하위 포함). 에디터 전용.
+        // 이 카탈로그가 모으는 디렉토리 (하위 포함). 없어도 된다. 에디터 전용.
         [SerializeField]
         DefaultAsset sourceFolder;
+        // 디렉토리 밖에서 더하는 클립. 여러 카탈로그가 같은 클립을 함께 쓸 수 있다. 에디터 전용.
+        [SerializeField]
+        List<AudioClip> extraClips = new();
 #endif
 
         Dictionary<string, Entry> entryMap;
@@ -88,6 +91,7 @@ namespace HAudio.Core {
         public IReadOnlyList<Entry> Entries => entries;
 #if UNITY_EDITOR
         public DefaultAsset SourceFolder => sourceFolder;
+        public IReadOnlyList<AudioClip> ExtraClips => extraClips;
 #endif
         #endregion
 
@@ -209,6 +213,14 @@ namespace HAudio.Core {
 
         /// <summary> 이 카탈로그가 모으는 디렉토리를 기록한다. </summary>
         public void EditorSetSourceFolder(DefaultAsset folder) => sourceFolder = folder;
+
+        /// <summary> 디렉토리 밖에서 더하는 클립 목록을 기록한다. 빈 칸은 뺀다. </summary>
+        public void EditorSetExtraClips(IEnumerable<AudioClip> clips) {
+            extraClips.Clear();
+            foreach (AudioClip clip in clips) {
+                if (clip) extraClips.Add(clip);
+            }
+        }
 
         [ContextMenu("Editor/Update Token And Path From Clips")]
         public void EditorUpdateTokenAndPathFromClips() {
@@ -347,6 +359,15 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 Extra Clips 추가
+ *
+ * # 변경
+ * - 에디터 전용 extraClips (디렉토리 밖 클립 목록) 와 ExtraClips, EditorSetExtraClips 를 추가했다. sourceFolder 는 없어도 된다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 여러 카탈로그가 같은 클립을 쓸 수 있다 (몬스터 공통 공격음). 폴더 전체가 아닌 특정 파일만 필요할 수 있다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 카탈로그 UID 제거, uid 는 token 해시
  *
