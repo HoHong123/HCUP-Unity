@@ -23,6 +23,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security;
 using System.Text.RegularExpressions;
 using HUtil.Editor.EnumGenerator;
 
@@ -39,8 +40,8 @@ namespace HAudio.Editor {
         #endregion
 
         #region Public - Source Format
-        /// <summary> 생성 파일 summary 문구. "경로 | guid=클립GUID". </summary>
-        public static string FormatSource(string assetPath, string clipGuid) => assetPath + GUID_SEPARATOR + clipGuid;
+        /// <summary> 생성 파일 summary 문구. "경로 | guid=클립GUID". XML 주석이라 경로의 &amp; &lt; &gt; 를 이스케이프한다. </summary>
+        public static string FormatSource(string assetPath, string clipGuid) => SecurityElement.Escape(assetPath) + GUID_SEPARATOR + clipGuid;
 
         /// <summary> summary 의 클립 GUID. 없으면 빈 문자열 (옛 형식). </summary>
         public static string ToGuid(EnumGeneratorMember member) {
@@ -48,10 +49,17 @@ namespace HAudio.Editor {
             return separator < 0 ? string.Empty : member.Source.Substring(separator + GUID_SEPARATOR.Length);
         }
 
-        /// <summary> summary 의 경로 부분. GUID 가 없으면 summary 전체. </summary>
+        /// <summary> summary 의 경로 부분 (이스케이프를 푼 값). GUID 가 없으면 summary 전체. </summary>
         public static string ToPath(EnumGeneratorMember member) {
             int separator = member.Source.LastIndexOf(GUID_SEPARATOR, StringComparison.Ordinal);
-            return separator < 0 ? member.Source : member.Source.Substring(0, separator);
+            string escaped = separator < 0 ? member.Source : member.Source.Substring(0, separator);
+            return escaped.Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Replace("&apos;", "'").Replace("&amp;", "&");
+        }
+
+        /// <summary> 생성 파일 순서. 카탈로그 region 이름 (옛 멤버 먼저) 다음 값. 한 region 이 한 번만 열린다. </summary>
+        public static int CompareForOutput(EnumGeneratorMember left, EnumGeneratorMember right) {
+            int byRegion = string.CompareOrdinal(ToRegion(left), ToRegion(right));
+            return byRegion != 0 ? byRegion : left.Value.CompareTo(right.Value);
         }
 
         /// <summary> 멤버가 속한 카탈로그 region 이름. region 이 없으면 빈 문자열 (옛 멤버). </summary>
@@ -139,7 +147,6 @@ namespace HAudio.Editor {
         /// </summary>
         public static List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming, bool IsDifferentFile)> FindConflicts(
             IReadOnlyList<EnumGeneratorMember> existing,
-            ISet<string> replacedRegions,
             IReadOnlyList<EnumGeneratorMember> incoming,
             IReadOnlyDictionary<string, ISet<string>> clipGuidsByCatalog) {
             var existingByName = new Dictionary<string, EnumGeneratorMember>(StringComparer.Ordinal);
@@ -157,7 +164,7 @@ namespace HAudio.Editor {
                 }
 
                 string oldRegion = ToRegion(old);
-                if (oldRegion == ToRegion(member) || replacedRegions.Contains(oldRegion)) continue;
+                if (oldRegion == ToRegion(member)) continue;
 
                 bool isShared = clipGuidsByCatalog.TryGetValue(oldRegion, out ISet<string> guids) && guids.Contains(ToGuid(member));
                 if (!isShared) conflicts.Add((old, member, false));
@@ -168,15 +175,14 @@ namespace HAudio.Editor {
 
         #region Public - Merge
         /// <summary>
-        /// 고른 region 의 기존 멤버를 버리고 incoming 을 넣는다. approvedNames 는 새 멤버로, declinedNames 는 기존 멤버로 남긴다.
+        /// 고른 region 의 기존 멤버를 버리고 incoming 을 넣는다. approvalByName: true = 새 멤버로, false = 기존 멤버 유지 (고른 region 이어도).
         /// 그 밖에 이름이 겹치는 incoming 은 skipped 에, 다른 이름이 같은 값이면 errors 에 남긴다.
         /// </summary>
         public static void Merge(
             IReadOnlyList<EnumGeneratorMember> existing,
             ISet<string> replacedRegions,
             IReadOnlyList<EnumGeneratorMember> incoming,
-            ISet<string> approvedNames,
-            ISet<string> declinedNames,
+            IReadOnlyDictionary<string, bool> approvalByName,
             List<EnumGeneratorMember> result,
             List<string> skipped,
             List<string> errors) {
@@ -184,9 +190,9 @@ namespace HAudio.Editor {
             var valueOwners = new Dictionary<long, EnumGeneratorMember>();
 
             foreach (EnumGeneratorMember member in existing) {
-                bool isDeclined = declinedNames.Contains(member.RawName);
-                if (replacedRegions.Contains(ToRegion(member)) && !isDeclined) continue;
-                if (approvedNames.Contains(member.RawName)) continue;
+                bool hasDecision = approvalByName.TryGetValue(member.RawName, out bool isApproved);
+                if (hasDecision && isApproved) continue;
+                if (!hasDecision && replacedRegions.Contains(ToRegion(member))) continue;
 
                 result.Add(member);
                 nameOwners[member.RawName] = member;
@@ -195,7 +201,8 @@ namespace HAudio.Editor {
 
             foreach (EnumGeneratorMember member in incoming) {
                 if (nameOwners.TryGetValue(member.RawName, out EnumGeneratorMember nameOwner)) {
-                    skipped.Add(_ToSkipMessage(member, nameOwner, declinedNames.Contains(member.RawName)));
+                    bool isDeclined = approvalByName.TryGetValue(member.RawName, out bool isApproved) && !isApproved;
+                    skipped.Add(isDeclined ? _ToDeclinedMessage(member, nameOwner) : _ToDuplicateMessage(member, nameOwner));
                     continue;
                 }
 
@@ -212,12 +219,13 @@ namespace HAudio.Editor {
         #endregion
 
         #region Private
-        private static string _ToSkipMessage(EnumGeneratorMember incoming, EnumGeneratorMember kept, bool isDeclined) {
-            if (ToRegion(kept).Length > 0 && ToGuid(kept) == ToGuid(incoming)) {
-                return $"{LOG_TAG} Shared clip kept in its first region. name={incoming.RawName}, region={ToRegion(kept)}, also in={ToRegion(incoming)}.";
-            }
-            if (isDeclined) return $"{LOG_TAG} Kept the existing member (declined). name={incoming.RawName}, kept={kept.Source}, skipped={incoming.Source}.";
+        private static string _ToDeclinedMessage(EnumGeneratorMember incoming, EnumGeneratorMember kept) =>
+            $"{LOG_TAG} Kept the existing member (declined). name={incoming.RawName}, kept={kept.Source}, skipped={incoming.Source}.";
+
+        // 남은 기존 멤버의 종류 (공유 / 옛 멤버 / 그 밖) 에 따라 문구를 고른다.
+        private static string _ToDuplicateMessage(EnumGeneratorMember incoming, EnumGeneratorMember kept) {
             if (ToRegion(kept).Length == 0) return $"{LOG_TAG} Legacy member kept. name={incoming.RawName}, legacy value={kept.Value}, skipped={incoming.Source}. It changes during the one-time migration.";
+            if (ToGuid(kept) == ToGuid(incoming)) return $"{LOG_TAG} Shared clip kept in its first region. name={incoming.RawName}, region={ToRegion(kept)}, also in={ToRegion(incoming)}.";
             return $"{LOG_TAG} Duplicate name skipped. name={incoming.RawName}, kept={kept.Source}, skipped={incoming.Source}.";
         }
         #endregion
@@ -227,6 +235,18 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 검증 반영
+ *
+ * # 변경
+ * - CompareForOutput 추가: region 이름 다음 값 순. 값 (해시) 순만으로는 카탈로그가 섞여 #region 이 조각났다.
+ * - FindConflicts 에서 replacedRegions 인자를 뺐다. 목록 안 두 카탈로그 사이 이동도 묻는다 (옛 카탈로그가 아직 가지면 공유).
+ * - Merge 의 승인 · 거절 목록 둘을 approvalByName 사전 하나로 합쳤다 (매개변수 상한 7). 건너뜀 문구 함수를 flag 없이 둘로 나눴다.
+ * - FormatSource 가 경로의 & < > 를 이스케이프한다 (XML 주석 경고 CS1570). ToPath 는 풀어서 돌려준다.
+ *
+ * # 이유
+ * - 리뷰어 3명 검증 (2026-12-04) 과 컨벤션 검사 결과. 사용자 승인.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 여러 카탈로그의 같은 클립 (공유)
  *
