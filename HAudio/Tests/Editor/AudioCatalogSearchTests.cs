@@ -5,7 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + UID: 이름의 해시 (결정성 · 양수 · 대소문자 구분), 해시 겹침과 0 검사.
- * + 검사: 이름 (식별자 · 예약어 · 대소문자 중복), 범위 겹침. 다른 카탈로그 소속은 경고.
+ * + 검사: 이름 (식별자 · 예약어 · 같은 이름, 대소문자 구분), 범위 겹침. 다른 카탈로그 소속은 경고.
  * + 변경 로그: 추가 · 제거 · 경로 변경.
  *
  * 주의사항 ::
@@ -15,6 +15,7 @@
 #endif
 
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 
 namespace HAudio.Editor.Tests {
@@ -67,13 +68,21 @@ namespace HAudio.Editor.Tests {
         }
 
         [Test]
-        public void CaseOnlyDuplicate_Errors_KoreanAllowed() {
+        public void CaseOnlyDifference_IsAllowed_KoreanAllowed() {
             var clips = new List<(string AssetPath, string FileName)> { ("A/bgm_lobby.wav", "bgm_lobby"), ("B/BGM_Lobby.wav", "BGM_Lobby"), ("A/버튼선택.mp3", "버튼선택") };
 
             AudioCatalogSearch.ValidateNames(clips, errors);
 
-            Assert.AreEqual(1, errors.Count);
-            StringAssert.Contains("Duplicate audio file name", errors[0]);
+            Assert.IsEmpty(errors);
+        }
+
+        [Test]
+        public void SameNameInTwoSubfolders_Errors() {
+            var clips = new List<(string AssetPath, string FileName)> { ("A/Click.wav", "Click"), ("B/Click.wav", "Click") };
+
+            AudioCatalogSearch.ValidateNames(clips, errors);
+
+            StringAssert.Contains("Duplicate audio file name", errors.Single());
         }
 
         [TestCase("Assets/Audio", "Assets/Audio/SFX")]
@@ -135,6 +144,12 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 대소문자 구분
+ *
+ * # 변경
+ * - 대소문자만 다른 이름은 허용, 정확히 같은 이름은 에러로 테스트를 바꿨다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 이름 해시 UID 로 다시 씀
  *
