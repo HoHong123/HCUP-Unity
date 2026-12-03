@@ -5,7 +5,8 @@
  *
  * 특징 / 지원기능 ::
  * + Parse: 이미 생성된 열거형 파일에서 멤버 (이름, 값, summary, #region) 를 되살립니다. summary 에 클립 GUID 가 있습니다.
- * + 충돌 찾기: 기존 열거형에 같은 이름이 있을 때 GUID 가 다르면 "다른 파일", GUID 가 같고 region 이 다르면 "이동" 입니다.
+ * + 공유: 여러 카탈로그가 같은 클립 (같은 GUID) 을 가지면 멤버 하나만 두고 경고합니다. 처음 들어간 region 을 유지합니다.
+ * + 충돌 찾기: 기존 열거형에 같은 이름이 있을 때 GUID 가 다르면 "다른 파일", GUID 가 같고 옛 카탈로그에서 빠졌으면 "이동" 입니다.
  * + Merge: 고른 카탈로그 region 만 새로 쓰고 나머지는 둡니다. 사람이 승인한 이름은 새 멤버로, 거절한 이름은 기존 멤버로 둡니다.
  *
  * 주의사항 ::
@@ -97,14 +98,35 @@ namespace HAudio.Editor {
         }
         #endregion
 
-        #region Public - Validate
-        /// <summary> 이번에 고른 카탈로그들 안에서 같은 이름이 2개 이상이면 에러. 모든 경로를 남긴다. </summary>
-        public static void ValidateIncomingNames(IReadOnlyList<EnumGeneratorMember> incoming, List<string> errors) {
+        #region Public - Shared
+        /// <summary>
+        /// 고른 카탈로그들의 원본에서 같은 이름을 하나로 줄인다. 같은 GUID 면 공유라 경고 후 하나만 남기고, 다른 GUID 면 에러다.
+        /// 남길 region: 기존 열거형의 region 이 후보 안에 있으면 그것, 없으면 목록 순서상 첫 카탈로그.
+        /// </summary>
+        public static void DedupeShared(
+            IReadOnlyList<EnumGeneratorMember> incoming,
+            IReadOnlyDictionary<string, string> existingRegionByName,
+            List<EnumGeneratorMember> deduped,
+            List<string> warnings,
+            List<string> errors) {
             foreach (IGrouping<string, EnumGeneratorMember> group in incoming.GroupBy(member => member.RawName, StringComparer.Ordinal)) {
-                if (group.Count() < 2) continue;
+                List<EnumGeneratorMember> members = group.ToList();
+                if (members.Count == 1) {
+                    deduped.Add(members[0]);
+                    continue;
+                }
 
-                string places = string.Join(", ", group.Select(member => $"{ToRegion(member)}:{member.Source}"));
-                errors.Add($"{LOG_TAG} Same name in more than one listed catalog. name={group.Key}, places={places}. Rename the files or remove one catalog from the list.");
+                string places = string.Join(", ", members.Select(member => $"{ToRegion(member)}:{ToPath(member)}"));
+                if (members.Select(ToGuid).Distinct(StringComparer.Ordinal).Count() > 1) {
+                    errors.Add($"{LOG_TAG} Same name, different files in the listed catalogs. name={group.Key}, places={places}. Rename one of the files.");
+                    continue;
+                }
+
+                existingRegionByName.TryGetValue(group.Key, out string existingRegion);
+                int keptIndex = members.FindIndex(member => ToRegion(member) == existingRegion);
+                EnumGeneratorMember kept = members[keptIndex < 0 ? 0 : keptIndex];
+                deduped.Add(kept);
+                warnings.Add($"{LOG_TAG} Shared clip. name={group.Key}, region={ToRegion(kept)}, catalogs={string.Join(", ", members.Select(ToRegion))}.");
             }
         }
         #endregion
@@ -112,10 +134,14 @@ namespace HAudio.Editor {
         #region Public - Conflict
         /// <summary>
         /// 기존 열거형에 같은 이름 (대소문자 구분) 이 있는 incoming 을 찾는다. 옛 멤버 (region 없음) 는 제외한다.
-        /// IsDifferentFile = GUID 가 다름 (다른 파일 또는 GUID 재발급). 아니면 GUID 같고 다른 카탈로그 region (이동).
+        /// IsDifferentFile = GUID 가 다름 (다른 파일 또는 GUID 재발급). 아니면 GUID 같고 옛 카탈로그에서 빠짐 (이동).
+        /// 옛 카탈로그가 아직 같은 GUID 를 가지고 있으면 공유라 충돌이 아니다. clipGuidsByCatalog = 프로젝트의 카탈로그 이름 -> 클립 GUID.
         /// </summary>
         public static List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming, bool IsDifferentFile)> FindConflicts(
-            IReadOnlyList<EnumGeneratorMember> existing, ISet<string> replacedRegions, IReadOnlyList<EnumGeneratorMember> incoming) {
+            IReadOnlyList<EnumGeneratorMember> existing,
+            ISet<string> replacedRegions,
+            IReadOnlyList<EnumGeneratorMember> incoming,
+            IReadOnlyDictionary<string, ISet<string>> clipGuidsByCatalog) {
             var existingByName = new Dictionary<string, EnumGeneratorMember>(StringComparer.Ordinal);
             foreach (EnumGeneratorMember member in existing) {
                 if (ToRegion(member).Length > 0) existingByName[member.RawName] = member;
@@ -131,7 +157,10 @@ namespace HAudio.Editor {
                 }
 
                 string oldRegion = ToRegion(old);
-                if (oldRegion != ToRegion(member) && !replacedRegions.Contains(oldRegion)) conflicts.Add((old, member, false));
+                if (oldRegion == ToRegion(member) || replacedRegions.Contains(oldRegion)) continue;
+
+                bool isShared = clipGuidsByCatalog.TryGetValue(oldRegion, out ISet<string> guids) && guids.Contains(ToGuid(member));
+                if (!isShared) conflicts.Add((old, member, false));
             }
             return conflicts;
         }
@@ -184,6 +213,9 @@ namespace HAudio.Editor {
 
         #region Private
         private static string _ToSkipMessage(EnumGeneratorMember incoming, EnumGeneratorMember kept, bool isDeclined) {
+            if (ToRegion(kept).Length > 0 && ToGuid(kept) == ToGuid(incoming)) {
+                return $"{LOG_TAG} Shared clip kept in its first region. name={incoming.RawName}, region={ToRegion(kept)}, also in={ToRegion(incoming)}.";
+            }
             if (isDeclined) return $"{LOG_TAG} Kept the existing member (declined). name={incoming.RawName}, kept={kept.Source}, skipped={incoming.Source}.";
             if (ToRegion(kept).Length == 0) return $"{LOG_TAG} Legacy member kept. name={incoming.RawName}, legacy value={kept.Value}, skipped={incoming.Source}. It changes during the one-time migration.";
             return $"{LOG_TAG} Duplicate name skipped. name={incoming.RawName}, kept={kept.Source}, skipped={incoming.Source}.";
@@ -195,6 +227,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 여러 카탈로그의 같은 클립 (공유)
+ *
+ * # 변경
+ * - ValidateIncomingNames 를 DedupeShared 로 바꿨다. 같은 이름 · 같은 GUID 는 공유 경고 후 하나만 남기고 (기존 region 우선, 없으면 목록 순서), 다른 GUID 는 에러.
+ * - FindConflicts 가 프로젝트 카탈로그의 GUID 를 받아, 옛 카탈로그가 아직 그 클립을 가지면 이동이 아니라 공유로 본다.
+ * - 공유로 건너뛴 원본은 "Shared clip kept in its first region" 으로 남긴다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 여러 카탈로그가 같은 클립을 쓰는 것은 정상이다 (몬스터 공통 공격음). 오류가 아니라 경고. 처음 들어간 region 을 유지한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 GUID 판별 · 대소문자 구분
  *
