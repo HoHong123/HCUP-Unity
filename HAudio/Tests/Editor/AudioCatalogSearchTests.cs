@@ -36,6 +36,14 @@ namespace HAudio.Editor.Tests {
             Assert.That(first, Is.GreaterThan(0));
         }
 
+        // 해시 함수가 바뀌면 저장된 모든 값이 바뀐다. 고정값으로 함수를 묶어 둔다.
+        [TestCase("BGM_Lobby", 1822645690)]
+        [TestCase("Click", 37362191)]
+        [TestCase("버튼선택", 421613326)]
+        public void Uid_MatchesGoldenValue(string name, int expected) {
+            Assert.AreEqual(expected, AudioCatalogSearch.ToUid(name));
+        }
+
         [Test]
         public void Uid_DiffersByCase() {
             Assert.AreNotEqual(AudioCatalogSearch.ToUid("BGM_Lobby"), AudioCatalogSearch.ToUid("bgm_lobby"));
@@ -129,6 +137,14 @@ namespace HAudio.Editor.Tests {
         }
 
         [Test]
+        public void FindRemovedNames_ListsOnlyMissingNames() {
+            var previous = new List<(string Name, string AssetPath)> { ("Keep", "A/Keep.wav"), ("Gone", "A/Gone.wav") };
+            var current = new List<(string Name, string AssetPath)> { ("Keep", "B/Keep.wav"), ("New", "A/New.wav") };
+
+            CollectionAssert.AreEqual(new[] { "Gone" }, AudioCatalogSearch.FindRemovedNames(previous, current));
+        }
+
+        [Test]
         public void Diff_NoChanges_IsEmpty() {
             var same = new List<(string Name, string AssetPath)> { ("Keep", "A/Keep.wav") };
             var changes = new List<string>();
@@ -144,6 +160,12 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 해시 고정값 · 빠질 이름 테스트
+ *
+ * # 변경
+ * - ToUid 고정값 3개 (리뷰 V7), FindRemovedNames 테스트를 더했다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 대소문자 구분
  *
