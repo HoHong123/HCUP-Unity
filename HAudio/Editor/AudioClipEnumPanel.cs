@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEditor;
 using HAudio.Core;
 using HDiagnosis.Logger;
 using HUtil.Editor.EnumGenerator;
@@ -36,6 +39,11 @@ namespace HAudio.Editor {
         const string AUDIO_PLAY_TYPE_NAME = "AudioPlay";
         // EnumGeneratorCore 가 쓰는 파일 확장자와 같아야 한다.
         const string GENERATED_FILE_SUFFIX = ".g.cs";
+        const string MOVE_DIALOG_TITLE = "AudioClips - 카탈로그 이동 확인";
+        const int MOVE_LIST_LIMIT = 15;
+        // DisplayDialogComplex 반환값: 0 = ok, 1 = cancel, 2 = alt.
+        const int DIALOG_OK = 0;
+        const int DIALOG_CANCEL = 1;
 
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
@@ -87,9 +95,17 @@ namespace HAudio.Editor {
                 if (catalog) replacedCatalogUids.Add(catalog.CatalogUid);
             }
 
+            List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
+            var candidates = AudioClipsMerge.FindMoveCandidates(existing, replacedCatalogUids, incoming);
+            if (!_TryConfirmMoves(candidates, out HashSet<string> movedNames)) {
+                errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
+                return;
+            }
+
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(_ReadExistingMembers(settings), replacedCatalogUids, incoming, sources, skipped);
+            AudioClipsMerge.Merge(existing, replacedCatalogUids, incoming, movedNames, sources, skipped);
             foreach (string message in skipped) HLogger.Warning(message);
+            foreach (string name in movedNames) HLogger.Log($"[AudioClips] Moved to another catalog region with a new uid :: {name}");
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -104,6 +120,29 @@ namespace HAudio.Editor {
         #endregion
 
         #region Private
+        // 같은 이름이 다른 카탈로그 region 에 있으면 옮길지 묻는다. 취소하면 false.
+        private static bool _TryConfirmMoves(
+            List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming)> candidates, out HashSet<string> movedNames) {
+            movedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (candidates.Count == 0) return true;
+
+            var message = new StringBuilder();
+            message.AppendLine($"같은 이름이 다른 카탈로그 region 에 이미 있습니다 ({candidates.Count}개).");
+            message.AppendLine("옮기면 기존 멤버를 빼고 새 region · 새 번호로 넣습니다. 옛 번호로 저장된 참조는 끊어집니다.");
+            message.AppendLine();
+            foreach (var (existing, incoming) in candidates.Take(MOVE_LIST_LIMIT)) {
+                message.AppendLine($"{existing.RawName} : {existing.Value} -> {incoming.Value}");
+            }
+            if (candidates.Count > MOVE_LIST_LIMIT) message.AppendLine($"... 외 {candidates.Count - MOVE_LIST_LIMIT}개");
+
+            int choice = EditorUtility.DisplayDialogComplex(MOVE_DIALOG_TITLE, message.ToString(), "모두 옮김", "생성 취소", "모두 건너뜀");
+            if (choice == DIALOG_CANCEL) return false;
+            if (choice == DIALOG_OK) {
+                foreach (var (existing, _) in candidates) movedNames.Add(existing.RawName);
+            }
+            return true;
+        }
+
         private static List<EnumGeneratorMember> _ReadExistingMembers(AudioAuthoringSettingsSO settings) {
             string path = Path.Combine(settings.OutputFolderPath, settings.EnumTypeName + GENERATED_FILE_SUFFIX);
             return File.Exists(path) ? AudioClipsMerge.Parse(File.ReadAllText(path)) : new List<EnumGeneratorMember>();
@@ -116,6 +155,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 카탈로그 사이 이동 확인
+ *
+ * # 변경
+ * - Generate 전에 AudioClipsMerge.FindMoveCandidates 로 다른 region 의 같은 이름을 찾고, 있으면 묻는다 (모두 옮김 / 생성 취소 / 모두 건너뜀).
+ * - 옮김은 기존 멤버를 빼고 새 region · 새 번호로 넣는다. 취소면 아무것도 쓰지 않는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): GUID 는 절대 번호가 아니다. 의도한 이동이면 사람이 승인해 기존 데이터를 바꾼다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 카탈로그 기반 덧붙이기 생성
  *
