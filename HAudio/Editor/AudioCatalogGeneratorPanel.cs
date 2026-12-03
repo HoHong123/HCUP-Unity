@@ -308,7 +308,7 @@ namespace HAudio.Editor {
 
         // 다른 카탈로그 엔트리의 이름 -> 카탈로그 이름. 먼저 만난 쪽을 남긴다.
         private static Dictionary<string, string> _ToCatalogByName(IEnumerable<AudioCatalogSO> catalogs) {
-            var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var owners = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (AudioCatalogSO other in catalogs) {
                 foreach (AudioCatalogSO.Entry entry in other.Entries) {
                     if (entry != null && !string.IsNullOrEmpty(entry.Token)) owners.TryAdd(entry.Token, other.name);
