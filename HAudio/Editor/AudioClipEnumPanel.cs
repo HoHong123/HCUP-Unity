@@ -11,7 +11,7 @@ using HUtil.Editor.EnumGenerator;
  *
  * 주요 기능 ::
  * BaseEnumGeneratorPanel 의 오디오 파생입니다. 골조는 베이스가, 오디오 규칙은 이 클래스가 맡습니다.
- * 원소 = 원장 클립의 (파일 이름, uid). 생성 직전에 원장을 갱신한다. 부가 파일 = {Enum}PlayExtensions.g.cs.
+ * 원소 = 원장 클립의 (파일 이름, uid). 생성 직전에 원장을 갱신한다. 부가 파일 = AudioPlay.g.cs.
  *
  * 사용법 ::
  * SoundToolsWindow 의 "Enum" 탭으로 표시됩니다.
@@ -32,7 +32,7 @@ namespace HAudio.Editor {
     public sealed class AudioClipEnumPanel : BaseEnumGeneratorPanel<AudioCatalogSO, AudioAuthoringSettingsSO> {
         #region Const
         const string SETTINGS_FILE_NAME = "AudioAuthoringSettings";
-        const string PLAY_EXTENSIONS_SUFFIX = "PlayExtensions";
+        const string PLAY_EXTENSIONS_TYPE_NAME = "AudioPlay";
 
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
@@ -82,8 +82,9 @@ namespace HAudio.Editor {
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
-            string stem = enumTypeName + PLAY_EXTENSIONS_SUFFIX;
-            files.Add(new EnumGeneratorFile(stem, AudioClipEnumGenerator.BuildPlayExtensions(namespaceName, enumTypeName, stem, HEADER_LINES)));
+            files.Add(new EnumGeneratorFile(
+                PLAY_EXTENSIONS_TYPE_NAME,
+                AudioClipEnumGenerator.BuildPlayExtensions(namespaceName, enumTypeName, PLAY_EXTENSIONS_TYPE_NAME, HEADER_LINES)));
         }
 
         // 카탈로그가 바뀌지 않았어도 목록 캐시를 버린다. 생성 직후 드롭다운이 옛 목록을 보이면 방금 만든 항목을 못 고른다.
@@ -97,6 +98,18 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 재생 확장 클래스 이름을 AudioPlay 로 고정
+ *
+ * # 변경
+ * - 부가 파일 이름을 {열거형 이름}PlayExtensions 에서 고정 이름 AudioPlay 로 바꿨다 (사용자 지시).
+ *
+ * # 이유
+ * - AudioClipsPlayExtensions 는 너무 길다. 확장 메서드라 호출 코드에는 이름이 나오지 않는다.
+ *
+ * # 주의
+ * - 이미 생성된 {Enum}PlayExtensions.g.cs 가 출력 폴더에 남아 있으면 같은 확장 메서드가 두 벌이 된다. 옛 파일을 지우거나 이름을 바꾼다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 원본을 UID 원장으로 전환
  *
