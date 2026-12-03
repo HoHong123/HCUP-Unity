@@ -5,7 +5,8 @@
  *
  * 특징 / 지원기능 ::
  * + 카탈로그 UID 생성 (범위 · 결정성 · 충돌 시 다음 번호), 클립 번호 (첫 발급 순서 · 유지 · 재사용 금지 · 상한).
- * + 검사: 옛 번호 카탈로그, 이름 (식별자 · 예약어 · 대소문자 중복), 범위 겹침, 다른 카탈로그 소속.
+ * + 재연결: 끊긴 참조는 같은 이름에 다시 잇고, 살아 있는 옛 클립은 잇지 않습니다.
+ * + 검사: 옛 번호 카탈로그, 이름 (식별자 · 예약어 · 대소문자 중복), 범위 겹침. 다른 카탈로그 소속은 경고.
  *
  * 주의사항 ::
  * + AssetDatabase 를 쓰지 않습니다. GUID 와 경로는 테스트 안에서 만든 가짜 값입니다.
@@ -65,7 +66,7 @@ namespace HAudio.Editor.Tests {
 
         [Test]
         public void Research_KeepsNumbersAndLogsMove() {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath)> { ("g-a", 123456001, "A/a"), ("g-b", 123456002, "A/b") };
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("g-a", 123456001, "A/a", "a"), ("g-b", 123456002, "A/b", "b") };
             var scanned = new List<(string ClipGuid, string AssetPath)> { ("g-b", "B/b"), ("g-a", "A/a") };
 
             Assert.IsTrue(_Number(2, existing, scanned));
@@ -76,7 +77,7 @@ namespace HAudio.Editor.Tests {
 
         [Test]
         public void RemovedLastNumber_IsNotReused() {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath)> { ("g-a", 123456001, "A/a") };
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("g-a", 123456001, "A/a", "a") };
             var scanned = new List<(string ClipGuid, string AssetPath)> { ("g-a", "A/a"), ("g-new", "A/z") };
 
             Assert.IsTrue(_Number(2, existing, scanned, out int last));
@@ -87,12 +88,33 @@ namespace HAudio.Editor.Tests {
 
         [Test]
         public void MissingClip_IsRetired() {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath)> { ("g-a", 123456001, "A/a"), ("g-b", 123456002, "A/b") };
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("g-a", 123456001, "A/a", "a"), ("g-b", 123456002, "A/b", "b") };
 
             Assert.IsTrue(_Number(2, existing, new List<(string ClipGuid, string AssetPath)> { ("g-a", "A/a") }));
 
             Assert.AreEqual(1, result.Count);
             Assert.IsTrue(changes.Any(change => change.Contains("Retired") && change.Contains("123456002")));
+        }
+
+        [Test]
+        public void BrokenReference_RelinksBySameName() {
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("", 123456002, "(missing file) Click", "Click") };
+
+            Assert.IsTrue(_Number(2, existing, new List<(string ClipGuid, string AssetPath)> { ("g-new", "B/click.wav") }, out int last));
+
+            Assert.AreEqual(123456002, result.Single().Uid);
+            Assert.AreEqual(2, last);
+            Assert.IsTrue(changes.Any(change => change.Contains("Relinked")));
+        }
+
+        [Test]
+        public void LiveOldClip_IsNotRelinked() {
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("g-old", 123456001, "A/Click.wav", "Click") };
+
+            Assert.IsTrue(_Number(1, existing, new List<(string ClipGuid, string AssetPath)> { ("g-new", "B/Click.wav") }));
+
+            Assert.AreEqual(123456002, result.Single().Uid);
+            Assert.IsTrue(changes.Any(change => change.Contains("Retired") && change.Contains("123456001")));
         }
 
         [Test]
@@ -105,7 +127,7 @@ namespace HAudio.Editor.Tests {
 
         [Test]
         public void LegacyUids_Stop() {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath)> { ("g-a", 600101, "A/a") };
+            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)> { ("g-a", 600101, "A/a", "a") };
 
             Assert.IsFalse(_Number(0, existing, new List<(string ClipGuid, string AssetPath)> { ("g-a", "A/a") }));
 
@@ -150,24 +172,26 @@ namespace HAudio.Editor.Tests {
         }
 
         [Test]
-        public void ClipInAnotherCatalog_Errors() {
+        public void ClipInAnotherCatalog_WarnsOnly() {
             var owners = new Dictionary<string, (string CatalogName, int Uid)> { { "g-a", ("Other", 654321001) } };
+            var warnings = new List<string>();
 
-            AudioCatalogSearch.ValidateForeignClips(new List<(string ClipGuid, string AssetPath)> { ("g-a", "A/a") }, owners, errors);
+            AudioCatalogSearch.FindForeignClips(new List<(string ClipGuid, string AssetPath)> { ("g-a", "A/a") }, owners, warnings);
 
-            Assert.AreEqual(1, errors.Count);
+            Assert.AreEqual(1, warnings.Count);
+            Assert.IsEmpty(errors);
         }
         #endregion
 
         #region Private
-        private bool _Number(int last, List<(string ClipGuid, int Uid, string AssetPath)> existing, List<(string ClipGuid, string AssetPath)> scanned) =>
+        private bool _Number(int last, List<(string ClipGuid, int Uid, string AssetPath, string Token)> existing, List<(string ClipGuid, string AssetPath)> scanned) =>
             _Number(last, existing, scanned, out _);
 
         private bool _Number(
-            int last, List<(string ClipGuid, int Uid, string AssetPath)> existing, List<(string ClipGuid, string AssetPath)> scanned, out int newLast) =>
+            int last, List<(string ClipGuid, int Uid, string AssetPath, string Token)> existing, List<(string ClipGuid, string AssetPath)> scanned, out int newLast) =>
             AudioCatalogSearch.TryNumber(CATALOG_UID, last, existing, scanned, result, out newLast, errors, changes);
 
-        private static List<(string ClipGuid, int Uid, string AssetPath)> _None() => new List<(string ClipGuid, int Uid, string AssetPath)>();
+        private static List<(string ClipGuid, int Uid, string AssetPath, string Token)> _None() => new List<(string ClipGuid, int Uid, string AssetPath, string Token)>();
 
         private static List<(string ClipGuid, string AssetPath)> _Scan(params string[] paths) =>
             paths.Select(path => ($"g-{path}", path)).ToList();
@@ -178,6 +202,12 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 재연결 · 경고 테스트
+ *
+ * # 변경
+ * - 기존 엔트리에 Token 을 더했다. 끊긴 참조 재연결 2개를 추가하고, 다른 카탈로그 소속은 경고 테스트로 바꿨다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 AudioCatalogSearchTests.cs 베이스 코드 생성
  *
