@@ -11,14 +11,15 @@ using HUtil.Editor.EnumGenerator;
  *
  * 주요 기능 ::
  * CollectSources(settings, sources) - UID 원장에서 (파일 이름, uid, 경로, 루트|디렉토리 그룹) 원본을 만든다.
- * BuildPlayExtensions(ns, enumTypeName, typeName, headerLines) - AudioManager uid 오버로드로 잇는 확장 메서드 파일.
+ * BuildAudioPlay(ns, enumTypeName, typeName, headerLines) - AudioManager.Instance 호출을 한곳에 모은 정적 재생 클래스 파일.
  *
  * 사용법 ::
  * AudioClipEnumPanel(BaseEnumGeneratorPanel 파생)이 호출합니다.
  *
  * 주의 ::
  * 1. 원장을 그대로 읽는다. 원장 갱신 (AudioUidUpdater) 은 호출하는 쪽이 먼저 한다.
- * 2. 확장 메서드는 enum 과 같은 생성 호출에서 나오므로 시그니처가 어긋날 수 없습니다.
+ * 2. 재생 클래스는 enum 과 같은 생성 호출에서 나오므로 시그니처가 어긋날 수 없습니다.
+ * 3. 생성 코드는 매니저를 global::HAudio.AudioManager 로 적는다. 게임이 같은 이름의 파생 클래스를 같은 네임스페이스에 두어도 모호해지지 않는다.
  * =========================================================
  */
 
@@ -28,6 +29,7 @@ namespace HAudio.Editor {
         const char PATH_SEPARATOR = '/';
         const string ROOT_FOLDER_LABEL = "(root)";
         const string MISSING_FOLDER_LABEL = "(missing folder)";
+        const string MANAGER_TYPE = "global::HAudio.AudioManager";
         #endregion
 
         #region Public - Collect
@@ -71,13 +73,13 @@ namespace HAudio.Editor {
         }
         #endregion
 
-        #region Public - Extensions
-        public static string BuildPlayExtensions(string namespaceName, string enumTypeName, string typeName, IReadOnlyList<string> headerLines) {
+        #region Public - AudioPlay
+        /// <summary> AudioManager.Instance 호출을 한곳에 모은 정적 재생 클래스 본문. 매니저 이름은 완전한 이름으로 쓴다. </summary>
+        public static string BuildAudioPlay(string namespaceName, string enumTypeName, string typeName, IReadOnlyList<string> headerLines) {
             var sb = new StringBuilder(2048);
             EnumGeneratorCore.AppendHeader(sb, typeName, headerLines);
             sb.AppendLine("using Cysharp.Threading.Tasks;");
             sb.AppendLine("using UnityEngine;");
-            sb.AppendLine("using HAudio;");
             sb.AppendLine();
 
             bool hasNamespace = !string.IsNullOrWhiteSpace(namespaceName);
@@ -85,26 +87,30 @@ namespace HAudio.Editor {
             if (hasNamespace) sb.AppendLine($"namespace {namespaceName} {{");
 
             sb.AppendLine($"{indent}/// <summary>");
-            sb.AppendLine($"{indent}/// {enumTypeName} 를 AudioManager 의 uid 오버로드로 잇는다.");
-            sb.AppendLine($"{indent}/// (int) 캐스팅은 IL 명령어를 생성하지 않으므로 런타임 비용이 0 이다.");
-            sb.AppendLine($"{indent}/// 확장 메서드로 두는 이유 : 제네릭(where T : Enum)으로 받으면 아무 enum 이나");
-            sb.AppendLine($"{indent}/// 통과해 오타 방지라는 도입 목적이 무너진다. 이 방식은 {enumTypeName} 만 받는다.");
+            sb.AppendLine($"{indent}/// AudioManager.Instance 호출을 이 클래스 한곳에 모으고 {enumTypeName} 로 짧게 재생한다.");
+            sb.AppendLine($"{indent}/// 사용 : if ({typeName}.HasInstance) {typeName}.PlayUI({enumTypeName}.X);");
+            sb.AppendLine($"{indent}/// 매개변수를 {enumTypeName} 로 고정해 다른 열거형이나 숫자를 넘기지 못하게 한다. (int) 캐스팅은 런타임 비용이 0 이다.");
             sb.AppendLine($"{indent}/// </summary>");
             sb.AppendLine($"{indent}public static class {typeName} {{");
+            sb.AppendLine($"{indent}    public static bool HasInstance => {MANAGER_TYPE}.HasInstance;");
+            sb.AppendLine();
+            sb.AppendLine($"{indent}    static {MANAGER_TYPE} Manager => {MANAGER_TYPE}.Instance;");
+            sb.AppendLine();
 
             void Method(string signature, string body) {
                 sb.AppendLine($"{indent}    public static {signature} => {body};");
             }
 
-            Method($"void Play(this AudioManager manager, {enumTypeName} id)", "manager.Play((int)id)");
-            Method($"void PlayUI(this AudioManager manager, {enumTypeName} id)", "manager.PlayUI((int)id)");
-            Method($"void Play3D(this AudioManager manager, {enumTypeName} id, Transform parent)", "manager.Play3D((int)id, parent)");
-            Method($"void Play3D(this AudioManager manager, {enumTypeName} id, Vector3 worldPos)", "manager.Play3D((int)id, worldPos)");
-            Method($"void PlayBGM(this AudioManager manager, {enumTypeName} id, bool ignoreSameClip = true)", "manager.PlayBGM((int)id, ignoreSameClip)");
-            Method($"UniTask PrewarmToken(this AudioManager manager, {enumTypeName} id)", "manager.PrewarmToken((int)id)");
-            Method($"bool ReleaseToken(this AudioManager manager, {enumTypeName} id)", "manager.ReleaseToken((int)id)");
+            Method($"void Play({enumTypeName} id)", "Manager.Play((int)id)");
+            Method($"void PlayUI({enumTypeName} id)", "Manager.PlayUI((int)id)");
+            Method($"void PlayVoice({enumTypeName} id)", "Manager.PlayVoice((int)id)");
+            Method($"void Play3D({enumTypeName} id, Transform parent)", "Manager.Play3D((int)id, parent)");
+            Method($"void Play3D({enumTypeName} id, Vector3 worldPos)", "Manager.Play3D((int)id, worldPos)");
+            Method($"void PlayBGM({enumTypeName} id, bool ignoreSameClip = true)", "Manager.PlayBGM((int)id, ignoreSameClip)");
+            Method($"UniTask PrewarmToken({enumTypeName} id)", "Manager.PrewarmToken((int)id)");
+            Method($"bool ReleaseToken({enumTypeName} id)", "Manager.ReleaseToken((int)id)");
             // 전역 기본 클릭음도 uid 축이다. 여기에 없으면 게임 코드가 다시 숫자를 쓰게 된다.
-            sb.AppendLine($"{indent}    public static void SetGlobalClick({enumTypeName} id) => AudioManager.SetGlobalClickUid((int)id);");
+            Method($"void SetGlobalClick({enumTypeName} id)", $"{MANAGER_TYPE}.SetGlobalClickUid((int)id)");
 
             sb.AppendLine($"{indent}}}");
             if (hasNamespace) sb.AppendLine("}");
@@ -118,6 +124,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 재생 확장 메서드를 정적 재생 클래스로 변경
+ *
+ * # 변경
+ * - BuildPlayExtensions 를 BuildAudioPlay 로 바꿨다. 확장 메서드 대신 AudioPlay.PlayUI(AudioClips.X) 형태의 정적 함수를 만든다.
+ * - HasInstance 와 PlayVoice 를 더했다. 매니저는 global::HAudio.AudioManager 로 적는다.
+ *
+ * # 이유
+ * - 사용자 지시: AudioManager.Instance 사용을 한곳으로 모으고 호출 코드를 줄인다.
+ * - 게임 쪽 파생 AudioManager 가 JQK.RD.Audio 에 있어, using 으로 이름을 가져오면 HAudio.AudioManager 와 모호해진다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 원본을 UID 원장으로 전환
  *
