@@ -48,7 +48,7 @@ namespace HAudio.Editor {
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
             "원본   : AudioAuthoringSettings 의 카탈로그 목록 (카탈로그마다 #region)",
-            "UID    : [카탈로그 6자리][클립 3자리]. 멤버 이름 = 파일명.",
+            "UID    : 멤버 이름 = 파일명, 값 = 이름의 해시. #region = 카탈로그 이름.",
             "변경이 필요하면 카탈로그를 다시 Search 한 뒤 재생성하세요.",
         };
         #endregion
@@ -76,11 +76,6 @@ namespace HAudio.Editor {
         protected override AudioAuthoringSettingsSO FindSettings() => AudioAuthoringSettingsSO.Find();
 
         protected override void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
-            if (catalog.CatalogUid == 0) {
-                errors.Add($"[AudioClips] Catalog has no catalog uid. catalog={catalog.name}. Search it in the Catalog Generator tab first.");
-                return;
-            }
-
             AudioClipEnumGenerator.CollectSources(catalog, sources);
         }
 
@@ -90,22 +85,22 @@ namespace HAudio.Editor {
             base.CollectAllSources(settings, incoming, errors);
             if (errors.Count > 0) return;
 
-            var replacedCatalogUids = new HashSet<int>();
+            var replacedRegions = new HashSet<string>(StringComparer.Ordinal);
             foreach (AudioCatalogSO catalog in settings.Catalogs) {
-                if (catalog) replacedCatalogUids.Add(catalog.CatalogUid);
+                if (catalog) replacedRegions.Add(catalog.name);
             }
 
             List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
-            var candidates = AudioClipsMerge.FindMoveCandidates(existing, replacedCatalogUids, incoming);
+            var candidates = AudioClipsMerge.FindMoveCandidates(existing, replacedRegions, incoming);
             if (!_TryConfirmMoves(candidates, out HashSet<string> movedNames)) {
                 errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
                 return;
             }
 
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(existing, replacedCatalogUids, incoming, movedNames, sources, skipped);
+            AudioClipsMerge.Merge(existing, replacedRegions, incoming, movedNames, sources, skipped, errors);
             foreach (string message in skipped) HLogger.Warning(message);
-            foreach (string name in movedNames) HLogger.Log($"[AudioClips] Moved to another catalog region with a new uid :: {name}");
+            foreach (string name in movedNames) HLogger.Log($"[AudioClips] Moved to another catalog region (same value) :: {name}");
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -128,10 +123,10 @@ namespace HAudio.Editor {
 
             var message = new StringBuilder();
             message.AppendLine($"같은 이름이 다른 카탈로그 region 에 이미 있습니다 ({candidates.Count}개).");
-            message.AppendLine("옮기면 기존 멤버를 빼고 새 region · 새 번호로 넣습니다. 옛 번호로 저장된 참조는 끊어집니다.");
+            message.AppendLine("옮기면 기존 멤버를 빼고 새 카탈로그 region 에 넣습니다. 값 (이름의 해시) 은 같아 저장된 참조는 유지됩니다.");
             message.AppendLine();
             foreach (var (existing, incoming) in candidates.Take(MOVE_LIST_LIMIT)) {
-                message.AppendLine($"{existing.RawName} : {existing.Value} -> {incoming.Value}");
+                message.AppendLine($"{existing.RawName} : {AudioClipsMerge.ToRegion(existing)} -> {AudioClipsMerge.ToRegion(incoming)}");
             }
             if (candidates.Count > MOVE_LIST_LIMIT) message.AppendLine($"... 외 {candidates.Count - MOVE_LIST_LIMIT}개");
 
@@ -155,6 +150,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 region 이름 기준 덧붙이기
+ *
+ * # 변경
+ * - 카탈로그 UID 검사를 지웠다. 덧붙이기 교체 대상은 카탈로그 이름 region 이다. 해시 겹침은 생성 에러다.
+ * - 이동 확인 창은 region 이동만 보여 준다. 값이 이름의 해시라 옮겨도 저장된 참조는 그대로다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 이름이 UID, 값은 이름의 해시.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 카탈로그 사이 이동 확인
  *
