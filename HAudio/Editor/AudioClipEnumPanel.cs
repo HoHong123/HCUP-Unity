@@ -39,8 +39,8 @@ namespace HAudio.Editor {
         const string AUDIO_PLAY_TYPE_NAME = "AudioPlay";
         // EnumGeneratorCore 가 쓰는 파일 확장자와 같아야 한다.
         const string GENERATED_FILE_SUFFIX = ".g.cs";
-        const string MOVE_DIALOG_TITLE = "AudioClips - 카탈로그 이동 확인";
-        const int MOVE_LIST_LIMIT = 15;
+        const string CONFLICT_DIALOG_TITLE = "AudioClips - 같은 이름 확인";
+        const int CONFLICT_LIST_LIMIT = 15;
         // DisplayDialogComplex 반환값: 0 = ok, 1 = cancel, 2 = alt.
         const int DIALOG_OK = 0;
         const int DIALOG_CANCEL = 1;
@@ -90,17 +90,20 @@ namespace HAudio.Editor {
                 if (catalog) replacedRegions.Add(catalog.name);
             }
 
+            AudioClipsMerge.ValidateIncomingNames(incoming, errors);
+            if (errors.Count > 0) return;
+
             List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
-            var candidates = AudioClipsMerge.FindMoveCandidates(existing, replacedRegions, incoming);
-            if (!_TryConfirmMoves(candidates, out HashSet<string> movedNames)) {
+            var conflicts = AudioClipsMerge.FindConflicts(existing, replacedRegions, incoming);
+            if (!_TryConfirmConflicts(conflicts, out HashSet<string> approvedNames, out HashSet<string> declinedNames)) {
                 errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
                 return;
             }
 
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(existing, replacedRegions, incoming, movedNames, sources, skipped, errors);
+            AudioClipsMerge.Merge(existing, replacedRegions, incoming, approvedNames, declinedNames, sources, skipped, errors);
             foreach (string message in skipped) HLogger.Warning(message);
-            foreach (string name in movedNames) HLogger.Log($"[AudioClips] Moved to another catalog region (same value) :: {name}");
+            foreach (string name in approvedNames) HLogger.Log($"[AudioClips] Updated to the new file or catalog (same value) :: {name}");
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -115,26 +118,32 @@ namespace HAudio.Editor {
         #endregion
 
         #region Private
-        // 같은 이름이 다른 카탈로그 region 에 있으면 옮길지 묻는다. 취소하면 false.
-        private static bool _TryConfirmMoves(
-            List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming)> candidates, out HashSet<string> movedNames) {
-            movedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (candidates.Count == 0) return true;
+        // 같은 이름의 다른 파일 (GUID 다름) 과 카탈로그 이동을 한 창에서 묻는다. 취소하면 false.
+        private static bool _TryConfirmConflicts(
+            List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming, bool IsDifferentFile)> conflicts,
+            out HashSet<string> approvedNames,
+            out HashSet<string> declinedNames) {
+            approvedNames = new HashSet<string>(StringComparer.Ordinal);
+            declinedNames = new HashSet<string>(StringComparer.Ordinal);
+            if (conflicts.Count == 0) return true;
 
             var message = new StringBuilder();
-            message.AppendLine($"같은 이름이 다른 카탈로그 region 에 이미 있습니다 ({candidates.Count}개).");
-            message.AppendLine("옮기면 기존 멤버를 빼고 새 카탈로그 region 에 넣습니다. 값 (이름의 해시) 은 같아 저장된 참조는 유지됩니다.");
+            message.AppendLine($"기존 열거형에 같은 이름이 있습니다 ({conflicts.Count}개). 값 (이름의 해시) 은 어느 쪽이든 같아 저장된 참조는 유지됩니다.");
+            message.AppendLine("[다른 파일] GUID 가 다릅니다. 다른 파일이거나 .meta 가 새로 생긴 경우입니다. 적용하면 새 파일로 갱신합니다.");
+            message.AppendLine("[이동] 같은 파일이 다른 카탈로그로 옮겨졌습니다. 적용하면 새 카탈로그 region 으로 옮깁니다.");
             message.AppendLine();
-            foreach (var (existing, incoming) in candidates.Take(MOVE_LIST_LIMIT)) {
-                message.AppendLine($"{existing.RawName} : {AudioClipsMerge.ToRegion(existing)} -> {AudioClipsMerge.ToRegion(incoming)}");
+            foreach (var (existing, incoming, isDifferentFile) in conflicts.Take(CONFLICT_LIST_LIMIT)) {
+                message.AppendLine(isDifferentFile
+                    ? $"[다른 파일] {existing.RawName} : {AudioClipsMerge.ToPath(existing)} -> {AudioClipsMerge.ToPath(incoming)}"
+                    : $"[이동] {existing.RawName} : {AudioClipsMerge.ToRegion(existing)} -> {AudioClipsMerge.ToRegion(incoming)}");
             }
-            if (candidates.Count > MOVE_LIST_LIMIT) message.AppendLine($"... 외 {candidates.Count - MOVE_LIST_LIMIT}개");
+            if (conflicts.Count > CONFLICT_LIST_LIMIT) message.AppendLine($"... 외 {conflicts.Count - CONFLICT_LIST_LIMIT}개");
 
-            int choice = EditorUtility.DisplayDialogComplex(MOVE_DIALOG_TITLE, message.ToString(), "모두 옮김", "생성 취소", "모두 건너뜀");
+            int choice = EditorUtility.DisplayDialogComplex(CONFLICT_DIALOG_TITLE, message.ToString(), "모두 적용", "생성 취소", "모두 건너뜀");
             if (choice == DIALOG_CANCEL) return false;
-            if (choice == DIALOG_OK) {
-                foreach (var (existing, _) in candidates) movedNames.Add(existing.RawName);
-            }
+
+            HashSet<string> target = choice == DIALOG_OK ? approvedNames : declinedNames;
+            foreach (var (existing, _, _) in conflicts) target.Add(existing.RawName);
             return true;
         }
 
@@ -150,6 +159,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 같은 이름 다른 파일 확인
+ *
+ * # 변경
+ * - 고른 카탈로그들 안에 같은 이름이 2개 이상이면 생성 에러 (AudioClipsMerge.ValidateIncomingNames).
+ * - 기존 열거형의 같은 이름과 GUID 가 다르면 [다른 파일], GUID 같고 region 이 다르면 [이동] 으로 한 창에서 묻는다.
+ *   모두 적용 = 새 멤버로, 모두 건너뜀 = 기존 멤버 유지 (같은 region 안이어도), 생성 취소 = 아무것도 쓰지 않음.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 이름이 같은데 GUID 가 다르면 다른 파일로 보고 갱신할지 묻는다. 숫자는 이름의 해시라 어느 쪽이든 같다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 region 이름 기준 덧붙이기
  *
