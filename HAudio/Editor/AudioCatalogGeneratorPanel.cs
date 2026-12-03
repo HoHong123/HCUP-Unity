@@ -1,10 +1,11 @@
 ﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 디렉토리와 Extra Clips 로 카탈로그 하나를 만드는 Search 탭 패널입니다.
+ * 디렉토리 목록과 Extra Clips 로 카탈로그 하나를 만들거나 고치는 Search 탭 패널입니다.
  *
  * 특징 / 지원기능 ::
- * + Search: 디렉토리 (선택) 하위의 모든 AudioClip 과 Extra Clips 를 카탈로그에 씁니다. uid = 파일 이름의 해시. 카탈로그가 없으면 출력 폴더에 만듭니다.
+ * + Catalog 칸: 비어 있으면 새로 만들고, Search 에 성공하면 만든 카탈로그로 채워집니다. 기존 카탈로그를 넣으면 내용을 보여 주고 폴더 · Extra Clips 를 더해 고칩니다.
+ * + Search: Source Folders (각각 하위 포함) 의 모든 AudioClip 과 Extra Clips 를 카탈로그에 씁니다. uid = 파일 이름의 해시.
  * + Extra Clips: 디렉토리 밖의 특정 파일. 폴더 없이 이 목록만으로도 카탈로그를 만들 수 있고, 여러 카탈로그가 같은 클립을 쓸 수 있습니다.
  * + 다시 Search 하면 최신 상태로 덮어쓰고, 추가 · 제거 · 경로 변경을 로그에 남깁니다.
  * + 결과 표: UID, 미리 듣기 (▶ ■), 클립, Token, Path, ResKey.
@@ -72,7 +73,7 @@ namespace HAudio.Editor {
         [SerializeField]
         AudioCatalogSO catalog;
         [SerializeField]
-        DefaultAsset sourceFolder;
+        List<DefaultAsset> sourceFolders = new();
         [SerializeField]
         List<AudioClip> extraClips = new();
         [SerializeField]
@@ -118,18 +119,37 @@ namespace HAudio.Editor {
                 var pickedCatalog = (AudioCatalogSO)EditorGUILayout.ObjectField("Catalog", catalog, typeof(AudioCatalogSO), false);
                 if (EditorGUI.EndChangeCheck()) _SelectCatalog(pickedCatalog);
 
-                EditorGUI.BeginChangeCheck();
-                var pickedFolder = (DefaultAsset)EditorGUILayout.ObjectField("Source Folder (optional)", sourceFolder, typeof(DefaultAsset), false);
-                if (EditorGUI.EndChangeCheck()) _SelectFolder(pickedFolder);
-
                 if (catalog == null) {
                     outputFolder = (DefaultAsset)EditorGUILayout.ObjectField("Output Folder (new)", outputFolder, typeof(DefaultAsset), false);
                     newCatalogName = EditorGUILayout.TextField("New Catalog Name", newCatalogName);
-                    EditorGUILayout.HelpBox("카탈로그가 없습니다. Search 하면 출력 폴더에 새 카탈로그를 만듭니다.", MessageType.None);
+                    EditorGUILayout.HelpBox("비어 있으면 Search 할 때 출력 폴더에 새 카탈로그를 만들고 이 칸을 채웁니다. 기존 카탈로그를 넣으면 그 카탈로그를 고칩니다.", MessageType.None);
                 }
             }
             EditorGUILayout.Space(SECTION_SPACE);
+            _DrawSourceFolders();
             _DrawExtraClips();
+        }
+
+        private void _DrawSourceFolders() {
+            EditorGUILayout.LabelField("Source Folders (각각 하위 포함)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
+                using (new EditorGUILayout.HorizontalScope()) {
+                    if (GUILayout.Button("+ Add", GUILayout.Width(LIST_BUTTON_WIDTH))) sourceFolders.Add(null);
+                    if (GUILayout.Button("Clear", GUILayout.Width(LIST_BUTTON_WIDTH))) sourceFolders.Clear();
+                }
+
+                int removeIndex = -1;
+                for (int k = 0; k < sourceFolders.Count; k++) {
+                    using (new EditorGUILayout.HorizontalScope()) {
+                        EditorGUI.BeginChangeCheck();
+                        sourceFolders[k] = (DefaultAsset)EditorGUILayout.ObjectField(sourceFolders[k], typeof(DefaultAsset), false);
+                        if (EditorGUI.EndChangeCheck()) _FillDefaultName(sourceFolders[k]);
+                        if (GUILayout.Button("-", GUILayout.Width(REMOVE_BUTTON_WIDTH))) removeIndex = k;
+                    }
+                }
+                if (removeIndex >= 0) sourceFolders.RemoveAt(removeIndex);
+            }
+            EditorGUILayout.Space(SECTION_SPACE);
         }
 
         private void _DrawExtraClips() {
@@ -153,7 +173,7 @@ namespace HAudio.Editor {
         }
 
         private void _DrawActions() {
-            bool hasSource = _IsFolder(sourceFolder) || extraClips.Any(clip => clip);
+            bool hasSource = sourceFolders.Any(_IsFolder) || extraClips.Any(clip => clip);
             bool hasTarget = catalog != null || (_IsFolder(outputFolder) && !string.IsNullOrWhiteSpace(newCatalogName));
             using (new EditorGUI.DisabledScope(!hasSource || !hasTarget)) {
                 if (GUILayout.Button("Search", GUILayout.Height(SEARCH_BUTTON_HEIGHT))) _Search();
@@ -223,17 +243,18 @@ namespace HAudio.Editor {
 
         #region Private - Search
         private void _Search() {
-            string folderPath = _IsFolder(sourceFolder) ? AssetDatabase.GetAssetPath(sourceFolder) : string.Empty;
+            List<string> folderPaths = sourceFolders.Where(_IsFolder).Select(AssetDatabase.GetAssetPath).Distinct(StringComparer.Ordinal).ToList();
             var errors = new List<string>();
             var warnings = new List<string>();
             var changes = new List<string>();
-            logs.Add($"[Search] Start :: catalog={(catalog ? catalog.name : newCatalogName)}, folder={(folderPath.Length > 0 ? folderPath : "(none)")}, extras={extraClips.Count(clip => clip)}");
+            logs.Add($"[Search] Start :: catalog={(catalog ? catalog.name : newCatalogName)}, folders={(folderPaths.Count > 0 ? string.Join(", ", folderPaths) : "(none)")}, extras={extraClips.Count(clip => clip)}");
 
             AudioCatalogSO target = catalog;
             List<AudioCatalogSO> others = _LoadAllCatalogs().Where(item => item != target).ToList();
-            List<(string ClipGuid, string AssetPath, string FileName)> scanned = _CollectClips(folderPath);
+            List<(string ClipGuid, string AssetPath, string FileName)> scanned = _CollectClips(folderPaths);
 
-            if (folderPath.Length > 0) AudioCatalogSearch.ValidateOverlap(folderPath, _ToFolderList(others), errors);
+            List<(string CatalogName, string FolderPath)> otherFolders = _ToFolderList(others);
+            foreach (string folderPath in folderPaths) AudioCatalogSearch.ValidateOverlap(folderPath, otherFolders, errors);
             AudioCatalogSearch.ValidateNames(scanned.Select(item => (item.AssetPath, item.FileName)).ToList(), errors);
             AudioCatalogSearch.ValidateUids(scanned.Select(item => (item.FileName, AudioCatalogSearch.ToUid(item.FileName))).ToList(), errors);
             AudioCatalogSearch.FindForeignNames(scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), _ToCatalogByName(others), warnings);
@@ -260,10 +281,10 @@ namespace HAudio.Editor {
             _Repaint();
         }
 
-        // 폴더 스캔 + Extra Clips. 같은 클립 (GUID) 은 한 번만 넣는다.
-        private List<(string ClipGuid, string AssetPath, string FileName)> _CollectClips(string folderPath) {
+        // 폴더 스캔 + Extra Clips. 같은 클립 (GUID) 은 한 번만 넣는다 (폴더끼리 겹쳐도 한 번).
+        private List<(string ClipGuid, string AssetPath, string FileName)> _CollectClips(IReadOnlyList<string> folderPaths) {
             var clipGuids = new List<string>();
-            if (folderPath.Length > 0) clipGuids.AddRange(AssetDatabase.FindAssets(AUDIO_CLIP_FILTER, new[] { folderPath }));
+            if (folderPaths.Count > 0) clipGuids.AddRange(AssetDatabase.FindAssets(AUDIO_CLIP_FILTER, folderPaths.ToArray()));
             foreach (AudioClip clip in extraClips) {
                 if (clip) clipGuids.Add(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(clip)));
             }
@@ -327,7 +348,7 @@ namespace HAudio.Editor {
                     AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath),
                     AudioCatalogSearch.ToUid(fileName));
             }
-            target.EditorSetSourceFolder(_IsFolder(sourceFolder) ? sourceFolder : null);
+            target.EditorSetSourceFolders(sourceFolders.Where(_IsFolder));
             target.EditorSetExtraClips(extraClips);
             EditorUtility.SetDirty(target);
             AssetDatabase.SaveAssetIfDirty(target);
@@ -348,8 +369,7 @@ namespace HAudio.Editor {
                 .ToList();
 
         private static List<(string CatalogName, string FolderPath)> _ToFolderList(IEnumerable<AudioCatalogSO> catalogs) =>
-            catalogs.Where(item => item.SourceFolder)
-                .Select(item => (item.name, AssetDatabase.GetAssetPath(item.SourceFolder)))
+            catalogs.SelectMany(item => item.SourceFolders.Where(folder => folder).Select(folder => (item.name, AssetDatabase.GetAssetPath(folder))))
                 .ToList();
 
         // 다른 카탈로그 엔트리의 이름 -> 카탈로그 이름. 먼저 만난 쪽을 남긴다.
@@ -380,21 +400,15 @@ namespace HAudio.Editor {
             catalog = picked;
             if (picked == null) return;
 
-            sourceFolder = picked.SourceFolder;
+            sourceFolders = new List<DefaultAsset>(picked.SourceFolders);
             extraClips = new List<AudioClip>(picked.ExtraClips);
         }
 
-        // 폴더를 고르면 그 폴더에 묶인 카탈로그로 바꾼다. 없으면 새 카탈로그 이름을 폴더 이름으로 채운다.
-        private void _SelectFolder(DefaultAsset picked) {
-            sourceFolder = picked;
-            if (picked == null) return;
+        // 새 카탈로그 이름이 비어 있으면 처음 고른 폴더 이름으로 채운다. 카탈로그를 고치는 중이면 건드리지 않는다.
+        private void _FillDefaultName(DefaultAsset folder) {
+            if (catalog != null || folder == null || !string.IsNullOrWhiteSpace(newCatalogName)) return;
 
-            AudioCatalogSO bound = _LoadAllCatalogs().FirstOrDefault(item => item.SourceFolder == picked);
-            if (bound != null && bound != catalog) {
-                _SelectCatalog(bound);
-                return;
-            }
-            if (catalog == null && string.IsNullOrWhiteSpace(newCatalogName)) newCatalogName = picked.name + DEFAULT_CATALOG_SUFFIX;
+            newCatalogName = folder.name + DEFAULT_CATALOG_SUFFIX;
         }
         #endregion
 
@@ -454,6 +468,17 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 Source Folders 목록, 편집 중 카탈로그 고정
+ *
+ * # 변경
+ * - Source Folder (하나) 를 Source Folders (목록, + Add / Clear / -) 로 바꿨다. 폴더마다 다른 카탈로그 폴더와 겹침을 검사한다.
+ * - 폴더를 골라도 Catalog 칸이 다른 카탈로그로 바뀌지 않는다 (_SelectFolder 삭제). 다른 카탈로그와 겹치면 Search 가 알린다.
+ * - Catalog 칸 안내 문구: 비어 있으면 새로 만들고 채움, 기존 카탈로그를 넣으면 그것을 고침.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 결과 SO 칸은 기본 비어 있고, 생성하면 채워지며, 기존 SO 를 넣어 폴더 · Extra Clips 를 더해 고친다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 Extra Clips 와 카탈로그 직접 선택
  *
