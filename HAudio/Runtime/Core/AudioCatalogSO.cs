@@ -76,9 +76,9 @@ namespace HAudio.Core {
         [SerializeField]
         List<Entry> entries = new();
 #if UNITY_EDITOR
-        // 이 카탈로그가 모으는 디렉토리 (하위 포함). 없어도 된다. 에디터 전용.
+        // 이 카탈로그가 모으는 디렉토리 목록 (각각 하위 포함). 비어 있어도 된다. 에디터 전용.
         [SerializeField]
-        DefaultAsset sourceFolder;
+        List<DefaultAsset> sourceFolders = new();
         // 디렉토리 밖에서 더하는 클립. 여러 카탈로그가 같은 클립을 함께 쓸 수 있다. 에디터 전용.
         [SerializeField]
         List<AudioClip> extraClips = new();
@@ -90,7 +90,7 @@ namespace HAudio.Core {
         #region Public - Properties
         public IReadOnlyList<Entry> Entries => entries;
 #if UNITY_EDITOR
-        public DefaultAsset SourceFolder => sourceFolder;
+        public IReadOnlyList<DefaultAsset> SourceFolders => sourceFolders;
         public IReadOnlyList<AudioClip> ExtraClips => extraClips;
 #endif
         #endregion
@@ -211,8 +211,13 @@ namespace HAudio.Core {
             entries.Add(entry);
         }
 
-        /// <summary> 이 카탈로그가 모으는 디렉토리를 기록한다. </summary>
-        public void EditorSetSourceFolder(DefaultAsset folder) => sourceFolder = folder;
+        /// <summary> 이 카탈로그가 모으는 디렉토리 목록을 기록한다. 빈 칸은 뺀다. </summary>
+        public void EditorSetSourceFolders(IEnumerable<DefaultAsset> folders) {
+            sourceFolders.Clear();
+            foreach (DefaultAsset folder in folders) {
+                if (folder) sourceFolders.Add(folder);
+            }
+        }
 
         /// <summary> 디렉토리 밖에서 더하는 클립 목록을 기록한다. 빈 칸은 뺀다. </summary>
         public void EditorSetExtraClips(IEnumerable<AudioClip> clips) {
@@ -359,6 +364,15 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 디렉토리를 목록으로
+ *
+ * # 변경
+ * - sourceFolder (하나) 를 sourceFolders (목록) 로 바꿨다. SourceFolders, EditorSetSourceFolders.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 기존 카탈로그에 폴더를 더 추가할 수 있어야 한다. 이 필드로 저장된 데이터는 아직 없다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 Extra Clips 추가
  *
