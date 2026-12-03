@@ -1,17 +1,18 @@
 ﻿#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.IO;
 using HAudio.Core;
 using HDiagnosis.Logger;
 using HUtil.Editor.EnumGenerator;
 
 /* =========================================================
  * @Jason - PKH
- * UID 원장에서 게임 쪽 AudioClips enum + 정적 재생 클래스 AudioPlay 를 생성하는 탭 패널입니다.
+ * 카탈로그에서 게임 쪽 AudioClips enum + 정적 재생 클래스 AudioPlay 를 생성하는 탭 패널입니다.
  *
  * 주요 기능 ::
  * BaseEnumGeneratorPanel 의 오디오 파생입니다. 골조는 베이스가, 오디오 규칙은 이 클래스가 맡습니다.
- * 원소 = 원장 클립의 (파일 이름, uid). 생성 직전에 원장을 갱신한다. 부가 파일 = AudioPlay.g.cs.
+ * 원소 = 카탈로그 엔트리의 (token, uid). 덧붙이기 생성: 목록에 없는 카탈로그의 기존 멤버는 남는다. 부가 파일 = AudioPlay.g.cs.
  *
  * 사용법 ::
  * SoundToolsWindow 의 "Enum" 탭으로 표시됩니다.
@@ -33,12 +34,14 @@ namespace HAudio.Editor {
         #region Const
         const string SETTINGS_FILE_NAME = "AudioAuthoringSettings";
         const string AUDIO_PLAY_TYPE_NAME = "AudioPlay";
+        // EnumGeneratorCore 가 쓰는 파일 확장자와 같아야 한다.
+        const string GENERATED_FILE_SUFFIX = ".g.cs";
 
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
-            "원본   : AudioAuthoringSettings 의 UID 원장",
-            "UID    : [루트 4자리][디렉토리 2자리][클립 2자리]. 멤버 이름 = 파일명.",
-            "변경이 필요하면 클립 파일을 옮기거나 이름을 바꾼 뒤 재생성하세요.",
+            "원본   : AudioAuthoringSettings 의 카탈로그 목록 (카탈로그마다 #region)",
+            "UID    : [카탈로그 6자리][클립 3자리]. 멤버 이름 = 파일명.",
+            "변경이 필요하면 카탈로그를 다시 Search 한 뒤 재생성하세요.",
         };
         #endregion
 
@@ -46,7 +49,7 @@ namespace HAudio.Editor {
         protected override string Title => "Audio Clip Enum Generator";
 
         protected override string HelpText =>
-            "UID 원장을 갱신한 뒤 원장에서 enum 과 재생 클래스 AudioPlay 를 생성합니다. 루트는 UID 탭에서 등록합니다.\n" +
+            "목록의 카탈로그를 enum 에 넣고 재생 클래스 AudioPlay 를 생성합니다. 목록에 없는 카탈로그의 기존 멤버는 남습니다.\n" +
             "생성물은 프로젝트별 산출물이므로 반드시 게임 어셈블리 폴더에 출력하세요. " +
             "HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어씁니다.";
 
@@ -64,21 +67,29 @@ namespace HAudio.Editor {
         #region Hooks - Generate
         protected override AudioAuthoringSettingsSO FindSettings() => AudioAuthoringSettingsSO.Find();
 
-        // 원천이 카탈로그가 아니라 원장이라 CollectAllSources 를 바꿨다. 베이스가 이 함수를 부르지 않는다.
         protected override void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
-            throw new NotSupportedException(
-                $"{nameof(AudioClipEnumPanel)} collects sources from the uid ledger in {nameof(CollectAllSources)}. Do not call {nameof(CollectSources)}.");
+            if (catalog.CatalogUid == 0) {
+                errors.Add($"[AudioClips] Catalog has no catalog uid. catalog={catalog.name}. Search it in the Catalog Generator tab first.");
+                return;
+            }
+
+            AudioClipEnumGenerator.CollectSources(catalog, sources);
         }
 
+        // 덧붙이기 생성: 목록에 없는 카탈로그의 기존 멤버는 남기고, 목록의 카탈로그만 새로 넣는다.
         protected override void CollectAllSources(AudioAuthoringSettingsSO settings, List<EnumGeneratorMember> sources, List<string> errors) {
-            // 출력 검증이 실패했으면 원장을 고치지 않는다.
+            var incoming = new List<EnumGeneratorMember>();
+            base.CollectAllSources(settings, incoming, errors);
             if (errors.Count > 0) return;
 
-            var warnings = new List<string>();
-            if (!AudioUidUpdater.TryUpdate(settings, errors, warnings)) return;
+            var replacedCatalogUids = new HashSet<int>();
+            foreach (AudioCatalogSO catalog in settings.Catalogs) {
+                if (catalog) replacedCatalogUids.Add(catalog.CatalogUid);
+            }
 
-            foreach (string warning in warnings) HLogger.Warning(warning);
-            AudioClipEnumGenerator.CollectSources(settings, sources);
+            var skipped = new List<string>();
+            AudioClipsMerge.Merge(_ReadExistingMembers(settings), replacedCatalogUids, incoming, sources, skipped);
+            foreach (string message in skipped) HLogger.Warning(message);
         }
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
@@ -91,6 +102,13 @@ namespace HAudio.Editor {
         protected override void OnSettingsChanged() => AudioClipDropdownSource.Invalidate();
         protected override void OnGenerated() => AudioClipDropdownSource.Invalidate();
         #endregion
+
+        #region Private
+        private static List<EnumGeneratorMember> _ReadExistingMembers(AudioAuthoringSettingsSO settings) {
+            string path = Path.Combine(settings.OutputFolderPath, settings.EnumTypeName + GENERATED_FILE_SUFFIX);
+            return File.Exists(path) ? AudioClipsMerge.Parse(File.ReadAllText(path)) : new List<EnumGeneratorMember>();
+        }
+        #endregion
     }
 }
 #endif
@@ -98,6 +116,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 카탈로그 기반 덧붙이기 생성
+ *
+ * # 변경
+ * - 원장 갱신 (AudioUidUpdater) 호출을 지우고, 카탈로그마다 CollectSources 로 원본을 모은다. 카탈로그 UID 가 없으면 에러.
+ * - CollectAllSources 는 기존 생성 파일을 읽어 AudioClipsMerge 로 덧붙인다. 이름 · 값 중복은 콘솔 경고 후 건너뛴다.
+ *
+ * # 이유
+ * - 사용자 설계 (2026-12-03): 목록에 없는 카탈로그를 지우지 않는다. 중복은 알리고 저장하지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 AudioPlay 를 정적 재생 클래스로 생성
  *
