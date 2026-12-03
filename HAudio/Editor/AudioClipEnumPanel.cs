@@ -40,6 +40,8 @@ namespace HAudio.Editor {
         // EnumGeneratorCore 가 쓰는 파일 확장자와 같아야 한다.
         const string GENERATED_FILE_SUFFIX = ".g.cs";
         const string CONFLICT_DIALOG_TITLE = "AudioClips - 같은 이름 확인";
+        const string CATALOG_FILTER = "t:AudioCatalogSO";
+        const string CATALOG_SEARCH_ROOT = "Assets";
         const int CONFLICT_LIST_LIMIT = 15;
         // DisplayDialogComplex 반환값: 0 = ok, 1 = cancel, 2 = alt.
         const int DIALOG_OK = 0;
@@ -90,18 +92,21 @@ namespace HAudio.Editor {
                 if (catalog) replacedRegions.Add(catalog.name);
             }
 
-            AudioClipsMerge.ValidateIncomingNames(incoming, errors);
+            List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
+            var deduped = new List<EnumGeneratorMember>();
+            var sharedWarnings = new List<string>();
+            AudioClipsMerge.DedupeShared(incoming, _ToRegionByName(existing), deduped, sharedWarnings, errors);
             if (errors.Count > 0) return;
 
-            List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
-            var conflicts = AudioClipsMerge.FindConflicts(existing, replacedRegions, incoming);
+            foreach (string message in sharedWarnings) HLogger.Warning(message);
+            var conflicts = AudioClipsMerge.FindConflicts(existing, replacedRegions, deduped, _LoadClipGuidsByCatalog());
             if (!_TryConfirmConflicts(conflicts, out HashSet<string> approvedNames, out HashSet<string> declinedNames)) {
                 errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
                 return;
             }
 
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(existing, replacedRegions, incoming, approvedNames, declinedNames, sources, skipped, errors);
+            AudioClipsMerge.Merge(existing, replacedRegions, deduped, approvedNames, declinedNames, sources, skipped, errors);
             foreach (string message in skipped) HLogger.Warning(message);
             foreach (string name in approvedNames) HLogger.Log($"[AudioClips] Updated to the new file or catalog (same value) :: {name}");
         }
@@ -147,6 +152,32 @@ namespace HAudio.Editor {
             return true;
         }
 
+        // 기존 열거형 멤버 이름 -> region. 옛 멤버 (region 없음) 는 뺀다.
+        private static Dictionary<string, string> _ToRegionByName(IReadOnlyList<EnumGeneratorMember> existing) {
+            var regionByName = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (EnumGeneratorMember member in existing) {
+                string region = AudioClipsMerge.ToRegion(member);
+                if (region.Length > 0) regionByName[member.RawName] = region;
+            }
+            return regionByName;
+        }
+
+        // 프로젝트의 모든 카탈로그 이름 -> 클립 GUID. 옛 region 의 카탈로그가 아직 그 클립을 가지는지 (공유) 본다.
+        private static Dictionary<string, ISet<string>> _LoadClipGuidsByCatalog() {
+            var guidsByCatalog = new Dictionary<string, ISet<string>>(StringComparer.Ordinal);
+            foreach (string catalogGuid in AssetDatabase.FindAssets(CATALOG_FILTER, new[] { CATALOG_SEARCH_ROOT })) {
+                var catalog = AssetDatabase.LoadAssetAtPath<AudioCatalogSO>(AssetDatabase.GUIDToAssetPath(catalogGuid));
+                if (catalog == null) continue;
+
+                var clipGuids = new HashSet<string>(StringComparer.Ordinal);
+                foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
+                    if (entry != null && entry.EditorClip) clipGuids.Add(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(entry.EditorClip)));
+                }
+                guidsByCatalog[catalog.name] = clipGuids;
+            }
+            return guidsByCatalog;
+        }
+
         private static List<EnumGeneratorMember> _ReadExistingMembers(AudioAuthoringSettingsSO settings) {
             string path = Path.Combine(settings.OutputFolderPath, settings.EnumTypeName + GENERATED_FILE_SUFFIX);
             return File.Exists(path) ? AudioClipsMerge.Parse(File.ReadAllText(path)) : new List<EnumGeneratorMember>();
@@ -159,6 +190,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 여러 카탈로그의 같은 클립 (공유)
+ *
+ * # 변경
+ * - 목록 안 같은 이름은 AudioClipsMerge.DedupeShared 로 줄인다. 같은 GUID 는 공유 경고, 다른 GUID 는 에러.
+ * - 프로젝트의 모든 카탈로그 GUID 를 읽어, 옛 region 카탈로그가 아직 클립을 가지면 이동을 묻지 않는다 (공유).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 여러 카탈로그가 같은 클립을 쓰는 것은 정상, 경고로 끝낸다. 처음 들어간 region 을 유지한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 같은 이름 다른 파일 확인
  *
