@@ -24,9 +24,9 @@ namespace HAudio.Editor.Tests {
         const string CATALOG_B = "BACSO";
         const string CATALOG_C = "CACSO";
 
-        static readonly HashSet<string> None = new HashSet<string>();
-        static readonly Dictionary<string, string> NoRegions = new Dictionary<string, string>();
-        static readonly Dictionary<string, ISet<string>> NoGuids = new Dictionary<string, ISet<string>>();
+        static readonly Dictionary<string, bool> EMPTY_APPROVALS = new Dictionary<string, bool>();
+        static readonly Dictionary<string, string> EMPTY_REGIONS = new Dictionary<string, string>();
+        static readonly Dictionary<string, ISet<string>> EMPTY_GUIDS = new Dictionary<string, ISet<string>>();
 
         List<EnumGeneratorMember> result;
         List<string> skipped;
@@ -103,7 +103,7 @@ namespace HAudio.Editor.Tests {
         public void Dedupe_SameNameDifferentFiles_Errors() {
             var deduped = new List<EnumGeneratorMember>();
 
-            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("Click", CATALOG_B, guid: "g-other") }, NoRegions, deduped, skipped, errors);
+            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("Click", CATALOG_B, guid: "g-other") }, EMPTY_REGIONS, deduped, skipped, errors);
 
             StringAssert.Contains("different files", errors.Single());
         }
@@ -112,7 +112,7 @@ namespace HAudio.Editor.Tests {
         public void Dedupe_SharedClip_KeepsFirstListedRegionAndWarns() {
             var deduped = new List<EnumGeneratorMember>();
 
-            AudioClipsMerge.DedupeShared(new[] { _Member("Attack", CATALOG_A), _Member("Attack", CATALOG_B), _Member("Attack", CATALOG_C) }, NoRegions, deduped, skipped, errors);
+            AudioClipsMerge.DedupeShared(new[] { _Member("Attack", CATALOG_A), _Member("Attack", CATALOG_B), _Member("Attack", CATALOG_C) }, EMPTY_REGIONS, deduped, skipped, errors);
 
             Assert.AreEqual(CATALOG_A, AudioClipsMerge.ToRegion(deduped.Single()));
             StringAssert.Contains("Shared clip", skipped.Single());
@@ -133,7 +133,7 @@ namespace HAudio.Editor.Tests {
         public void Dedupe_CaseOnlyDifference_IsTwoMembers() {
             var deduped = new List<EnumGeneratorMember>();
 
-            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("click", CATALOG_B) }, NoRegions, deduped, skipped, errors);
+            AudioClipsMerge.DedupeShared(new[] { _Member("Click", CATALOG_A), _Member("click", CATALOG_B) }, EMPTY_REGIONS, deduped, skipped, errors);
 
             Assert.AreEqual(2, deduped.Count);
             Assert.IsEmpty(errors);
@@ -144,7 +144,7 @@ namespace HAudio.Editor.Tests {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Attack", CATALOG_A)));
             var guidsByCatalog = new Dictionary<string, ISet<string>> { { CATALOG_A, new HashSet<string> { "g-Attack" } } };
 
-            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Attack", CATALOG_B) }, guidsByCatalog);
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new[] { _Member("Attack", CATALOG_B) }, guidsByCatalog);
 
             Assert.IsEmpty(conflicts);
         }
@@ -163,7 +163,7 @@ namespace HAudio.Editor.Tests {
         public void FindConflicts_DifferentGuid_IsDifferentFile() {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old")));
 
-            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") }, NoGuids);
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new[] { _Member("Click", CATALOG_A, guid: "g-new") }, EMPTY_GUIDS);
 
             Assert.IsTrue(conflicts.Single().IsDifferentFile);
         }
@@ -173,7 +173,7 @@ namespace HAudio.Editor.Tests {
             var legacy = new EnumGeneratorMember("Back", 600103, "600103_UI_Back");
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(legacy, _Member("Click", CATALOG_A)));
 
-            var conflicts = AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) }, NoGuids);
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new[] { _Member("Click", CATALOG_B), _Member("Back", CATALOG_B) }, EMPTY_GUIDS);
 
             Assert.AreEqual("Click", conflicts.Single().Existing.RawName);
             Assert.IsFalse(conflicts.Single().IsDifferentFile);
@@ -183,7 +183,7 @@ namespace HAudio.Editor.Tests {
         public void FindConflicts_SameGuidSameRegion_IsNone() {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A)));
 
-            Assert.IsEmpty(AudioClipsMerge.FindConflicts(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A) }, NoGuids));
+            Assert.IsEmpty(AudioClipsMerge.FindConflicts(existing, new[] { _Member("Click", CATALOG_A) }, EMPTY_GUIDS));
         }
 
         [Test]
@@ -191,7 +191,7 @@ namespace HAudio.Editor.Tests {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old"), _Member("Back", CATALOG_A)));
 
             AudioClipsMerge.Merge(existing, new HashSet<string> { CATALOG_B }, new[] { _Member("Click", CATALOG_B, guid: "g-new") },
-                new HashSet<string> { "Click" }, None, result, skipped, errors);
+                new Dictionary<string, bool> { { "Click", true } }, result, skipped, errors);
 
             EnumGeneratorMember updated = result.Single(member => member.RawName == "Click");
             Assert.AreEqual(CATALOG_B, AudioClipsMerge.ToRegion(updated));
@@ -207,15 +207,67 @@ namespace HAudio.Editor.Tests {
             List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A, guid: "g-old")));
 
             AudioClipsMerge.Merge(existing, new HashSet<string> { CATALOG_A }, new[] { _Member("Click", CATALOG_A, guid: "g-new") },
-                None, new HashSet<string> { "Click" }, result, skipped, errors);
+                new Dictionary<string, bool> { { "Click", false } }, result, skipped, errors);
 
             Assert.AreEqual("g-old", AudioClipsMerge.ToGuid(result.Single()));
             StringAssert.Contains("declined", skipped.Single());
         }
 
+        [Test]
+        public void FindConflicts_MoveBetweenListedCatalogs_IsAsked() {
+            List<EnumGeneratorMember> existing = AudioClipsMerge.Parse(_Build(_Member("Click", CATALOG_A)));
+            var guidsByCatalog = new Dictionary<string, ISet<string>> { { CATALOG_A, new HashSet<string>() } };
+
+            var conflicts = AudioClipsMerge.FindConflicts(existing, new[] { _Member("Click", CATALOG_B) }, guidsByCatalog);
+
+            Assert.IsFalse(conflicts.Single().IsDifferentFile);
+        }
+
+        [Test]
+        public void CompareForOutput_OpensEachRegionOnce() {
+            var members = new List<EnumGeneratorMember> {
+                _Member("Zeta", CATALOG_B), _Member("Alpha", CATALOG_A), _Member("Beta", CATALOG_B), _Member("Gamma", CATALOG_A),
+                new EnumGeneratorMember("UI_Click", 600101, "600101_UI_Click"),
+            };
+            members.Sort(AudioClipsMerge.CompareForOutput);
+
+            string source = EnumGeneratorCore.BuildEnumSource(members, "JQK.RD.Audio", "AudioClips", "summary", new[] { "test" });
+
+            Assert.AreEqual(1, _CountLines(source, "#region " + CATALOG_A));
+            Assert.AreEqual(1, _CountLines(source, "#region " + CATALOG_B));
+            Assert.AreEqual(string.Empty, AudioClipsMerge.ToRegion(members[0]));
+        }
+
+        [Test]
+        public void Parse_RoundTripsMixedRegionsKoreanAndLegacy() {
+            var members = new List<EnumGeneratorMember> {
+                new EnumGeneratorMember("UI_Click", 600101, "600101_UI_Click"),
+                _Member("버튼선택", CATALOG_A), _Member("Attack", CATALOG_B), _Member("Click", CATALOG_A),
+            };
+            members.Sort(AudioClipsMerge.CompareForOutput);
+
+            List<EnumGeneratorMember> parsed = AudioClipsMerge.Parse(EnumGeneratorCore.BuildEnumSource(members, "JQK.RD.Audio", "AudioClips", "summary", new[] { "test" }));
+
+            CollectionAssert.AreEqual(members.Select(member => (member.RawName, member.Value, AudioClipsMerge.ToRegion(member))).ToList(),
+                parsed.Select(member => (member.RawName, member.Value, AudioClipsMerge.ToRegion(member))).ToList());
+        }
+
+        [Test]
+        public void FormatSource_EscapesAmpersand_ToPathUnescapes() {
+            string source = AudioClipsMerge.FormatSource("Assets/A&B/Click.wav", "g-1");
+            var member = new EnumGeneratorMember("Click", 1, source, CATALOG_A);
+
+            StringAssert.Contains("&amp;", source);
+            Assert.AreEqual("Assets/A&B/Click.wav", AudioClipsMerge.ToPath(member));
+            Assert.AreEqual("g-1", AudioClipsMerge.ToGuid(member));
+        }
+
         #region Private
+        private static int _CountLines(string source, string trimmedLine) =>
+            source.Split('\n').Count(line => line.Trim() == trimmedLine);
+
         private void _Merge(IReadOnlyList<EnumGeneratorMember> existing, string[] regions, IReadOnlyList<EnumGeneratorMember> incoming) =>
-            AudioClipsMerge.Merge(existing, new HashSet<string>(regions), incoming, None, None, result, skipped, errors);
+            AudioClipsMerge.Merge(existing, new HashSet<string>(regions), incoming, EMPTY_APPROVALS, result, skipped, errors);
 
         private static EnumGeneratorMember _Member(string name, string catalog, string path = null, string guid = null) =>
             new EnumGeneratorMember(
@@ -233,6 +285,13 @@ namespace HAudio.Editor.Tests {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 검증 반영 테스트
+ *
+ * # 변경
+ * - FindConflicts · Merge 시그니처 변경 반영, private 정적 필드를 EMPTY_* 로 (컨벤션).
+ * - 목록 안 카탈로그 사이 이동, 출력 순서 (region 한 번), 섞인 region · 한글 · 옛 멤버 왕복, & 이스케이프 테스트를 더했다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 공유 클립 테스트
  *
