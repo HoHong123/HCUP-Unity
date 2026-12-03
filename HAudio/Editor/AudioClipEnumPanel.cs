@@ -7,7 +7,7 @@ using HUtil.Editor.EnumGenerator;
 
 /* =========================================================
  * @Jason - PKH
- * UID 원장에서 게임 쪽 AudioClips enum + 재생 확장 메서드를 생성하는 탭 패널입니다.
+ * UID 원장에서 게임 쪽 AudioClips enum + 정적 재생 클래스 AudioPlay 를 생성하는 탭 패널입니다.
  *
  * 주요 기능 ::
  * BaseEnumGeneratorPanel 의 오디오 파생입니다. 골조는 베이스가, 오디오 규칙은 이 클래스가 맡습니다.
@@ -32,7 +32,7 @@ namespace HAudio.Editor {
     public sealed class AudioClipEnumPanel : BaseEnumGeneratorPanel<AudioCatalogSO, AudioAuthoringSettingsSO> {
         #region Const
         const string SETTINGS_FILE_NAME = "AudioAuthoringSettings";
-        const string PLAY_EXTENSIONS_TYPE_NAME = "AudioPlay";
+        const string AUDIO_PLAY_TYPE_NAME = "AudioPlay";
 
         static readonly string[] HEADER_LINES = {
             "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
@@ -46,11 +46,11 @@ namespace HAudio.Editor {
         protected override string Title => "Audio Clip Enum Generator";
 
         protected override string HelpText =>
-            "UID 원장을 갱신한 뒤 원장에서 enum 과 재생 확장 메서드를 생성합니다. 루트는 UID 탭에서 등록합니다.\n" +
+            "UID 원장을 갱신한 뒤 원장에서 enum 과 재생 클래스 AudioPlay 를 생성합니다. 루트는 UID 탭에서 등록합니다.\n" +
             "생성물은 프로젝트별 산출물이므로 반드시 게임 어셈블리 폴더에 출력하세요. " +
             "HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어씁니다.";
 
-        protected override string GenerateButtonLabel => "Generate Enum + Play Extensions";
+        protected override string GenerateButtonLabel => "Generate Enum + AudioPlay";
 
         protected override string MissingSettingsMessage =>
             "저작 설정 에셋이 없습니다. 이 에셋이 enum 생성기와 인스펙터 클립 드롭다운의 " +
@@ -83,8 +83,8 @@ namespace HAudio.Editor {
 
         protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
             files.Add(new EnumGeneratorFile(
-                PLAY_EXTENSIONS_TYPE_NAME,
-                AudioClipEnumGenerator.BuildPlayExtensions(namespaceName, enumTypeName, PLAY_EXTENSIONS_TYPE_NAME, HEADER_LINES)));
+                AUDIO_PLAY_TYPE_NAME,
+                AudioClipEnumGenerator.BuildAudioPlay(namespaceName, enumTypeName, AUDIO_PLAY_TYPE_NAME, HEADER_LINES)));
         }
 
         // 카탈로그가 바뀌지 않았어도 목록 캐시를 버린다. 생성 직후 드롭다운이 옛 목록을 보이면 방금 만든 항목을 못 고른다.
@@ -98,6 +98,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 AudioPlay 를 정적 재생 클래스로 생성
+ *
+ * # 변경
+ * - 부가 파일 AudioPlay 가 확장 메서드 대신 정적 재생 클래스가 됐다 (AudioClipEnumGenerator.BuildAudioPlay). 버튼 · 안내 문구를 맞췄다.
+ *
+ * # 이유
+ * - 사용자 지시: 호출 코드가 AudioManager.Instance 를 거치지 않고 AudioPlay.Play(AudioClips.X) 로 짧게 부른다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 재생 확장 클래스 이름을 AudioPlay 로 고정
  *
