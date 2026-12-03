@@ -4,16 +4,16 @@
  * 디렉토리 하나를 카탈로그 하나로 만드는 Search 탭 패널입니다.
  *
  * 특징 / 지원기능 ::
- * + Search: 디렉토리와 하위의 모든 AudioClip 을 모아 번호를 주고 카탈로그에 씁니다. 카탈로그가 없으면 출력 폴더에 만듭니다.
- * + 다시 Search 하면 최신 상태로 덮어쓰고, 추가 · 퇴역 · 이동 (이름 변경) 을 로그에 남깁니다.
+ * + Search: 디렉토리와 하위의 모든 AudioClip 을 카탈로그에 씁니다. uid = 파일 이름의 해시. 카탈로그가 없으면 출력 폴더에 만듭니다.
+ * + 다시 Search 하면 최신 상태로 덮어쓰고, 추가 · 제거 · 경로 변경을 로그에 남깁니다.
  * + 결과 표: UID, 미리 듣기 (▶ ■), 클립, Token, Path, ResKey.
  *
  * 렌더 구성 ::
  * + SoundToolsWindow 의 "Catalog Generator" 탭이 Draw(owner) 를 부릅니다.
  *
  * 주의사항 ::
- * + 디렉토리 = 카탈로그입니다. 범위 겹침과 옛 번호 카탈로그는 Search 가 멈춥니다. 다른 카탈로그에도 있는 클립은 경고만 합니다.
- * + 참조가 끊긴 엔트리는 같은 이름의 클립에 다시 이어 번호를 유지합니다.
+ * + 디렉토리 = 카탈로그입니다. 범위 겹침, 이름 규칙 위반, 해시 겹침, 주소 불일치는 Search 가 멈춥니다. 다른 카탈로그에도 있는 이름은 경고만 합니다.
+ * + 이름이 곧 식별자입니다. 파일 이름을 바꾸면 다른 클립이 됩니다.
  * + 계산은 AudioCatalogSearch 가 합니다. 이 패널은 AssetDatabase 조회, 주소 검사, 카탈로그 쓰기, 화면만 맡습니다.
  * =========================================================
  */
@@ -40,14 +40,13 @@ namespace HAudio.Editor {
         #region Const
         const string TITLE = "Audio Catalog Search";
         const string HELP_TEXT =
-            "디렉토리와 하위의 모든 오디오 클립을 카탈로그 하나로 만듭니다. UID = [카탈로그 6자리][클립 3자리].\n" +
-            "다시 Search 하면 기존 번호를 유지하고 새 클립에만 번호를 줍니다. 지운 번호는 다시 쓰지 않습니다.";
+            "디렉토리와 하위의 모든 오디오 클립을 카탈로그 하나로 만듭니다. 파일 이름이 식별자이고 uid 는 이름의 해시입니다.\n" +
+            "다시 Search 하면 최신 상태로 덮어쓰고 바뀐 점을 로그에 남깁니다. 파일 이름을 바꾸면 다른 클립이 됩니다.";
         const string AUDIO_CLIP_FILTER = "t:AudioClip";
         const string CATALOG_FILTER = "t:AudioCatalogSO";
         const string CATALOG_SEARCH_ROOT = "Assets";
         const string CATALOG_FILE_SUFFIX = "ACSO.asset";
         const string RESOURCES_ROOT = "Assets/Resources/";
-        const string MISSING_FILE_LABEL = "(missing file)";
         const string UNDO_LABEL = "Search Audio Catalog";
         const string LOG_TAG = "[AudioCatalog]";
         const char PATH_SEPARATOR = '/';
@@ -131,7 +130,7 @@ namespace HAudio.Editor {
 
         private void _DrawTable() {
             using (new EditorGUILayout.HorizontalScope()) {
-                EditorGUILayout.LabelField(catalog ? $"Entries ({catalog.Entries.Count}) uid={catalog.CatalogUid}" : "Entries", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(catalog ? $"Entries ({catalog.Entries.Count})" : "Entries", EditorStyles.boldLabel);
                 using (new EditorGUI.DisabledScope(catalog == null)) {
                     if (GUILayout.Button("Copy TSV", GUILayout.Width(COPY_BUTTON_WIDTH))) EditorGUIUtility.systemCopyBuffer = _BuildTsv();
                 }
@@ -204,7 +203,8 @@ namespace HAudio.Editor {
 
             AudioCatalogSearch.ValidateOverlap(folderPath, _ToFolderList(others), errors);
             AudioCatalogSearch.ValidateNames(scanned.Select(item => (item.AssetPath, item.FileName)).ToList(), errors);
-            AudioCatalogSearch.FindForeignClips(scanned.Select(item => (item.ClipGuid, item.AssetPath)).ToList(), _ToEntryOwners(others), warnings);
+            AudioCatalogSearch.ValidateUids(scanned.Select(item => (item.FileName, AudioCatalogSearch.ToUid(item.FileName))).ToList(), errors);
+            AudioCatalogSearch.FindForeignNames(scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), _ToCatalogByName(others), warnings);
             _ValidateAddresses(scanned, errors);
             if (target == null && !_IsFolder(outputFolder)) {
                 errors.Add($"{LOG_TAG} Output folder is empty. Set 'Output Folder (new)' to create the catalog for {folderPath}.");
@@ -214,35 +214,18 @@ namespace HAudio.Editor {
                 return;
             }
 
-            int catalogUid = target && target.CatalogUid != 0
-                ? target.CatalogUid
-                : AudioCatalogSearch.CreateCatalogUid(AssetDatabase.AssetPathToGUID(folderPath), _ToUsedCatalogUids(others));
-            var numbered = new List<(string ClipGuid, int Uid, string AssetPath)>();
-            bool isNumbered = AudioCatalogSearch.TryNumber(
-                catalogUid,
-                target ? target.LastClipNumber : 0,
-                _ToExistingEntries(target),
-                scanned.Select(item => (item.ClipGuid, item.AssetPath)).ToList(),
-                numbered,
-                out int lastClipNumber,
-                errors,
-                changes);
-            if (!isNumbered) {
-                _ReportFailure(errors);
-                return;
-            }
-
+            AudioCatalogSearch.Diff(_ToPreviousEntries(target), scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), changes);
             if (target == null && !_TryCreateCatalog(out target, errors)) {
                 _ReportFailure(errors);
                 return;
             }
 
-            _WriteCatalog(target, catalogUid, lastClipNumber, numbered);
+            _WriteCatalog(target, scanned);
             catalog = target;
             catalogFolder = sourceFolder;
             AudioClipDropdownSource.Invalidate();
 
-            logs.Add($"[Search] Done :: catalog={target.name}, catalogUid={catalogUid}, clips={numbered.Count}, changes={changes.Count}");
+            logs.Add($"[Search] Done :: catalog={target.name}, clips={scanned.Count}, changes={changes.Count}");
             logs.AddRange(changes.Count > 0 ? changes : new List<string> { "[Search] No changes." });
             logs.AddRange(warnings);
             _Repaint();
@@ -287,19 +270,19 @@ namespace HAudio.Editor {
             return true;
         }
 
-        private void _WriteCatalog(
-            AudioCatalogSO target, int catalogUid, int lastClipNumber, IReadOnlyList<(string ClipGuid, int Uid, string AssetPath)> numbered) {
+        // 경로 순으로 쓴다. uid 는 파일 이름의 해시다.
+        private void _WriteCatalog(AudioCatalogSO target, IReadOnlyList<(string ClipGuid, string AssetPath, string FileName)> scanned) {
             Undo.RecordObject(target, UNDO_LABEL);
             target.EditorClearEntries();
-            foreach ((string _, int uid, string assetPath) in numbered) {
+            foreach ((string _, string assetPath, string fileName) in scanned.OrderBy(item => item.AssetPath, StringComparer.Ordinal)) {
                 target.EditorAddEntry(
                     _InferMajor(assetPath),
-                    Path.GetFileNameWithoutExtension(assetPath),
+                    fileName,
                     _ToResourceFolderPath(assetPath),
                     AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath),
-                    uid);
+                    AudioCatalogSearch.ToUid(fileName));
             }
-            target.EditorSetIdentity(sourceFolder, catalogUid, lastClipNumber);
+            target.EditorSetSourceFolder(sourceFolder);
             EditorUtility.SetDirty(target);
             AssetDatabase.SaveAssetIfDirty(target);
         }
@@ -323,38 +306,28 @@ namespace HAudio.Editor {
                 .Select(item => (item.name, AssetDatabase.GetAssetPath(item.SourceFolder)))
                 .ToList();
 
-        private static HashSet<int> _ToUsedCatalogUids(IEnumerable<AudioCatalogSO> catalogs) =>
-            new HashSet<int>(catalogs.Where(item => item.CatalogUid != 0).Select(item => item.CatalogUid));
-
-        // 새 방식 카탈로그 (카탈로그 UID 있음) 의 클립만 본다. 옛 카탈로그는 이관에서 처리한다.
-        private static Dictionary<string, (string CatalogName, int Uid)> _ToEntryOwners(IEnumerable<AudioCatalogSO> catalogs) {
-            var owners = new Dictionary<string, (string CatalogName, int Uid)>();
-            foreach (AudioCatalogSO other in catalogs.Where(item => item.CatalogUid != 0)) {
+        // 다른 카탈로그 엔트리의 이름 -> 카탈로그 이름. 먼저 만난 쪽을 남긴다.
+        private static Dictionary<string, string> _ToCatalogByName(IEnumerable<AudioCatalogSO> catalogs) {
+            var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (AudioCatalogSO other in catalogs) {
                 foreach (AudioCatalogSO.Entry entry in other.Entries) {
-                    string clipGuid = _ToClipGuid(entry);
-                    if (!string.IsNullOrEmpty(clipGuid)) owners.TryAdd(clipGuid, (other.name, entry.Uid));
+                    if (entry != null && !string.IsNullOrEmpty(entry.Token)) owners.TryAdd(entry.Token, other.name);
                 }
             }
             return owners;
         }
 
-        // 클립 참조가 끊긴 엔트리는 GUID 를 빈 문자열로 넘긴다. 같은 이름의 클립이 있으면 다시 이어지고, 없으면 퇴역한다.
-        private static List<(string ClipGuid, int Uid, string AssetPath, string Token)> _ToExistingEntries(AudioCatalogSO target) {
-            var existing = new List<(string ClipGuid, int Uid, string AssetPath, string Token)>();
-            if (target == null) return existing;
+        private static List<(string Name, string AssetPath)> _ToPreviousEntries(AudioCatalogSO target) {
+            var previous = new List<(string Name, string AssetPath)>();
+            if (target == null) return previous;
 
             foreach (AudioCatalogSO.Entry entry in target.Entries) {
                 if (entry == null) continue;
 
-                string clipGuid = _ToClipGuid(entry);
-                string assetPath = string.IsNullOrEmpty(clipGuid) ? $"{MISSING_FILE_LABEL} {entry.Token}" : AssetDatabase.GetAssetPath(entry.EditorClip);
-                existing.Add((clipGuid, entry.Uid, assetPath, entry.Token));
+                previous.Add((entry.Token, entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token));
             }
-            return existing;
+            return previous;
         }
-
-        private static string _ToClipGuid(AudioCatalogSO.Entry entry) =>
-            entry != null && entry.EditorClip ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(entry.EditorClip)) : string.Empty;
 
         private void _SyncCatalog() {
             if (catalogFolder == sourceFolder) return;
@@ -422,6 +395,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 uid 를 이름의 해시로
+ *
+ * # 변경
+ * - 카탈로그 UID · 클립 번호 · 재연결을 지웠다. 엔트리 uid = AudioCatalogSearch.ToUid(파일 이름). 해시 겹침은 Search 가 멈춘다.
+ * - 다른 카탈로그 소속은 GUID 대신 이름으로 찾아 경고한다. 변경 로그는 이름 기준 (Added / Moved / Removed).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 열거형 이름이 UID 다. 카탈로그 SO 의 신원은 token 이 맡는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 다른 카탈로그 소속은 경고, 끊긴 참조는 재연결
  *
