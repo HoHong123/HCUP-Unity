@@ -30,12 +30,13 @@ namespace HAudio.Editor {
         #endregion
 
         #region Public - Collect
-        /// <summary> 카탈로그 엔트리마다 원본 하나. 그룹 (#region) 은 카탈로그 이름이다. 값은 엔트리 uid (token 해시). </summary>
+        /// <summary> 카탈로그 엔트리마다 원본 하나. 그룹 (#region) 은 카탈로그 이름, 값은 엔트리 uid (token 해시), summary 는 "경로 | guid=". </summary>
         public static void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources) {
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                 if (entry == null) continue;
 
-                string source = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token;
+                string assetPath = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token;
+                string source = AudioClipsMerge.FormatSource(assetPath, AssetDatabase.AssetPathToGUID(assetPath));
                 sources.Add(new EnumGeneratorMember(entry.Token, entry.Uid, source, catalog.name));
             }
         }
@@ -90,6 +91,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 summary 에 클립 GUID 기록
+ *
+ * # 변경
+ * - summary 를 "경로 | guid=클립GUID" 로 쓴다 (AudioClipsMerge.FormatSource). 다음 Generate 가 같은 이름의 다른 파일을 GUID 로 판별한다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 숫자는 이름의 해시, GUID 는 판별용.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 region 을 카탈로그 이름으로
  *
