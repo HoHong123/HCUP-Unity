@@ -5,7 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + UID: 파일 이름 (token) 의 해시입니다. 같은 이름이면 언제나 같은 값이라 저장할 번호가 없습니다.
- * + 검사: 파일 이름 (식별자 · 예약어 · 대소문자 중복), 해시 겹침, 디렉토리 범위 겹침. 다른 카탈로그 소속은 경고만 합니다.
+ * + 검사: 파일 이름 (식별자 · 예약어 · 같은 이름, 대소문자 구분), 해시 겹침, 디렉토리 범위 겹침. 다른 카탈로그 소속은 경고만 합니다.
  * + 변경 로그: 이전 엔트리와 비교해 추가 · 제거 · 경로 변경을 남깁니다.
  *
  * 주의사항 ::
@@ -64,9 +64,9 @@ namespace HAudio.Editor {
         #endregion
 
         #region Public - Validate
-        /// <summary> 파일 이름이 열거형 멤버가 될 수 있는지 본다. 식별자 · 예약어 · 대소문자만 다른 중복. </summary>
+        /// <summary> 파일 이름이 열거형 멤버가 될 수 있는지 본다. 식별자 · 예약어 · 같은 이름 (대소문자 구분). </summary>
         public static void ValidateNames(IReadOnlyList<(string AssetPath, string FileName)> clips, List<string> errors) {
-            var firstPathByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var firstPathByName = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach ((string assetPath, string fileName) in clips) {
                 if (!EnumGeneratorCore.IsValidIdentifier(fileName)) {
                     errors.Add($"{LOG_TAG} File name is not a valid C# identifier. path={assetPath}, name={fileName}. " +
@@ -80,7 +80,7 @@ namespace HAudio.Editor {
                 }
 
                 if (firstPathByName.TryGetValue(fileName, out string firstPath)) {
-                    errors.Add($"{LOG_TAG} Duplicate audio file name (case-insensitive). name={fileName}, first={firstPath}, second={assetPath}. Rename one of the files.");
+                    errors.Add($"{LOG_TAG} Duplicate audio file name in the catalog folder. name={fileName}, first={firstPath}, second={assetPath}. Rename one of the files.");
                     continue;
                 }
 
@@ -148,6 +148,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 이름 대소문자 구분
+ *
+ * # 변경
+ * - 같은 이름 검사를 대소문자 구분 (Ordinal) 으로 바꿨다. Click 과 click 은 다른 키다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 대소문자가 다르면 다른 키. 해시 값도 대소문자에 따라 다르다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 UID 를 이름의 해시로 변경
  *
