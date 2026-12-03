@@ -6,7 +6,8 @@
  * 특징 / 지원기능 ::
  * + 카탈로그 UID: 디렉토리 GUID 해시로 6자리를 만들고, 이미 쓰는 번호면 다음 빈 번호를 씁니다.
  * + 클립 번호: 클립 GUID 로 기존 번호를 유지하고, 새 클립은 마지막으로 준 번호 + 1 을 받습니다.
- * + 검사: 파일 이름 (식별자 · 예약어 · 대소문자 중복), 디렉토리 범위 겹침, 다른 카탈로그 소속, 옛 번호 카탈로그.
+ * + 재연결: 참조가 끊긴 엔트리와 같은 이름의 새 클립은 같은 파일로 보고 번호를 유지합니다.
+ * + 검사: 파일 이름 (식별자 · 예약어 · 대소문자 중복), 디렉토리 범위 겹침, 옛 번호 카탈로그. 다른 카탈로그 소속은 경고만 합니다.
  *
  * 주의사항 ::
  * + 클립 UID = 카탈로그 UID * 1000 + 클립 번호. 9자리라 옛 6자리 UID 와 범위가 겹치지 않습니다.
@@ -20,6 +21,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using HUtil.Editor.EnumGenerator;
 
@@ -95,29 +97,30 @@ namespace HAudio.Editor {
             }
         }
 
-        /// <summary> 스캔한 클립이 다른 카탈로그에 이미 있으면 에러. 카탈로그 사이 이동은 막는다. </summary>
-        public static void ValidateForeignClips(
+        /// <summary> 스캔한 클립이 다른 카탈로그에도 있으면 경고한다. 의도한 이동인지는 Generate 가 사람에게 묻는다. </summary>
+        public static void FindForeignClips(
             IReadOnlyList<(string ClipGuid, string AssetPath)> clips,
             IReadOnlyDictionary<string, (string CatalogName, int Uid)> otherEntriesByGuid,
-            List<string> errors) {
+            List<string> warnings) {
             foreach ((string clipGuid, string assetPath) in clips) {
                 if (!otherEntriesByGuid.TryGetValue(clipGuid, out var owner)) continue;
 
-                errors.Add($"{LOG_TAG} Clip already belongs to another catalog. path={assetPath}, catalog={owner.CatalogName}, uid={owner.Uid}. " +
-                           "Move the file back, or Search that catalog first to retire the uid (references to it will break).");
+                warnings.Add($"{LOG_TAG} Clip is also listed in another catalog. path={assetPath}, catalog={owner.CatalogName}, uid={owner.Uid}. " +
+                             "If the move is intended, Generate will ask whether to move its enum member. Search that catalog again to retire the old uid.");
             }
         }
         #endregion
 
         #region Public - Number
         /// <summary>
-        /// 클립 번호를 정한다. 기존 클립은 번호 유지, 새 클립은 lastClipNumber + 1, 빠진 클립은 퇴역.
-        /// 결과는 UID 순. 에러가 있으면 false 이고 result 는 비어 있다.
+        /// 클립 번호를 정한다. 기존 클립은 번호 유지, 참조가 끊긴 엔트리는 같은 이름의 새 클립에 다시 잇고,
+        /// 나머지 새 클립은 lastClipNumber + 1, 빠진 클립은 퇴역. 결과는 UID 순. 에러가 있으면 false 이고 result 는 비어 있다.
+        /// existing 의 ClipGuid 가 빈 문자열이면 참조가 끊긴 엔트리다.
         /// </summary>
         public static bool TryNumber(
             int catalogUid,
             int lastClipNumber,
-            IReadOnlyList<(string ClipGuid, int Uid, string AssetPath)> existing,
+            IReadOnlyList<(string ClipGuid, int Uid, string AssetPath, string Token)> existing,
             IReadOnlyList<(string ClipGuid, string AssetPath)> scanned,
             List<(string ClipGuid, int Uid, string AssetPath)> result,
             out int newLastClipNumber,
@@ -128,15 +131,28 @@ namespace HAudio.Editor {
             _ValidateExistingNumbers(catalogUid, existing, errors);
             if (errors.Count > errorCountBefore) return false;
 
-            Dictionary<string, (int Uid, string AssetPath)> existingByGuid = existing.ToDictionary(item => item.ClipGuid, item => (item.Uid, item.AssetPath));
+            Dictionary<string, (int Uid, string AssetPath)> existingByGuid = existing
+                .Where(item => !string.IsNullOrEmpty(item.ClipGuid))
+                .ToDictionary(item => item.ClipGuid, item => (item.Uid, item.AssetPath));
+            var brokenByToken = new Dictionary<string, (int Uid, string Token)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in existing.Where(item => string.IsNullOrEmpty(item.ClipGuid))) brokenByToken[item.Token] = (item.Uid, item.Token);
+
             int last = Math.Max(lastClipNumber, existing.Select(item => ToClipNumber(item.Uid)).DefaultIfEmpty(0).Max());
             var numbered = new List<(string ClipGuid, int Uid, string AssetPath)>();
+            var keptUids = new HashSet<int>();
             var pendingChanges = new List<string>();
 
             foreach ((string clipGuid, string assetPath) in scanned.OrderBy(item => item.AssetPath, StringComparer.Ordinal)) {
                 if (existingByGuid.TryGetValue(clipGuid, out var kept)) {
                     numbered.Add((clipGuid, kept.Uid, assetPath));
+                    keptUids.Add(kept.Uid);
                     if (kept.AssetPath != assetPath) pendingChanges.Add($"{LOG_TAG} Moved or renamed :: uid={kept.Uid}, {kept.AssetPath} -> {assetPath}");
+                    continue;
+                }
+
+                if (brokenByToken.TryGetValue(Path.GetFileNameWithoutExtension(assetPath), out var broken) && keptUids.Add(broken.Uid)) {
+                    numbered.Add((clipGuid, broken.Uid, assetPath));
+                    pendingChanges.Add($"{LOG_TAG} Relinked :: uid={broken.Uid}, {broken.Token} -> {assetPath} (the clip reference was broken; same name, same number)");
                     continue;
                 }
 
@@ -151,9 +167,8 @@ namespace HAudio.Editor {
                 pendingChanges.Add($"{LOG_TAG} Added :: uid={uid}, {assetPath}");
             }
 
-            var scannedGuids = new HashSet<string>(scanned.Select(item => item.ClipGuid));
-            foreach ((string clipGuid, int uid, string assetPath) in existing.OrderBy(item => item.Uid)) {
-                if (!scannedGuids.Contains(clipGuid)) pendingChanges.Add($"{LOG_TAG} Retired :: uid={uid}, {assetPath} (the number is not reused)");
+            foreach (var item in existing.OrderBy(item => item.Uid)) {
+                if (!keptUids.Contains(item.Uid)) pendingChanges.Add($"{LOG_TAG} Retired :: uid={item.Uid}, {item.AssetPath} (the number is not reused)");
             }
 
             result.AddRange(numbered.OrderBy(item => item.Uid));
@@ -166,7 +181,7 @@ namespace HAudio.Editor {
         #region Private
         // 옛 번호 (파일 이름 접두에서 온 6자리) 를 가진 카탈로그는 Search 하면 번호가 바뀐다. 이관에서 처리한다.
         private static void _ValidateExistingNumbers(
-            int catalogUid, IReadOnlyList<(string ClipGuid, int Uid, string AssetPath)> existing, List<string> errors) {
+            int catalogUid, IReadOnlyList<(string ClipGuid, int Uid, string AssetPath, string Token)> existing, List<string> errors) {
             int legacyCount = existing.Count(item => ToCatalogUid(item.Uid) != catalogUid);
             if (legacyCount == 0) return;
 
@@ -192,6 +207,20 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 끊긴 참조 재연결, 다른 카탈로그 소속은 경고로
+ *
+ * # 변경
+ * - 참조가 끊긴 엔트리 (ClipGuid 빈 문자열) 와 같은 이름 (대소문자 무시) 의 새 클립은 번호를 유지하고 Relinked 로 남긴다.
+ * - ValidateForeignClips 를 FindForeignClips 로 바꿨다. 에러가 아니라 경고다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): GUID 는 처음 번호를 정할 때 겹치지 않게 하는 도구다. 이미 만든 번호는 바꾸지 않는다.
+ * - 클립을 다른 카탈로그로 옮기는 것은 의도일 수 있다. 바꿀지는 Generate 가 사람에게 묻는다.
+ *
+ * # 주의
+ * - 재연결은 참조가 끊긴 엔트리에만 한다. 옛 클립이 살아 있는데 같은 이름의 다른 파일이 오면 새 번호를 준다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 AudioCatalogSearch.cs 베이스 코드 생성
  *
