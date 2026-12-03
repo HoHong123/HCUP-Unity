@@ -1,7 +1,8 @@
 ﻿#if UNITY_EDITOR
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
-using HAudio.Core;
+using UnityEditor;
 using HUtil.Editor.EnumGenerator;
 
 /* =========================================================
@@ -9,39 +10,64 @@ using HUtil.Editor.EnumGenerator;
  * 오디오 열거형 생성의 오디오 규칙입니다. 공통 규칙은 HUtil.Editor 의 EnumGeneratorCore 가 맡습니다.
  *
  * 주요 기능 ::
- * CollectSources(catalog, sources, errors) - 엔트리 token "{uid}_{name}" 을 파싱해 (name, uid, token) 원본을 만든다.
+ * CollectSources(settings, sources) - UID 원장에서 (파일 이름, uid, 경로, 루트|디렉토리 그룹) 원본을 만든다.
  * BuildPlayExtensions(ns, enumTypeName, typeName, headerLines) - AudioManager uid 오버로드로 잇는 확장 메서드 파일.
  *
  * 사용법 ::
  * AudioClipEnumPanel(BaseEnumGeneratorPanel 파생)이 호출합니다.
  *
  * 주의 ::
- * 1. 원소 값과 이름 모두 token 을 파싱해 얻는다. Entry.Uid 필드는 읽지 않는다.
+ * 1. 원장을 그대로 읽는다. 원장 갱신 (AudioUidUpdater) 은 호출하는 쪽이 먼저 한다.
  * 2. 확장 메서드는 enum 과 같은 생성 호출에서 나오므로 시그니처가 어긋날 수 없습니다.
  * =========================================================
  */
 
 namespace HAudio.Editor {
     public static class AudioClipEnumGenerator {
+        #region Const
+        const char PATH_SEPARATOR = '/';
+        const string ROOT_FOLDER_LABEL = "(root)";
+        const string MISSING_FOLDER_LABEL = "(missing folder)";
+        #endregion
+
         #region Public - Collect
-        public static void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
-            foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
-                if (entry == null) continue;
+        /// <summary> 원장의 살아 있는 클립마다 원본 하나. 그룹은 "{접두} {루트 경로}|{접두}{디렉토리 2자리} {디렉토리}" 다. </summary>
+        public static void CollectSources(AudioAuthoringSettingsSO settings, List<EnumGeneratorMember> sources) {
+            foreach (AudioUidRootRecord root in settings.UidRoots) {
+                string rootPath = AssetDatabase.GetAssetPath(root.Folder);
+                string rootGroup = $"{root.Prefix} {rootPath}";
+                var directoryGroups = new Dictionary<int, string>();
+                foreach (AudioUidClipRecord clip in root.Clips) {
+                    // 갱신 직후라 지워진 파일은 모두 IsRemoved 로 표시돼 있다.
+                    if (clip.IsRemoved) continue;
 
-                string token = entry.Token;
-                if (string.IsNullOrWhiteSpace(token)) {
-                    errors.Add($"[{catalog.name}] Entry has an empty token.");
-                    continue;
+                    string clipPath = AssetDatabase.GUIDToAssetPath(clip.ClipGuid);
+                    string group = _GetDirectoryGroup(rootGroup, root.Prefix, rootPath, clip, directoryGroups);
+                    sources.Add(new EnumGeneratorMember(Path.GetFileNameWithoutExtension(clipPath), clip.Uid, clipPath, group));
                 }
-
-                if (!AudioCatalogSO.TryParseUid(token, out int uid) ||
-                    !AudioCatalogSO.TryParseName(token, out string rawName)) {
-                    errors.Add($"[{catalog.name}] Token does not follow \"{{uid}}_{{name}}\". token={token}");
-                    continue;
-                }
-
-                sources.Add(new EnumGeneratorMember(rawName, uid, token));
             }
+        }
+        #endregion
+
+        #region Private - Collect
+        // 같은 디렉토리 번호는 발급 당시 폴더가 같다. 그 폴더 이름을 라벨로 쓴다.
+        private static string _GetDirectoryGroup(
+            string rootGroup, int prefix, string rootPath, AudioUidClipRecord clip, Dictionary<int, string> directoryGroups) {
+            int directoryNumber = AudioUidAllocator.ToDirectoryNumber(clip.Uid);
+            if (directoryGroups.TryGetValue(directoryNumber, out string group)) return group;
+
+            string label = $"{prefix}{directoryNumber:00} {_ToDirectoryLabel(rootPath, clip.IssuedFolderGuid)}";
+            group = rootGroup + EnumGeneratorMember.GROUP_SEPARATOR + label;
+            directoryGroups.Add(directoryNumber, group);
+            return group;
+        }
+
+        private static string _ToDirectoryLabel(string rootPath, string folderGuid) {
+            string folderPath = AssetDatabase.GUIDToAssetPath(folderGuid);
+            if (string.IsNullOrEmpty(folderPath)) return MISSING_FOLDER_LABEL;
+            if (folderPath == rootPath) return ROOT_FOLDER_LABEL;
+
+            return folderPath.StartsWith(rootPath + PATH_SEPARATOR) ? folderPath.Substring(rootPath.Length + 1) : folderPath;
         }
         #endregion
 
@@ -92,6 +118,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 원본을 UID 원장으로 전환
+ *
+ * # 변경
+ * - CollectSources 가 카탈로그 token 파싱 대신 AudioAuthoringSettingsSO 의 UID 원장을 읽는다.
+ * - 원소마다 루트와 디렉토리 그룹을 붙여 #region 으로 묶는다. summary 는 클립 전체 경로다.
+ *
+ * # 이유
+ * - 파일 이름에서 번호를 뗀다 (오디오 UID 개편). 값은 원장에 저장된 UID 이고 파일 이름에서 계산하지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 공통 규칙을 EnumGeneratorCore 로 이관
  *
