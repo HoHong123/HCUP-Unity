@@ -30,8 +30,7 @@ namespace HAudio.Core {
             [SerializeField]
             AudioMajorCategory major;
 
-            // 런타임 신원. token 접두의 숫자와 항상 같은 값이며, 생성기가 token 에서 뽑아 채운다.
-            // 별도 필드로 두는 이유 : 재생마다 token 문자열을 파싱하지 않기 위해서다.
+            // 런타임 신원. [카탈로그 UID 6자리][클립 번호 3자리]. 카탈로그 Search 가 채운다.
             // 이 값이 게임 쪽 AudioClips enum 의 원소 값이 된다.
             [HTitle("Identity")]
             [SerializeField]
@@ -76,12 +75,28 @@ namespace HAudio.Core {
         #region Private - Fields
         [SerializeField]
         List<Entry> entries = new();
+        // 카탈로그 신원. 첫 Search 때 디렉토리 GUID 로 만들고 이후 고정한다. 클립 UID 의 앞 6자리다.
+        [SerializeField]
+        int catalogUid;
+        // 마지막으로 발급한 클립 번호. 지운 클립의 번호를 다시 쓰지 않으려고 둔다.
+        [SerializeField]
+        int lastClipNumber;
+#if UNITY_EDITOR
+        // 이 카탈로그가 모으는 디렉토리 (하위 포함). 에디터 전용.
+        [SerializeField]
+        DefaultAsset sourceFolder;
+#endif
 
         Dictionary<string, Entry> entryMap;
         #endregion
 
         #region Public - Properties
         public IReadOnlyList<Entry> Entries => entries;
+        public int CatalogUid => catalogUid;
+        public int LastClipNumber => lastClipNumber;
+#if UNITY_EDITOR
+        public DefaultAsset SourceFolder => sourceFolder;
+#endif
         #endregion
 
         #region Public - Cache
@@ -189,26 +204,22 @@ namespace HAudio.Core {
             AudioMajorCategory major,
             string token,
             string path,
-            AudioClip clip) {
-            string normalizedToken = _NormalizeToken(token);
-
+            AudioClip clip,
+            int uid) {
             Entry entry = new Entry();
             entry.EditorSetMajor(major);
-            entry.EditorSetToken(normalizedToken);
+            entry.EditorSetToken(_NormalizeToken(token));
             entry.EditorSetPath(_NormalizeFolderPath(path));
             entry.EditorSetClip(clip);
-
-            // uid 는 여기 한 곳에서만 채워진다 - 카탈로그로 들어오는 모든 경로가 이 함수를 지난다.
-            // 규약 위반은 조용히 0 으로 두지 않고 드러낸다 (0 이면 재생 경로에서 조회가 실패한다).
-            if (TryParseUid(normalizedToken, out int uid)) {
-                entry.EditorSetUid(uid);
-            }
-            else {
-                Debug.LogError(
-                    $"[AudioCatalogSO] Token does not follow the \"{{uid}}_{{name}}\" convention. uid is left unset. token={normalizedToken}", this);
-            }
-
+            entry.EditorSetUid(uid);
             entries.Add(entry);
+        }
+
+        /// <summary> Search 결과의 카탈로그 신원을 기록한다. 디렉토리 · 카탈로그 UID · 마지막 클립 번호. </summary>
+        public void EditorSetIdentity(DefaultAsset folder, int newCatalogUid, int newLastClipNumber) {
+            sourceFolder = folder;
+            catalogUid = newCatalogUid;
+            lastClipNumber = newLastClipNumber;
         }
 
         [ContextMenu("Editor/Update Token And Path From Clips")]
@@ -344,3 +355,23 @@ namespace HAudio.Core {
 #endif
     }
 }
+
+#if UNITY_EDITOR
+/* =============================================================================
+ *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 카탈로그 신원 추가
+ *
+ * # 변경
+ * - catalogUid (6자리), lastClipNumber (마지막으로 준 클립 번호), 에디터 전용 sourceFolder 를 추가했다. EditorSetIdentity 로 기록한다.
+ * - EditorAddEntry 가 uid 를 인자로 받는다. token 접두 "{uid}_" 파싱을 지웠다.
+ *
+ * # 이유
+ * - 사용자 설계 (2026-12-03): 디렉토리 = 카탈로그, 카탈로그 SO 가 UID 의 정본이다. 파일 이름에는 번호가 없다.
+ *
+ * # 주의
+ * - sourceFolder 는 기존 editorClip 과 같은 #if UNITY_EDITOR 직렬화 필드다.
+ *
+ * =============================================================================
+ */
+#endif
