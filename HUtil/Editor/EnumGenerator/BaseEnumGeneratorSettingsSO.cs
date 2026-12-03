@@ -21,18 +21,22 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using HUtil.Editor.Util;
+using HInspector;
 
 namespace HUtil.Editor.EnumGenerator {
     public abstract class BaseEnumGeneratorSettingsSO<TCatalog> : ScriptableObject where TCatalog : ScriptableObject {
         #region Serialized
-        [SerializeField]
-        List<TCatalog> catalogs = new();
+        [HTitle("File I/O")]
         [SerializeField]
         DefaultAsset outputFolder;
         [SerializeField]
         string namespaceName = string.Empty;
         [SerializeField]
         string enumTypeName = string.Empty;
+
+        [HTitle("Catalog")]
+        [SerializeField]
+        List<TCatalog> catalogs = new();
         #endregion
 
         #region Properties
