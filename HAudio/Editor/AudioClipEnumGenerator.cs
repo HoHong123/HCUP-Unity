@@ -10,7 +10,7 @@ using HUtil.Editor.EnumGenerator;
  * 오디오 열거형 생성의 오디오 규칙입니다. 공통 규칙은 HUtil.Editor 의 EnumGeneratorCore 가 맡습니다.
  *
  * 주요 기능 ::
- * CollectSources(catalog, sources) - 카탈로그 엔트리에서 (token, uid, 경로, 카탈로그 그룹) 원본을 만든다.
+ * CollectSources(catalog, sources) - 카탈로그 엔트리에서 (token, uid, 경로, 카탈로그 이름 region) 원본을 만든다.
  * BuildAudioPlay(ns, enumTypeName, typeName, headerLines) - AudioManager.Instance 호출을 한곳에 모은 정적 재생 클래스 파일.
  *
  * 사용법 ::
@@ -26,26 +26,19 @@ using HUtil.Editor.EnumGenerator;
 namespace HAudio.Editor {
     public static class AudioClipEnumGenerator {
         #region Const
-        const string MISSING_FOLDER_LABEL = "(missing folder)";
         const string MANAGER_TYPE = "global::HAudio.AudioManager";
         #endregion
 
         #region Public - Collect
-        /// <summary> 카탈로그 엔트리마다 원본 하나. 그룹 (#region) 은 "{카탈로그 UID} {디렉토리 경로}" 하나다. </summary>
+        /// <summary> 카탈로그 엔트리마다 원본 하나. 그룹 (#region) 은 카탈로그 이름이다. 값은 엔트리 uid (token 해시). </summary>
         public static void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources) {
-            string group = $"{catalog.CatalogUid} {_ToFolderLabel(catalog)}";
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                 if (entry == null) continue;
 
                 string source = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token;
-                sources.Add(new EnumGeneratorMember(entry.Token, entry.Uid, source, group));
+                sources.Add(new EnumGeneratorMember(entry.Token, entry.Uid, source, catalog.name));
             }
         }
-        #endregion
-
-        #region Private - Collect
-        private static string _ToFolderLabel(AudioCatalogSO catalog) =>
-            catalog.SourceFolder ? AssetDatabase.GetAssetPath(catalog.SourceFolder) : MISSING_FOLDER_LABEL;
         #endregion
 
         #region Public - AudioPlay
@@ -97,6 +90,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.03 region 을 카탈로그 이름으로
+ *
+ * # 변경
+ * - 그룹을 "{카탈로그 UID} {디렉토리}" 에서 카탈로그 이름으로 바꿨다. 값은 엔트리 uid (token 해시).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-03): 이름이 UID 이고 카탈로그 번호는 없다. region 은 카탈로그별 묶음일 뿐이다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.03 원본을 카탈로그로 전환
  *
