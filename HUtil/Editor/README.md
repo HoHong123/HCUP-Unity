@@ -163,8 +163,9 @@ sequenceDiagram
 
 | 파생 | 대상 SO | 값 | 부가 파일 |
 | --- | --- | --- | --- |
-| `HAudio.Editor.AudioClipEnumPanel` | `AudioAuthoringSettingsSO` 의 UID 원장 | 원장에 저장된 UID (int) | `AudioPlay.g.cs` |
 | `HUnityLocalization.Editor.LocalizationKeyEnumPanel` | `SharedTableData` | 패키지 키 Id (`long`) | `LocalizationTable.g.cs` |
+
+- `HAudio.Editor.AudioClipEnumPanel` 은 2026-12-04 부터 이 골조를 상속하지 않는다. 설정 에셋 없이 생성 파일을 정본으로 쓰며 `EnumGeneratorCore` 만 부른다.
 
 ### 계약
 
