@@ -87,6 +87,13 @@
 
 ## 히스토리
 
+### 2026-12-04 :: `AudioAuthoringSettings` 제거, 생성 파일이 정본
+
+- 이전: 출력 폴더 · 네임스페이스 · 열거형 이름 · 대상 카탈로그 목록을 `AudioAuthoringSettingsSO` 에셋이 가졌다.
+- 현재: Enum Generator 탭은 프로젝트의 `AudioClips.g.cs` 에서 출력 폴더와 네임스페이스를 읽고, 파일이 없을 때만 입력받는다. 대상 카탈로그는 창에서 그때그때 고른다.
+- 현재: 열거형 이름은 `AudioClips` 로 고정이고, 인스펙터 클립 드롭다운은 이 이름으로 열거형을 찾는다.
+- 현재: `AudioClipEnumPanel` 은 `BaseEnumGeneratorPanel` 을 상속하지 않고 `EnumGeneratorCore` 만 쓴다.
+
 ### 2026-10-03 :: Enum Generator 를 열거형 생성기 슈퍼클래스 파생으로 전환, `resourcesRoot` 추가
 
 - 이전: `AudioClipEnumPanel` 이 패널 골조 전부를, `AudioClipEnumGenerator` 가 검증·충돌 판정·enum 본문·파일 쓰기를, `AudioAuthoringSettingsSO` 가 필드 4개를 직접 가졌다.
