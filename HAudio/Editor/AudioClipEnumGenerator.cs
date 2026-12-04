@@ -26,6 +26,8 @@ using HUtil.Editor.EnumGenerator;
 namespace HAudio.Editor {
     public static class AudioClipEnumGenerator {
         #region Const
+        /// <summary> 생성하는 열거형 이름. 인스펙터 드롭다운도 이 이름으로 열거형을 찾는다. </summary>
+        public const string ENUM_TYPE_NAME = "AudioClips";
         const string MANAGER_TYPE = "global::HAudio.AudioManager";
         #endregion
 
