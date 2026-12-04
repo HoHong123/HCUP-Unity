@@ -35,8 +35,8 @@ namespace HAudio.Editor {
         const string REGION_END = "#endregion";
         const string GUID_SEPARATOR = " | guid=";
 
-        static readonly Regex memberPattern = new Regex(@"^\s*(?<name>[^\s=/]+)\s*=\s*(?<value>-?\d+)\s*,\s*$", RegexOptions.Compiled);
-        static readonly Regex summaryPattern = new Regex(@"^\s*///\s*<summary>\s*(?<text>.*?)\s*</summary>\s*$", RegexOptions.Compiled);
+        static readonly Regex MEMBER_PATTERN = new Regex(@"^\s*(?<name>[^\s=/]+)\s*=\s*(?<value>-?\d+)\s*,\s*$", RegexOptions.Compiled);
+        static readonly Regex SUMMARY_PATTERN = new Regex(@"^\s*///\s*<summary>\s*(?<text>.*?)\s*</summary>\s*$", RegexOptions.Compiled);
         #endregion
 
         #region Public - Source Format
@@ -88,13 +88,13 @@ namespace HAudio.Editor {
                     continue;
                 }
 
-                Match summary = summaryPattern.Match(line);
+                Match summary = SUMMARY_PATTERN.Match(line);
                 if (summary.Success) {
                     pendingSummary = summary.Groups["text"].Value;
                     continue;
                 }
 
-                Match member = memberPattern.Match(line);
+                Match member = MEMBER_PATTERN.Match(line);
                 if (!member.Success) continue;
 
                 string group = string.Join(EnumGeneratorMember.GROUP_SEPARATOR.ToString(), openGroups);
