@@ -4,51 +4,36 @@
  * 오디오 클립 목록을 HInspector 드롭다운 등록소에 공급합니다.
  *
  * 주요 기능 ::
- * 설정의 "네임스페이스.열거형 이름"(TargetEnumName) 으로 생성된 열거형을 찾아 {uid, "UI/UI_Click"} 항목으로 만든다.
- * 열거형이 아직 없으면 카탈로그 목록을 읽어 {uid, "UI/600003_Click"} 항목으로 만든다.
- * 등록 ID 는 AudioCatalogSO.DROPDOWN_SOURCE_ID — 런타임 쪽 [HDropdown] 이 같은 상수를 쓴다.
+ * 이름이 AudioClips 인 생성 열거형을 찾아 {uid, "UI/UI_Click"} 항목으로 만든다. 열거형이 아직 없으면 빈 목록이다.
+ * 등록 ID 는 AudioCatalogSO.DROPDOWN_SOURCE_ID - 런타임 쪽 [HDropdown] 이 같은 상수를 쓴다.
  *
  * 사용법 ::
  * 직접 호출할 일이 없다. [InitializeOnLoadMethod] 로 에디터 시작·도메인 리로드마다 등록된다.
  *
  * 주의 ::
- * 1. 등록소는 정적이라 도메인 리로드마다 비워진다 — 그래서 등록이 InitializeOnLoadMethod 다.
+ * 1. 등록소는 정적이라 도메인 리로드마다 비워진다 - 그래서 등록이 InitializeOnLoadMethod 다.
  * 2. 항목은 캐시한다. 인스펙터는 리페인트마다 목록을 물어보므로 매번 카탈로그를 훑으면
  *    에디터가 눈에 띄게 느려진다. 무효화는 에셋 임포트 후크가 담당한다.
- * 3. 설정 에셋이 없으면 빈 목록을 준다. 드로어가 "Missing (값)" 으로 붉게 표시하므로
+ * 3. 열거형이 없으면 빈 목록을 준다. 드로어가 "Missing (값)" 으로 붉게 표시하므로
  *    조용히 넘어가지 않는다.
  * =========================================================
  */
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using HInspector.Editor;
 using HAudio.Core;
+using HDiagnosis.Logger;
 
 namespace HAudio.Editor {
     public static class AudioClipDropdownSource {
         #region Fields
-        const char NAMESPACE_SEPARATOR = '.';
         const char GROUP_SEPARATOR = '_';
+        const string LOG_TAG = "[AudioClipDropdownSource]";
 
         static List<HDropdownOption> cache;
-        #endregion
-
-        #region Properties
-        /// <summary>
-        /// 드롭다운이 목록으로 쓸 열거형의 전체 이름. 프로젝트마다 설정 에셋의 네임스페이스/열거형 이름으로 정해진다.
-        /// 설정이 없으면 빈 문자열.
-        /// </summary>
-        public static string TargetEnumName {
-            get {
-                AudioAuthoringSettingsSO settings = AudioAuthoringSettingsSO.Find();
-                if (settings == null || string.IsNullOrWhiteSpace(settings.EnumTypeName)) return string.Empty;
-                if (string.IsNullOrWhiteSpace(settings.NamespaceName)) return settings.EnumTypeName;
-
-                return settings.NamespaceName + NAMESPACE_SEPARATOR + settings.EnumTypeName;
-            }
-        }
         #endregion
 
         #region Registration
@@ -57,7 +42,7 @@ namespace HAudio.Editor {
             HDropdownSourceRegistry.Register(AudioCatalogSO.DROPDOWN_SOURCE_ID, _GetOptions);
         }
 
-        /// <summary> 카탈로그·설정이 바뀌면 다음 조회에서 다시 만든다. </summary>
+        /// <summary> 카탈로그가 바뀌거나 열거형을 다시 생성하면 다음 조회에서 다시 만든다. </summary>
         public static void Invalidate() {
             cache = null;
         }
@@ -67,21 +52,36 @@ namespace HAudio.Editor {
         private static IReadOnlyList<HDropdownOption> _GetOptions() {
             if (cache != null) return cache;
 
-            Type enumType = _FindEnumType(TargetEnumName);
-            cache = enumType != null ? _BuildFromEnum(enumType) : _BuildFromCatalogs();
+            Type enumType = _FindEnumType();
+            cache = enumType != null ? _BuildFromEnum(enumType) : new List<HDropdownOption>();
             return cache;
         }
 
-        // 생성된 열거형은 컴파일 결과라, 이름이 바뀌면 다시 생성 · 컴파일된 뒤에 찾힌다.
-        private static Type _FindEnumType(string fullName) {
-            if (string.IsNullOrEmpty(fullName)) return null;
-
+        // 생성된 열거형은 컴파일 결과라, 다시 생성 · 컴파일된 뒤에 찾힌다. 이름 (AudioClips) 으로 찾는다.
+        // 둘 이상이면 (예: HCUP 샘플을 프로젝트로 복사) 경고하고 첫 번째를 쓴다.
+        private static Type _FindEnumType() {
+            var found = new List<Type>();
             foreach (System.Reflection.Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-                Type type = assembly.GetType(fullName, false);
-                if (type != null && type.IsEnum) return type;
+                foreach (Type type in _GetLoadableTypes(assembly)) {
+                    if (type.IsEnum && type.Name == AudioClipEnumGenerator.ENUM_TYPE_NAME) found.Add(type);
+                }
             }
 
-            return null;
+            if (found.Count > 1) {
+                HLogger.Warning($"{LOG_TAG} More than one enum is named {AudioClipEnumGenerator.ENUM_TYPE_NAME}: {string.Join(", ", found.Select(type => type.FullName))}. " +
+                                $"The dropdown uses {found[0].FullName}. Remove or rename the others.");
+            }
+            return found.Count > 0 ? found[0] : null;
+        }
+
+        // 일부 타입을 읽지 못하는 어셈블리도 읽을 수 있는 타입은 돌려준다.
+        private static IEnumerable<Type> _GetLoadableTypes(System.Reflection.Assembly assembly) {
+            try {
+                return assembly.GetTypes();
+            }
+            catch (System.Reflection.ReflectionTypeLoadException exception) {
+                return exception.Types.Where(type => type != null);
+            }
         }
 
         private static List<HDropdownOption> _BuildFromEnum(Type enumType) {
@@ -96,48 +96,10 @@ namespace HAudio.Editor {
             return built;
         }
 
-        private static List<HDropdownOption> _BuildFromCatalogs() {
-            var built = new List<HDropdownOption>();
-            var seenUids = new HashSet<int>();
-
-            AudioAuthoringSettingsSO settings = AudioAuthoringSettingsSO.Find();
-            if (settings == null) return built;
-
-            IReadOnlyList<AudioCatalogSO> catalogs = settings.Catalogs;
-            for (int k = 0; k < catalogs.Count; k++) {
-                AudioCatalogSO catalog = catalogs[k];
-                if (!catalog) continue;
-
-                IReadOnlyList<AudioCatalogSO.Entry> entries = catalog.Entries;
-                if (entries == null) continue;
-
-                for (int j = 0; j < entries.Count; j++) {
-                    AudioCatalogSO.Entry entry = entries[j];
-                    if (entry == null) continue;
-
-                    string token = entry.Token;
-                    if (string.IsNullOrWhiteSpace(token)) continue;
-
-                    int uid = entry.Uid;
-                    // 기존 카탈로그 에셋은 uid 필드가 없어 0 으로 역직렬화된다 — token 에서 되살린다.
-                    if (uid == 0 && !AudioCatalogSO.TryParseUid(token, out uid)) continue;
-                    if (uid == 0) continue;
-
-                    // 같은 uid 가 여러 카탈로그에 있으면 먼저 만난 쪽만 남긴다.
-                    // 목록에 중복이 뜨면 저작자가 어느 쪽을 고른 것인지 알 수 없다.
-                    if (!seenUids.Add(uid)) continue;
-
-                    built.Add(new HDropdownOption(uid, $"{entry.Major}/{token}"));
-                }
-            }
-
-            built.Sort((a, b) => a.Value.CompareTo(b.Value));
-            return built;
-        }
         #endregion
     }
 
-    /// <summary> 카탈로그·설정 에셋이 바뀌면 드롭다운 캐시를 버린다. </summary>
+    /// <summary> 카탈로그 에셋이 바뀌면 드롭다운 캐시를 버린다. </summary>
     internal sealed class AudioAuthoringAssetWatcher : AssetPostprocessor {
         private static void OnPostprocessAllAssets(
             string[] importedAssets,
@@ -145,7 +107,7 @@ namespace HAudio.Editor {
             string[] movedAssets,
             string[] movedFromAssetPaths) {
 
-            // 카탈로그·설정은 둘 다 .asset 이다. 확장자로만 거른다 — 파일명 규칙에 의존하면
+            // 카탈로그는 .asset 이다. 확장자로만 거른다 - 파일명 규칙에 의존하면
             // 저작자가 이름을 바꿨을 때 조용히 갱신되지 않는다.
             if (_HasAsset(importedAssets) || _HasAsset(deletedAssets) || _HasAsset(movedAssets)) {
                 AudioClipDropdownSource.Invalidate();
@@ -168,6 +130,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 설정 에셋 없이 이름으로 열거형 찾기
+ *
+ * # 변경
+ * - TargetEnumName (설정 에셋의 네임스페이스 · 열거형 이름) 을 지우고, 로드된 어셈블리에서 이름이 AudioClips 인 열거형을 찾는다. 둘 이상이면 경고.
+ * - 설정 에셋의 카탈로그 목록으로 만들던 대체 목록 (_BuildFromCatalogs) 을 지웠다. 열거형이 없으면 빈 목록.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-04): AudioAuthoringSettings 를 없앤다. 생성 파일이 정본이고 열거형 이름은 AudioClips 로 고정한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.05 대상 열거형 기준 목록
  *
