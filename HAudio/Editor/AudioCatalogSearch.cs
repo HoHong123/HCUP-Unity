@@ -92,7 +92,7 @@ namespace HAudio.Editor {
         public static void ValidateOverlap(
             string folderPath, IReadOnlyList<(string CatalogName, string FolderPath)> otherFolders, List<string> errors) {
             foreach ((string catalogName, string otherPath) in otherFolders) {
-                if (!_IsSameOrInside(folderPath, otherPath) && !_IsSameOrInside(otherPath, folderPath)) continue;
+                if (!_IsWithin(folderPath, otherPath) && !_IsWithin(otherPath, folderPath)) continue;
 
                 errors.Add($"{LOG_TAG} Catalog folders overlap. folder={folderPath}, other={otherPath} ({catalogName}). " +
                            "A catalog collects its folder and every subfolder, so one clip would be listed twice. Pick folders that do not contain each other.");
@@ -146,7 +146,7 @@ namespace HAudio.Editor {
         #endregion
 
         #region Private
-        private static bool _IsSameOrInside(string path, string container) =>
+        private static bool _IsWithin(string path, string container) =>
             path == container || path.StartsWith(container + PATH_SEPARATOR, StringComparison.Ordinal);
         #endregion
     }
