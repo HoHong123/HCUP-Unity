@@ -1,87 +1,218 @@
 ﻿#if UNITY_EDITOR
+/* =========================================================
+ * @Jason - PKH
+ * 카탈로그에서 게임 쪽 AudioClips enum + 정적 재생 클래스 AudioPlay 를 생성하는 탭 패널입니다.
+ *
+ * 특징 / 지원기능 ::
+ * + 생성 파일이 정본: 출력 폴더 · 네임스페이스는 이미 생성된 AudioClips.g.cs 에서 읽습니다. 파일이 없을 때만 입력받습니다.
+ * + 덧붙이기: 이번에 고른 카탈로그의 #region 만 새로 쓰고, 나머지 region 은 남깁니다. 카탈로그 목록은 창 상태입니다.
+ * + 같은 이름: 공유 (같은 GUID) 는 경고, 다른 파일 · 카탈로그 이동은 확인 창으로 묻습니다.
+ *
+ * 렌더 구성 ::
+ * + SoundToolsWindow 의 "Enum Generator" 탭이 Draw(owner) 를 부릅니다.
+ *
+ * 주의사항 ::
+ * + 열거형 이름은 AudioClips 로 고정입니다 (AudioClipEnumGenerator.ENUM_TYPE_NAME). 인스펙터 드롭다운이 이 이름으로 찾습니다.
+ * + 생성물은 프로젝트별 산출물입니다. HCUP 안에 생성할 수 없습니다.
+ * =========================================================
+ */
+#endif
+
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
+using UnityEngine;
 using HAudio.Core;
 using HDiagnosis.Logger;
 using HUtil.Editor.EnumGenerator;
 
-/* =========================================================
- * @Jason - PKH
- * 카탈로그에서 게임 쪽 AudioClips enum + 정적 재생 클래스 AudioPlay 를 생성하는 탭 패널입니다.
- *
- * 주요 기능 ::
- * BaseEnumGeneratorPanel 의 오디오 파생입니다. 골조는 베이스가, 오디오 규칙은 이 클래스가 맡습니다.
- * 원소 = 카탈로그 엔트리의 (token, uid). 덧붙이기 생성: 목록에 없는 카탈로그의 기존 멤버는 남는다. 부가 파일 = AudioPlay.g.cs.
- *
- * 사용법 ::
- * SoundToolsWindow 의 "Enum" 탭으로 표시됩니다.
- * 설정 에셋이 없으면 이 패널에서 바로 만들 수 있습니다.
- *
- * 주의 ::
- * 1. 이 패널은 설정을 스스로 들고 있지 않는다. 인스펙터 클립 드롭다운이 같은 목록을 봐야
- *    enum 과 어긋나지 않으므로, 설정의 소유자는 에셋(AudioAuthoringSettingsSO)이다.
- * 2. 대상 카탈로그를 전체 스캔하지 않고 명시 목록으로 받는다. 전체 스캔은 HCUP 샘플 ·
- *    테스트 카탈로그까지 잡아 게임 enum 을 오염시킨다.
- * 3. 이름 충돌은 생성 실패로 끝낸다. 자동 개명하지 않는다.
- * 4. 생성물은 프로젝트별 산출물이다. HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어쓴다.
- * =========================================================
- */
-
 namespace HAudio.Editor {
     [Serializable]
-    public sealed class AudioClipEnumPanel : BaseEnumGeneratorPanel<AudioCatalogSO, AudioAuthoringSettingsSO> {
+    public sealed class AudioClipEnumPanel {
         #region Const
-        const string SETTINGS_FILE_NAME = "AudioAuthoringSettings";
+        const string TITLE = "Audio Clip Enum Generator";
+        const string HELP_TEXT =
+            "고른 카탈로그를 AudioClips enum 에 넣고 재생 클래스 AudioPlay 를 생성합니다. 목록에 없는 카탈로그의 기존 멤버는 남습니다.\n" +
+            "출력 위치와 네임스페이스는 이미 생성된 AudioClips.g.cs 에서 읽습니다. 처음 한 번만 입력합니다.";
         const string AUDIO_PLAY_TYPE_NAME = "AudioPlay";
+        const string ENUM_SUMMARY = "오디오 클립 UID. 멤버 이름 = 파일 이름, 값 = 이름의 해시.";
         // EnumGeneratorCore 가 쓰는 파일 확장자와 같아야 한다.
         const string GENERATED_FILE_SUFFIX = ".g.cs";
+        const string SCRIPT_FILTER = "t:MonoScript";
+        const string HCUP_FOLDER_MARKER = "HCUP-Unity";
         const string CONFLICT_DIALOG_TITLE = "AudioClips - 같은 이름 확인";
         const string CATALOG_FILTER = "t:AudioCatalogSO";
         const string CATALOG_SEARCH_ROOT = "Assets";
+        const string LOG_TAG = "[AudioClips]";
+        const char PATH_SEPARATOR = '/';
         const int CONFLICT_LIST_LIMIT = 15;
         // DisplayDialogComplex 반환값: 0 = ok, 1 = cancel, 2 = alt.
         const int DIALOG_OK = 0;
         const int DIALOG_CANCEL = 1;
+        const float LOG_HEIGHT = 160f;
+        const float GENERATE_BUTTON_HEIGHT = 28f;
+        const float REMOVE_BUTTON_WIDTH = 22f;
+        const float LIST_BUTTON_WIDTH = 110f;
+        const float SECTION_SPACE = 6f;
 
         static readonly string[] HEADER_LINES = {
-            "생성기 : HAudio.Editor.AudioClipEnumPanel (HUtil.Editor.EnumGenerator)",
-            "원본   : AudioAuthoringSettings 의 카탈로그 목록 (카탈로그마다 #region)",
+            "생성기 : HAudio.Editor.AudioClipEnumPanel",
+            "원본   : 고른 카탈로그 (카탈로그마다 #region). 목록에 없는 카탈로그의 멤버는 남는다.",
             "UID    : 멤버 이름 = 파일명, 값 = 이름의 해시. #region = 카탈로그 이름.",
             "변경이 필요하면 카탈로그를 다시 Search 한 뒤 재생성하세요.",
         };
+        static readonly Regex namespacePattern = new Regex(@"^\s*namespace\s+(?<name>[\w\.]+)", RegexOptions.Multiline | RegexOptions.Compiled);
         #endregion
 
-        #region Hooks - Text
-        protected override string Title => "Audio Clip Enum Generator";
-
-        protected override string HelpText =>
-            "목록의 카탈로그를 enum 에 넣고 재생 클래스 AudioPlay 를 생성합니다. 목록에 없는 카탈로그의 기존 멤버는 남습니다.\n" +
-            "생성물은 프로젝트별 산출물이므로 반드시 게임 어셈블리 폴더에 출력하세요. " +
-            "HCUP 안에 생성하면 다른 프로젝트의 enum 을 덮어씁니다.";
-
-        protected override string GenerateButtonLabel => "Generate Enum + AudioPlay";
-
-        protected override string MissingSettingsMessage =>
-            "저작 설정 에셋이 없습니다. 이 에셋이 enum 생성기와 인스펙터 클립 드롭다운의 " +
-            "공통 원천입니다. 없으면 드롭다운도 비어 있습니다.";
-
-        protected override string SettingsDefaultFileName => SETTINGS_FILE_NAME;
-        protected override IReadOnlyList<string> HeaderLines => HEADER_LINES;
-        protected override string EnumSummary => "오디오 클립 UID. 값은 원장에 저장된 값이며 파일명에서 계산하지 않는다.";
+        #region Serialized
+        // 창 상태. 최초 생성 때만 쓰는 출력 폴더 · 네임스페이스와, 이번에 넣을 카탈로그 목록.
+        [SerializeField]
+        List<AudioCatalogSO> catalogs = new();
+        [SerializeField]
+        DefaultAsset outputFolder;
+        [SerializeField]
+        string namespaceName = string.Empty;
         #endregion
 
-        #region Hooks - Generate
-        protected override AudioAuthoringSettingsSO FindSettings() => AudioAuthoringSettingsSO.Find();
+        #region Runtime
+        readonly List<string> logs = new();
+        Vector2 panelScroll;
+        Vector2 logsScroll;
+        [NonSerialized]
+        EditorWindow host;
+        // 찾은 생성 파일 경로와 네임스페이스. Generate 와 Refresh 때만 다시 찾는다.
+        [NonSerialized]
+        string generatedPath;
+        [NonSerialized]
+        string generatedNamespace;
+        #endregion
 
-        protected override void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
+        #region Public - Panel
+        public void Draw(EditorWindow owner) {
+            host = owner;
+            using (var sv = new EditorGUILayout.ScrollViewScope(panelScroll)) {
+                panelScroll = sv.scrollPosition;
+                EditorGUILayout.LabelField(TITLE, EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox(HELP_TEXT, MessageType.Info);
+                EditorGUILayout.Space(SECTION_SPACE);
+
+                if (generatedPath == null) _RefreshGeneratedFile(new List<string>());
+                _DrawTarget();
+                _DrawCatalogs();
+                _DrawActions();
+                _DrawLogs();
+            }
+        }
+        #endregion
+
+        #region Private - Draw
+        private void _DrawTarget() {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
+                if (GUILayout.Button("Refresh", GUILayout.Width(LIST_BUTTON_WIDTH))) _RefreshGeneratedFile(new List<string>());
+                if (generatedPath.Length > 0) {
+                    EditorGUILayout.LabelField("Generated File", generatedPath);
+                    EditorGUILayout.LabelField("Namespace", generatedNamespace);
+                    return;
+                }
+
+                EditorGUILayout.HelpBox("생성된 AudioClips.g.cs 가 없습니다. 처음 한 번만 출력 폴더와 네임스페이스를 정합니다.", MessageType.None);
+                outputFolder = (DefaultAsset)EditorGUILayout.ObjectField("Output Folder", outputFolder, typeof(DefaultAsset), false);
+                namespaceName = EditorGUILayout.TextField("Namespace (optional)", namespaceName);
+            }
+            EditorGUILayout.Space(SECTION_SPACE);
+        }
+
+        private void _DrawCatalogs() {
+            EditorGUILayout.LabelField("Catalogs (이번에 넣을 카탈로그)", EditorStyles.boldLabel);
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
+                using (new EditorGUILayout.HorizontalScope()) {
+                    if (GUILayout.Button("+ Add", GUILayout.Width(LIST_BUTTON_WIDTH))) catalogs.Add(null);
+                    if (GUILayout.Button("Clear", GUILayout.Width(LIST_BUTTON_WIDTH))) catalogs.Clear();
+                }
+
+                int removeIndex = -1;
+                for (int k = 0; k < catalogs.Count; k++) {
+                    using (new EditorGUILayout.HorizontalScope()) {
+                        catalogs[k] = (AudioCatalogSO)EditorGUILayout.ObjectField(catalogs[k], typeof(AudioCatalogSO), false);
+                        if (GUILayout.Button("-", GUILayout.Width(REMOVE_BUTTON_WIDTH))) removeIndex = k;
+                    }
+                }
+                if (removeIndex >= 0) catalogs.RemoveAt(removeIndex);
+            }
+            EditorGUILayout.Space(SECTION_SPACE);
+        }
+
+        private void _DrawActions() {
+            bool hasTarget = generatedPath.Length > 0 || (outputFolder && AssetDatabase.IsValidFolder(AssetDatabase.GetAssetPath(outputFolder)));
+            using (new EditorGUI.DisabledScope(!hasTarget || !catalogs.Any(catalog => catalog))) {
+                if (GUILayout.Button("Generate Enum + AudioPlay", GUILayout.Height(GENERATE_BUTTON_HEIGHT))) _Generate();
+            }
+            EditorGUILayout.Space(SECTION_SPACE);
+        }
+
+        private void _DrawLogs() {
+            EditorGUILayout.LabelField("Logs", EditorStyles.boldLabel);
+            using (var sv = new EditorGUILayout.ScrollViewScope(logsScroll, GUILayout.Height(LOG_HEIGHT))) {
+                logsScroll = sv.scrollPosition;
+                foreach (string log in logs) EditorGUILayout.LabelField(log, EditorStyles.wordWrappedMiniLabel);
+            }
+            if (GUILayout.Button("Clear Logs")) logs.Clear();
+        }
+        #endregion
+
+        #region Private - Generate
+        private void _Generate() {
+            var errors = new List<string>();
+            _RefreshGeneratedFile(errors);
+            string outputPath = generatedPath.Length > 0 ? generatedPath.Substring(0, generatedPath.LastIndexOf(PATH_SEPARATOR)) : AssetDatabase.GetAssetPath(outputFolder);
+            string targetNamespace = generatedPath.Length > 0 ? generatedNamespace : namespaceName.Trim();
+            EnumGeneratorCore.TryValidateOutput(outputPath, AudioClipEnumGenerator.ENUM_TYPE_NAME, errors);
+
+            List<AudioCatalogSO> listed = catalogs.Where(catalog => catalog).Distinct().ToList();
+            Dictionary<string, ISet<string>> clipGuidsByCatalog = _LoadClipGuidsByCatalog(listed, errors);
+            var incoming = new List<EnumGeneratorMember>();
+            foreach (AudioCatalogSO catalog in listed) _CollectSources(catalog, incoming, errors);
+            if (errors.Count > 0) {
+                _ReportFailure(errors);
+                return;
+            }
+
+            var merged = new List<EnumGeneratorMember>();
+            if (!_TryMergeWithExisting(generatedPath, listed, incoming, clipGuidsByCatalog, merged, errors)) {
+                _ReportFailure(errors);
+                return;
+            }
+
+            var members = new List<EnumGeneratorMember>();
+            if (!EnumGeneratorCore.TryMerge(merged, members, errors)) {
+                _ReportFailure(errors);
+                return;
+            }
+
+            members.Sort(AudioClipsMerge.CompareForOutput);
+            var files = new List<EnumGeneratorFile> {
+                new(AudioClipEnumGenerator.ENUM_TYPE_NAME, EnumGeneratorCore.BuildEnumSource(members, targetNamespace, AudioClipEnumGenerator.ENUM_TYPE_NAME, ENUM_SUMMARY, HEADER_LINES)),
+                new(AUDIO_PLAY_TYPE_NAME, AudioClipEnumGenerator.BuildAudioPlay(targetNamespace, AudioClipEnumGenerator.ENUM_TYPE_NAME, AUDIO_PLAY_TYPE_NAME, HEADER_LINES)),
+            };
+            List<string> paths = EnumGeneratorCore.Write(outputPath, files);
+            AudioClipDropdownSource.Invalidate();
+            generatedPath = null;
+
+            logs.Add($"[Enum] Done :: catalogs={listed.Count}, members={members.Count}");
+            foreach (string path in paths) logs.Add($"[Enum]   {path}");
+            _Repaint();
+        }
+
+        // 저장된 엔트리 uid 가 이름 해시와 다르면 (Search 안 한 옛 카탈로그) 에러.
+        private static void _CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                 if (entry == null || entry.Uid == AudioCatalogSearch.ToUid(entry.Token)) continue;
 
-                errors.Add($"[AudioClips] Catalog uid is not the name hash. catalog={catalog.name}, token={entry.Token}, stored={entry.Uid}, expected={AudioCatalogSearch.ToUid(entry.Token)}. " +
+                errors.Add($"{LOG_TAG} Catalog uid is not the name hash. catalog={catalog.name}, token={entry.Token}, stored={entry.Uid}, expected={AudioCatalogSearch.ToUid(entry.Token)}. " +
                            "Search this catalog again in the Catalog Generator tab.");
                 return;
             }
@@ -89,56 +220,73 @@ namespace HAudio.Editor {
             AudioClipEnumGenerator.CollectSources(catalog, sources);
         }
 
-        // 출력 순서: 카탈로그 region 이름 다음 값. 값 (해시) 순만으로는 region 이 조각난다.
-        protected override int CompareMembers(EnumGeneratorMember a, EnumGeneratorMember b) => AudioClipsMerge.CompareForOutput(a, b);
+        // 덧붙이기: 기존 파일을 읽어 공유 · 충돌을 처리하고 고른 카탈로그 region 만 바꾼다.
+        private static bool _TryMergeWithExisting(
+            string generatedPath,
+            IReadOnlyList<AudioCatalogSO> listed,
+            IReadOnlyList<EnumGeneratorMember> incoming,
+            IReadOnlyDictionary<string, ISet<string>> clipGuidsByCatalog,
+            List<EnumGeneratorMember> merged,
+            List<string> errors) {
+            List<EnumGeneratorMember> existing = generatedPath.Length > 0 ? AudioClipsMerge.Parse(File.ReadAllText(generatedPath)) : new List<EnumGeneratorMember>();
+            var replacedRegions = new HashSet<string>(listed.Select(catalog => catalog.name), StringComparer.Ordinal);
 
-        // 덧붙이기 생성: 목록에 없는 카탈로그의 기존 멤버는 남기고, 목록의 카탈로그만 새로 넣는다.
-        protected override void CollectAllSources(AudioAuthoringSettingsSO settings, List<EnumGeneratorMember> sources, List<string> errors) {
-            Dictionary<string, ISet<string>> clipGuidsByCatalog = _LoadClipGuidsByCatalog(settings.Catalogs, errors);
-            if (errors.Count > 0) return;
-
-            var incoming = new List<EnumGeneratorMember>();
-            base.CollectAllSources(settings, incoming, errors);
-            if (errors.Count > 0) return;
-
-            var replacedRegions = new HashSet<string>(StringComparer.Ordinal);
-            foreach (AudioCatalogSO catalog in settings.Catalogs) {
-                if (catalog) replacedRegions.Add(catalog.name);
-            }
-
-            List<EnumGeneratorMember> existing = _ReadExistingMembers(settings);
             var deduped = new List<EnumGeneratorMember>();
             var sharedWarnings = new List<string>();
             AudioClipsMerge.DedupeShared(incoming, _ToRegionByName(existing), deduped, sharedWarnings, errors);
-            if (errors.Count > 0) return;
+            if (errors.Count > 0) return false;
 
             foreach (string message in sharedWarnings) HLogger.Warning(message);
             var conflicts = AudioClipsMerge.FindConflicts(existing, deduped, clipGuidsByCatalog);
             if (!_TryConfirmConflicts(conflicts, out Dictionary<string, bool> approvalByName)) {
-                errors.Add("[AudioClips] Generation cancelled. Nothing was written.");
-                return;
+                errors.Add($"{LOG_TAG} Generation cancelled. Nothing was written.");
+                return false;
             }
 
             var skipped = new List<string>();
-            AudioClipsMerge.Merge(existing, replacedRegions, deduped, approvalByName, sources, skipped, errors);
+            AudioClipsMerge.Merge(existing, replacedRegions, deduped, approvalByName, merged, skipped, errors);
             foreach (string message in skipped) HLogger.Warning(message);
             foreach (KeyValuePair<string, bool> decision in approvalByName) {
-                if (decision.Value) HLogger.Log($"[AudioClips] Updated to the new file or catalog (same value) :: {decision.Key}");
+                if (decision.Value) HLogger.Log($"{LOG_TAG} Updated to the new file or catalog (same value) :: {decision.Key}");
             }
+            return errors.Count == 0;
         }
 
-        protected override void AddExtraFiles(string namespaceName, string enumTypeName, List<EnumGeneratorFile> files) {
-            files.Add(new EnumGeneratorFile(
-                AUDIO_PLAY_TYPE_NAME,
-                AudioClipEnumGenerator.BuildAudioPlay(namespaceName, enumTypeName, AUDIO_PLAY_TYPE_NAME, HEADER_LINES)));
+        private void _ReportFailure(List<string> errors) {
+            logs.Add($"[Enum] Failed :: {errors.Count} error(s). Nothing was written.");
+            foreach (string error in errors) logs.Add($"[Enum]   {error}");
+            _Repaint();
         }
-
-        // 카탈로그가 바뀌지 않았어도 목록 캐시를 버린다. 생성 직후 드롭다운이 옛 목록을 보이면 방금 만든 항목을 못 고른다.
-        protected override void OnSettingsChanged() => AudioClipDropdownSource.Invalidate();
-        protected override void OnGenerated() => AudioClipDropdownSource.Invalidate();
         #endregion
 
-        #region Private
+        #region Private - Generated File
+        private void _RefreshGeneratedFile(List<string> errors) {
+            generatedPath = _FindGeneratedFile(errors);
+            generatedNamespace = generatedPath.Length > 0 ? _ReadNamespace(generatedPath) : string.Empty;
+        }
+
+        // 프로젝트에서 AudioClips.g.cs 를 찾는다 (HCUP 안 제외). 둘 이상이면 errors 에 남기고 빈 문자열.
+        private static string _FindGeneratedFile(List<string> errors) {
+            string fileName = AudioClipEnumGenerator.ENUM_TYPE_NAME + GENERATED_FILE_SUFFIX;
+            List<string> found = AssetDatabase.FindAssets($"{AudioClipEnumGenerator.ENUM_TYPE_NAME} {SCRIPT_FILTER}", new[] { CATALOG_SEARCH_ROOT })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => path.EndsWith(PATH_SEPARATOR + fileName, StringComparison.Ordinal) && !path.Contains(HCUP_FOLDER_MARKER))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (found.Count > 1) {
+                errors.Add($"{LOG_TAG} More than one {fileName} in the project: {string.Join(", ", found)}. Keep one; it is the source of the output folder and namespace.");
+                return string.Empty;
+            }
+            return found.Count == 1 ? found[0] : string.Empty;
+        }
+
+        private static string _ReadNamespace(string generatedPath) {
+            Match match = namespacePattern.Match(File.ReadAllText(generatedPath));
+            return match.Success ? match.Groups["name"].Value : string.Empty;
+        }
+        #endregion
+
+        #region Private - Helpers
         // 같은 이름의 다른 파일 (GUID 다름) 과 카탈로그 이동을 한 창에서 묻는다. 취소하면 false.
         private static bool _TryConfirmConflicts(
             List<(EnumGeneratorMember Existing, EnumGeneratorMember Incoming, bool IsDifferentFile)> conflicts,
@@ -177,7 +325,7 @@ namespace HAudio.Editor {
         }
 
         // 프로젝트의 모든 카탈로그 이름 -> 클립 GUID. 옛 region 의 카탈로그가 아직 그 클립을 가지는지 (공유) 본다.
-        // 카탈로그 이름은 #region 키라 유일해야 한다. 목록의 카탈로그 이름이 겹치거나 앞뒤 공백 · '|' 가 있으면 에러.
+        // 카탈로그 이름은 #region 키라 유일해야 한다. 고른 카탈로그 이름이 겹치거나 앞뒤 공백 · '|' 가 있으면 에러.
         private static Dictionary<string, ISet<string>> _LoadClipGuidsByCatalog(IReadOnlyList<AudioCatalogSO> listed, List<string> errors) {
             var guidsByCatalog = new Dictionary<string, ISet<string>>(StringComparer.Ordinal);
             var pathByName = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -196,30 +344,39 @@ namespace HAudio.Editor {
             }
 
             foreach (AudioCatalogSO catalog in listed) {
-                if (!catalog) continue;
-
                 if (duplicatedNames.Contains(catalog.name)) {
-                    errors.Add($"[AudioClips] Catalog name is used by more than one catalog. name={catalog.name}. The name is the enum #region key; rename one of the catalog assets.");
+                    errors.Add($"{LOG_TAG} Catalog name is used by more than one catalog. name={catalog.name}. The name is the enum #region key; rename one of the catalog assets.");
                 }
                 if (catalog.name != catalog.name.Trim() || catalog.name.IndexOf(EnumGeneratorMember.GROUP_SEPARATOR) >= 0) {
-                    errors.Add($"[AudioClips] Catalog name has leading or trailing spaces or '{EnumGeneratorMember.GROUP_SEPARATOR}'. name=\"{catalog.name}\". Rename the catalog asset.");
+                    errors.Add($"{LOG_TAG} Catalog name has leading or trailing spaces or '{EnumGeneratorMember.GROUP_SEPARATOR}'. name=\"{catalog.name}\". Rename the catalog asset.");
                 }
             }
             return guidsByCatalog;
         }
 
-        private static List<EnumGeneratorMember> _ReadExistingMembers(AudioAuthoringSettingsSO settings) {
-            string path = Path.Combine(settings.OutputFolderPath, settings.EnumTypeName + GENERATED_FILE_SUFFIX);
-            return File.Exists(path) ? AudioClipsMerge.Parse(File.ReadAllText(path)) : new List<EnumGeneratorMember>();
+        private void _Repaint() {
+            if (host != null) host.Repaint();
         }
         #endregion
     }
 }
-#endif
 
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.04 설정 에셋 없이 동작 (생성 파일이 정본)
+ *
+ * # 변경
+ * - BaseEnumGeneratorPanel 상속을 끊고 이 클래스가 직접 생성한다. 공용 부품 EnumGeneratorCore (출력 검사 · TryMerge · 소스 생성 · 쓰기) 는 그대로 쓴다.
+ * - 출력 폴더 · 네임스페이스는 프로젝트의 AudioClips.g.cs 에서 읽는다 (HCUP 안 제외, 둘 이상이면 에러). 파일이 없을 때만 입력받는다.
+ * - 카탈로그 목록은 창 상태다. 열거형 이름은 AudioClips 로 고정.
+ * - 찾은 생성 파일은 캐시하고 Generate · Refresh 때만 다시 찾는다 (OnGUI 마다 검색하지 않음).
+ * - 공용 골조의 폴더 스캔 (Add All In Folder) 은 옮기지 않았다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-04): AudioAuthoringSettings 를 없앤다. 덧붙이기 생성이라 생성 파일이 이미 위치와 이름을 담고 있다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 검증 반영
  *
