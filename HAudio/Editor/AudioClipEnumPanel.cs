@@ -8,8 +8,9 @@
  * + 덧붙이기: 이번에 고른 카탈로그의 #region 만 새로 쓰고, 나머지 region 은 남깁니다. 카탈로그 목록은 창 상태입니다.
  * + 같은 이름: 공유 (같은 GUID) 는 경고, 다른 파일 · 카탈로그 이동은 확인 창으로 묻습니다.
  *
- * 렌더 구성 ::
- * + SoundToolsWindow 의 "Enum Generator" 탭이 Draw(owner) 를 부릅니다.
+ * 사용법 ::
+ * + SoundToolsWindow 의 "Enum Generator" 탭 (Draw(owner)) 에서 카탈로그를 고르고 Generate 를 누릅니다.
+ * + 출력 폴더 · 네임스페이스는 AudioClips.g.cs 가 없을 때만 입력합니다. 이후로는 그 파일에서 읽습니다.
  *
  * 주의사항 ::
  * + 열거형 이름은 AudioClips 로 고정입니다 (AudioClipEnumGenerator.ENUM_TYPE_NAME). 인스펙터 드롭다운이 이 이름으로 찾습니다.
@@ -65,7 +66,7 @@ namespace HAudio.Editor {
             "UID    : 멤버 이름 = 파일명, 값 = 이름의 해시. #region = 카탈로그 이름.",
             "변경이 필요하면 카탈로그를 다시 Search 한 뒤 재생성하세요.",
         };
-        static readonly Regex namespacePattern = new Regex(@"^\s*namespace\s+(?<name>[\w\.]+)", RegexOptions.Multiline | RegexOptions.Compiled);
+        static readonly Regex NAMESPACE_PATTERN = new Regex(@"^\s*namespace\s+(?<name>[\w\.]+)", RegexOptions.Multiline | RegexOptions.Compiled);
         #endregion
 
         #region Serialized
@@ -281,7 +282,7 @@ namespace HAudio.Editor {
         }
 
         private static string _ReadNamespace(string generatedPath) {
-            Match match = namespacePattern.Match(File.ReadAllText(generatedPath));
+            Match match = NAMESPACE_PATTERN.Match(File.ReadAllText(generatedPath));
             return match.Success ? match.Groups["name"].Value : string.Empty;
         }
         #endregion
