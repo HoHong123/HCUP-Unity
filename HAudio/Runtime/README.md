@@ -418,12 +418,11 @@ flowchart LR
 |---|---|---|
 | `SoundToolsWindow` | HCUP/Audio/Sound Catalog Editor · Generator · Sound Clip Enum Generator | 아래 3개 패널을 탭으로 묶은 호스트 창 |
 | ├ `AudioCatalogEditorPanel` | (Sound Catalogs 탭) | 기존 카탈로그 Entry 표시. 직접 편집은 `clip` 뿐이고 token/path 는 버튼으로 역산, major 는 읽기 전용, uid 는 미노출. **생성은 못 한다** |
-| ├ `AudioCatalogGeneratorPanel` | (Catalog Generator 탭) | 폴더 스캔 → token·path·카테고리 자동 생성 |
-| └ `AudioClipEnumPanel` | (Enum Generator 탭) | UID 원장 갱신 → AudioClips enum + 정적 재생 클래스 `AudioPlay` 생성 (`AudioPlay.PlayUI(AudioClips.X)`). `BaseEnumGeneratorPanel<AudioCatalogSO, AudioAuthoringSettingsSO>` 파생이라 화면 골조는 `HCUP.HUtil.Editor` 에 있고 이 클래스는 훅만 구현한다 |
+| ├ `AudioCatalogGeneratorPanel` | (Catalog Generator 탭) | Catalog 칸 (비면 새로 만듦, 넣으면 고침) + Source Folders + Extra Clips 로 Search. uid = 파일 이름의 해시 |
+| └ `AudioClipEnumPanel` | (Enum Generator 탭) | 고른 카탈로그로 AudioClips enum (카탈로그마다 #region, 덧붙이기) + 정적 재생 클래스 `AudioPlay` 생성 (`AudioPlay.PlayUI(AudioClips.X)`). 출력 위치 · 네임스페이스는 기존 `AudioClips.g.cs` 에서 읽는다 |
 | `AudioClipDiagnosticsWindow` | HCUP/Audio/Sound Data Diagnostics | **Play Mode 전용.** 토큰별 로드 여부 실시간 확인 |
 | `EditorAudioPreview` | (내부) | `UnityEditor.AudioUtil` 리플렉션 래퍼 - 에디터 미리듣기 |
-| `AudioAuthoringSettingsSO` | Create > HCUP/Audio/Audio Authoring Settings | enum 생성 대상 카탈로그 목록, 출력 폴더·네임스페이스·타입명. 출력 폴더 기본값이 없다. `BaseEnumGeneratorSettingsSO<AudioCatalogSO>` 파생이며 필드 이름이 같아 기존 에셋이 그대로 읽힌다 |
-| `AudioClipEnumGenerator` | (내부) | 오디오 규칙만 맡는다. UID 원장에서 `(파일 이름, uid, 경로, 루트 · 디렉토리 그룹)` 원본을 수집하고 `AudioPlay.g.cs` 본문을 만든다. 검증·충돌 판정·enum 본문·BOM 저장은 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` |
+| `AudioClipEnumGenerator` | (내부) | 오디오 규칙만 맡는다. 카탈로그에서 `(token, 이름 해시, 경로와 guid, 카탈로그 이름 region)` 원본을 수집하고 `AudioPlay.g.cs` 본문을 만든다. 검증·충돌 판정·enum 본문·BOM 저장은 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` |
 | `AudioClipDropdownSource` | (내부) | `[HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]` 항목 공급자. 라벨은 `{Major}/{token}`, 값은 uid |
 
 진단 창은 `AudioManager.CreateSnapshot()`(`AudioManager.Preview.cs`)이 만든
