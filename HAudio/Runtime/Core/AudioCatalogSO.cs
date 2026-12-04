@@ -1,4 +1,23 @@
-﻿using System;
+﻿#if UNITY_EDITOR
+/* =========================================================
+ * @Jason - PKH
+ * 오디오 클립 목록 카탈로그입니다. 엔트리마다 token (파일 이름), uid (이름의 해시), 로드 주소, 미리듣기 클립을 가집니다.
+ *
+ * 특징 / 지원기능 ::
+ * + uid 는 token 의 해시이며 카탈로그 Search 가 채웁니다. 게임 쪽 AudioClips enum 의 원소 값과 같습니다.
+ * + 에디터 전용 Source Folders · Extra Clips 가 Search 의 입력입니다. 빌드에는 들어가지 않습니다.
+ *
+ * 사용법 ::
+ * + SoundToolsWindow 의 "Catalog Generator" 탭에서 Search 로 만들고 고칩니다. 런타임 조회는 AudioCatalogRegistry 가 맡습니다.
+ *
+ * 주의사항 ::
+ * + 엔트리를 손으로 고치지 않습니다. uid 가 이름의 해시와 다르면 Enum Generate 가 거부합니다.
+ * + TryParseUid / TryParseName 은 이전 token 규약 "{uid}_{이름}" 전용입니다.
+ * =========================================================
+ */
+#endif
+
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using HInspector;
@@ -133,11 +152,8 @@ namespace HAudio.Core {
         #endregion
 
         #region Public - Token Identity
-        // token 은 "{uid}_{이름}" 규약이다 (예: "600003_Click"). 이 규약은 파일명에서 그대로 오며,
-        // uid 는 엑셀 데이터 넘버링·enum 원소 값·탐색기 정렬·로드 유일키 네 역할을 겸한다.
-        //
-        // 아래 두 함수가 그 규약의 단일 해석 지점이다. 파싱은 저작·생성 시점에만 수행하고,
-        // 런타임 재생 경로는 Entry.Uid 를 직접 읽는다 (문자열을 만지지 않는다).
+        // 이전 token 규약 "{uid}_{이름}" (예: "600003_Click") 해석. uid 필드가 비어 있던 옛 카탈로그 복구용이다.
+        // 새 token 은 파일 이름 (C# 식별자) 이라 숫자로 시작하지 않으므로 TryParseUid 는 항상 false 다.
 
         /// <summary> token 접두의 uid 를 뽑는다. 규약을 어긴 token 이면 false. </summary>
         public static bool TryParseUid(string token, out int uid) {
@@ -161,7 +177,7 @@ namespace HAudio.Core {
                 out uid);
         }
 
-        /// <summary> token 의 uid 접두를 제외한 이름부를 뽑는다 (enum 멤버 이름의 원천). </summary>
+        /// <summary> 이전 규약 token 의 uid 접두를 뺀 이름부를 뽑는다. </summary>
         public static bool TryParseName(string token, out string name) {
             name = string.Empty;
             if (string.IsNullOrWhiteSpace(token)) return false;
