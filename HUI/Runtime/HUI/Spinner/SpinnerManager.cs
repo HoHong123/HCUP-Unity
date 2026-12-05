@@ -67,7 +67,9 @@ namespace HUI.Spinner {
             spinner.SetActive(true);
         }
 
+        // 내려갈 때 문구를 비운다. 문구 없이 부르는 다음 호출에 직전 문구가 남지 않게 한다.
         private void _HideSpinner() {
+            if (toolTipTxt != null) toolTipTxt.text = string.Empty;
             if (spinner == null) return;
             spinner.SetActive(false);
         }
@@ -238,6 +240,11 @@ namespace HUI.Spinner {
 /* =========================================================
  * Dev Log
  * =========================================================
+ * @Jason - PKH 2026.12.05 [마지막 Hide 때 안내 문구 비우기]
+ * - 스피너가 내려갈 때 (마지막 호출자의 Hide, 씬 전환 CleanUp) toolTipTxt 를 빈 문자열로 바꾼다 (_HideSpinner).
+ * - 이유: 문구 없이 Show 하는 호출처가 직전 호출자의 문구 (예: 접속 경과 시간) 를 그대로 보여 줬다.
+ * - 주의: 호출자가 남아 있는 동안 (Show 와 Hide 짝으로 문구만 바꾸는 경우 포함) 에는 비우지 않는다.
+ * ==================================
  * @Jason - PKH 2026.03.10 [LOG-20260310-1]
  * - 설명 주석 추가 + 주요 기능/구조/사용법 정리.
  * ==================================
