@@ -5,6 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 프로젝트 Addressables 레이블을 체크 목록으로 보입니다. 체크할 때마다 호출자에게 알리고 창은 열린 채로 둡니다.
+ * + 여러 엔트리를 함께 고칠 때 일부에만 있는 레이블은 혼합 (-) 으로 보입니다. 누르면 모두에 켭니다.
  *
  * 주의사항 ::
  * + 체크 상태는 매번 호출자에게 묻습니다 (isChecked). 창이 상태를 따로 들고 있지 않아 규칙과 어긋나지 않습니다.
@@ -32,6 +33,7 @@ namespace HUtil.Editor.Addressables {
         #region Fields
         readonly IReadOnlyList<string> labels;
         readonly Func<string, bool> isChecked;
+        readonly Func<string, bool> isMixed;
         readonly Action<string, bool> onToggled;
         readonly Action onClosed;
         Vector2 scroll;
@@ -41,11 +43,13 @@ namespace HUtil.Editor.Addressables {
         public AddressComposerLabelPopup(
             IReadOnlyList<string> labels,
             Func<string, bool> isChecked,
+            Func<string, bool> isMixed,
             Action<string, bool> onToggled,
             Action onClosed) {
 
             this.labels = labels;
             this.isChecked = isChecked;
+            this.isMixed = isMixed;
             this.onToggled = onToggled;
             this.onClosed = onClosed;
         }
@@ -67,7 +71,10 @@ namespace HUtil.Editor.Addressables {
             for (int k = 0; k < labels.Count; k++) {
                 string label = labels[k];
                 bool isOn = isChecked(label);
+                // 혼합이면 값은 false 로 그린다. 누르면 true 가 되어 모두에 켠다.
+                EditorGUI.showMixedValue = isMixed(label);
                 bool next = EditorGUILayout.ToggleLeft(label, isOn);
+                EditorGUI.showMixedValue = false;
                 if (next == isOn) continue;
 
                 onToggled(label, next);
@@ -85,6 +92,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 혼합 표시
+ *
+ * # 변경
+ * - isMixed 를 받아 여러 엔트리 중 일부에만 있는 레이블을 혼합 (-) 으로 그린다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 최초 설계
  *
