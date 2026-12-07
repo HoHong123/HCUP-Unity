@@ -6,7 +6,8 @@
         "Unity.ResourceManager",
         "UniTask",
         "UniTask.Addressables",
-        "HCUP.HDiagnosis"
+        "HCUP.HDiagnosis",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
