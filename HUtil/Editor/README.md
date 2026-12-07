@@ -20,13 +20,13 @@
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressComposerWindow.cs` | 1043 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 1088 | 메뉴 `HCUP/Addressables/Address Composer` |
 | `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
-| `Inspector/Addressables/AddressComposerGroupRule.cs` | 170 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블) |
+| `Inspector/Addressables/AddressComposerGroupRule.cs` | 195 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블, 제외 엔트리) |
 | `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
 | `Inspector/Addressables/AddressComposerNaming.cs` | 162 | 주소 계산, 접두 검사, 구분 문자 검증 (순수 함수) |
-| `Inspector/Addressables/AddressComposerPlanner.cs` | 349 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
-| `Inspector/Addressables/AddressComposerApplier.cs` | 114 | 계획 반영 |
+| `Inspector/Addressables/AddressComposerPlanner.cs` | 362 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
+| `Inspector/Addressables/AddressComposerApplier.cs` | 124 | 계획 반영 |
 | `Inspector/Addressables/AddressComposerPlan.cs` 외 6개 | 34~111 | 계획 데이터 (`EntryRow`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`), 그룹 정렬 `GroupSortType` |
 | `Util/EditorAssetFinder.cs` | 56 | `FindFirst<T>(logTag)` |
 | `EnumGenerator/BaseEnumGeneratorPanel.cs` | 338 | 열거형 생성 패널 골조 (`[Serializable]` 추상 클래스). 호스트 `EditorWindow` 가 `Draw(owner)` 를 부른다 |
@@ -47,7 +47,7 @@
 3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. Address 섹션의 Example 줄이 결과를 바로 보인다.
    - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. File Name Only, Separator, Strip Extension. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
    - **Labels**: 프로젝트 레이블 토글. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
-4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다.
+4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다. 각 행 맨 앞 토글을 끄면 그 파일은 Apply 에서 빠진다 (주소 · 레이블 유지). 끈 상태는 설정 에셋에 저장되어 다음 Apply 에서도 빠지고, Changes only 가 켜져 있어도 보인다.
 5. 창 맨 아래 **Apply** 를 누르고 확인 대화상자에서 Apply 한다. 결과는 Apply 위 로그에 쌓인다. Undo 되지 않으니 먼저 커밋한다.
 
 ### 이름 규칙
@@ -186,6 +186,12 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-12-07 :: Address Composer Preview 엔트리별 Apply 토글
+
+- 이전: 체크한 그룹의 모든 엔트리가 한 규칙으로 바뀌었다. 같은 그룹 안에서 특정 파일만 바꾸거나 일부 파일을 다른 주소 · 레이블로 둘 수 없었다.
+- 현재: Preview 각 행 맨 앞 토글. 끈 엔트리는 그룹 규칙의 제외 목록 (`excludedEntryGuids`, 엔트리 GUID) 에 저장되고 Apply 가 주소 · 레이블을 건드리지 않는다. 충돌 검사에는 현재 주소로 들어간다. 요약 줄에 Excluded 수.
+- 주의: 제외 목록은 지운 엔트리의 GUID 를 정리하지 않는다 (레이블 예외와 같음).
 
 ### 2026-10-04 :: Address Composer 의 그룹 이름 변경(Group Rename) 제거
 
