@@ -4,7 +4,7 @@
  * Addressables 엔트리 주소 · 레이블 · 그룹 이름을 그룹별 규칙으로 맞추는 창입니다. 에디터 전용입니다.
  *
  * 렌더 구성 ::
- * + 본문(스크롤): 사용법(접기), 설정 에셋, 1. Groups(접기 · 정렬) | 2. Rule(고정 높이), 3. Preview(드래그로 높이 조절).
+ * + 본문(스크롤): 사용법(접기), 설정 에셋, 1. Groups(접기 · 정렬) | 2. Rule(고정 높이), 3. Preview(고정 머리줄 + 스크롤 행, 드래그로 높이 조절).
  * + Footer(창 맨 아래 고정): 로그 스택 + Apply. 본문 레이아웃의 영향을 받지 않습니다.
  *
  * 주의사항 ::
@@ -12,6 +12,7 @@
  * + Apply 직전에 계획을 다시 만들고, 확인 대화상자를 거칩니다. Addressables 설정은 Undo 되지 않습니다.
  * + 레이블은 프로젝트에 이미 있는 Addressables 레이블 중에서 고릅니다. 이 창은 레이블을 만들지 않습니다.
  * + Preview 맨 앞 토글을 끈 엔트리는 Apply 에서 빠집니다. 설정 에셋에 저장되어 다음 Apply 에서도 빠집니다.
+ * + Preview 행 선택은 탐색기와 같습니다 (AddressComposerRowSelection). Preview 가 키보드 포커스를 잃거나 빈 곳을 누르면 선택이 풀립니다.
  *
  * 사용법 ::
  * + 메뉴 HCUP/Addressables/Address Composer
@@ -45,6 +46,8 @@ namespace HUtil.Editor.Addressables {
             "2. Rule 에서 주소 · 레이블 규칙을 고칩니다. Address 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
             "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
             "   맨 앞 토글을 끄면 그 파일은 Apply 에서 빠집니다 (주소 · 레이블 유지, 설정에 저장).\n" +
+            "   행을 클릭해 선택합니다 (Shift 범위 · Ctrl 개별 · Ctrl+A 전체 · 방향키 · Esc 해제). Space 는 선택 행의 토글을 한 번에 바꿉니다.\n" +
+            "   Labels 칸을 누르면 레이블 선택 창이 열립니다. 그룹 레이블 밖 레이블도 이 파일에만 붙일 수 있습니다.\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
             "주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지입니다 (Skip 1 = 'Assets/' 만 버림). " +
@@ -72,13 +75,23 @@ namespace HUtil.Editor.Addressables {
         const string ROW_CHANGE_TEXT = "change";
         const string ROW_SAME_TEXT = "-";
         const string ROW_EXCLUDED_TEXT = "excluded";
-        const string LABEL_CHANGE_MARK = "*";
+        const string LABEL_ADD_MARK = "+";
         const string LABEL_REMOVE_MARK = "-";
+        const string LABEL_SEPARATOR = ", ";
+        const string NO_LABEL_TEXT = "-";
+        const string LABEL_ADD_COLOR = "#7CDB7C";
+        const string LABEL_REMOVE_COLOR = "#FF7A7A";
+        const string SELECT_ALL_COMMAND = "SelectAll";
+        const string TOGGLE_MIXED_STYLE_NAME = "ToggleMixed";
+        const string NOTHING_TO_CHANGE_TEXT = "Nothing to change. Turn off Changes only to see every row.";
         const string ARROW = "  →  ";
         const string LOG_TIME_FORMAT = "HH:mm:ss";
         const int MAX_LOG_COUNT = 100;
         const int LABELS_PER_ROW = 3;
         const int NOT_FOUND = -1;
+        const int MOVE_UP = -1;
+        const int MOVE_DOWN = 1;
+        const int DOUBLE_CLICK = 2;
 
         const float GROUP_LIST_WIDTH = 260f;
         const float GROUP_COLLAPSED_WIDTH = 120f;
@@ -87,8 +100,9 @@ namespace HUtil.Editor.Addressables {
         const float TOGGLE_WIDTH = 18f;
         const float ASSET_COLUMN_WIDTH = 220f;
         const float ADDRESS_COLUMN_MIN_WIDTH = 160f;
-        const float LABEL_COLUMN_WIDTH = 220f;
-        const float LABEL_TOGGLE_WIDTH = 96f;
+        const float CURRENT_LABEL_COLUMN_WIDTH = 180f;
+        const float LABEL_COLUMN_WIDTH = 200f;
+        const float FOCUS_BORDER_THICKNESS = 1f;
         const float ISSUE_COLUMN_WIDTH = 150f;
         const float REFRESH_BUTTON_WIDTH = 64f;
         const float CHANGES_ONLY_WIDTH = 100f;
@@ -109,6 +123,9 @@ namespace HUtil.Editor.Addressables {
         static readonly Color MUTED_TINT = new Color(1f, 1f, 1f, 0.55f);
         static readonly Color SPLITTER_COLOR = new Color(0.5f, 0.5f, 0.5f, 0.6f);
         static readonly int SPLITTER_CONTROL_HINT = "AddressComposerPreviewSplitter".GetHashCode();
+        static readonly int PREVIEW_CONTROL_HINT = "AddressComposerPreview".GetHashCode();
+        static readonly Color SELECTED_ROW_COLOR = new Color(0.24f, 0.49f, 0.91f, 0.35f);
+        static readonly Color FOCUS_BORDER_COLOR = new Color(0.24f, 0.49f, 0.91f, 0.9f);
         #endregion
 
         #region Serialized
@@ -153,6 +170,17 @@ namespace HUtil.Editor.Addressables {
         float contentHeight;
         float previewTop;
         float previewHeight = MIN_PREVIEW_HEIGHT;
+        readonly AddressComposerRowSelection rowSelection = new();
+        readonly List<AddressComposerEntryRow> visibleRows = new();
+        readonly List<string> visibleGuids = new();
+        // 행의 스크롤 안 영역 (Repaint 에서 기록). 방향키 이동 때 화면을 따라 스크롤한다.
+        readonly Dictionary<string, Rect> rowRects = new(StringComparer.Ordinal);
+        int previewControlId;
+        Rect previewScreenRect;
+        bool isLabelPopupOpen;
+        GUIStyle headerStyle;
+        GUIStyle labelButtonStyle;
+        GUIStyle toggleMixedStyle;
         #endregion
 
         #region Menu
@@ -174,6 +202,13 @@ namespace HUtil.Editor.Addressables {
 
         void OnFocus() => isPlanDirty = true;
 
+        // 다른 창으로 포커스가 넘어가면 선택을 푼다. 레이블 선택 창이 열릴 때는 유지한다.
+        void OnLostFocus() {
+            if (isLabelPopupOpen) return;
+            rowSelection.Clear();
+            Repaint();
+        }
+
         void OnProjectChange() => isPlanDirty = true;
 
         void OnGUI() {
@@ -183,6 +218,7 @@ namespace HUtil.Editor.Addressables {
                 return;
             }
 
+            _ReleasePreviewFocusOnOutsideClick();
             _HandleSplitterDrag();
 
             float footerHeight = LOG_HEIGHT + APPLY_BUTTON_HEIGHT + EditorGUIUtility.singleLineHeight + FOOTER_PADDING * 3f;
@@ -608,6 +644,12 @@ namespace HUtil.Editor.Addressables {
 
         #region Private - Preview
         void _DrawPreview(AddressableAssetSettings settings) {
+            // 키보드 포커스 판정용 id. 매 이벤트 같은 순서로 받아야 같은 값이 나온다.
+            previewControlId = GUIUtility.GetControlID(PREVIEW_CONTROL_HINT, FocusType.Keyboard);
+            _CollectVisibleRows();
+            _ReleaseSelectionWhenUnfocused();
+            _HandlePreviewKeys();
+
             EditorGUILayout.Space(SECTION_SPACE);
 
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)) {
@@ -621,12 +663,17 @@ namespace HUtil.Editor.Addressables {
                 if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(REFRESH_BUTTON_WIDTH))) isPlanDirty = true;
             }
 
+            Rect headerRect = _DrawFixedHeader();
             if (Event.current.type == EventType.Repaint) _MeasurePreviewTop();
 
             using (var scroll = new EditorGUILayout.ScrollViewScope(previewScroll, EditorStyles.helpBox, GUILayout.Height(previewHeight))) {
                 previewScroll = scroll.scrollPosition;
                 _DrawPreviewBody(settings);
             }
+
+            Rect scrollRect = GUILayoutUtility.GetLastRect();
+            _HandlePreviewBackgroundClick(scrollRect);
+            if (Event.current.type == EventType.Repaint) _RecordPreviewArea(headerRect, scrollRect);
         }
 
         /// <summary>
@@ -641,6 +688,43 @@ namespace HUtil.Editor.Addressables {
             Repaint();
         }
 
+        /// <summary> 스크롤 밖에 고정된 요약 줄과 열 이름 줄. 표를 보일 수 없으면 그리지 않고 빈 영역을 돌려준다. </summary>
+        Rect _DrawFixedHeader() {
+            if (!_CanShowTable()) return Rect.zero;
+
+            EditorGUILayout.LabelField(
+                $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · " +
+                $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount} · Excluded {plan.ExcludedCount} · Selected {rowSelection.Count}",
+                EditorStyles.miniLabel);
+
+            using (new EditorGUILayout.HorizontalScope(_HeaderStyle)) {
+                _DrawSelectAllToggle();
+                GUILayout.Label("Asset", EditorStyles.boldLabel, GUILayout.Width(ASSET_COLUMN_WIDTH));
+                GUILayout.Label("Current", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+                GUILayout.Label("New", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+                GUILayout.Label("Current Labels", EditorStyles.boldLabel, GUILayout.Width(CURRENT_LABEL_COLUMN_WIDTH));
+                GUILayout.Label("Labels", EditorStyles.boldLabel, GUILayout.Width(LABEL_COLUMN_WIDTH));
+                GUILayout.Label("Issues", EditorStyles.boldLabel, GUILayout.Width(ISSUE_COLUMN_WIDTH));
+                // 아래 스크롤 행과 열을 맞추려고 세로 스크롤바 폭만큼 비운다.
+                GUILayout.Space(GUI.skin.verticalScrollbar.fixedWidth);
+            }
+
+            return GUILayoutUtility.GetLastRect();
+        }
+
+        bool _CanShowTable() => plan != null && selectedGroupGuids.Count > 0;
+
+        GUIStyle _HeaderStyle {
+            get {
+                // 스크롤 영역 (helpBox) 과 같은 좌우 여백이라야 열이 맞는다.
+                if (headerStyle != null) return headerStyle;
+
+                RectOffset padding = EditorStyles.helpBox.padding;
+                headerStyle = new GUIStyle { padding = new RectOffset(padding.left, padding.right, 0, 0) };
+                return headerStyle;
+            }
+        }
+
         void _DrawPreviewBody(AddressableAssetSettings settings) {
             if (plan == null) {
                 EditorGUILayout.LabelField("Building the preview...", EditorStyles.miniLabel);
@@ -652,15 +736,10 @@ namespace HUtil.Editor.Addressables {
                 return;
             }
 
-            EditorGUILayout.LabelField(
-                $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · " +
-                $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount} · Excluded {plan.ExcludedCount}",
-                EditorStyles.miniLabel);
-
             _DrawEmptyGroupHints(settings);
             _DrawRuleErrors();
             _DrawCollisions();
-            _DrawEntryTable();
+            _DrawEntryRows();
         }
 
         /// <summary>
@@ -733,18 +812,8 @@ namespace HUtil.Editor.Addressables {
             }
         }
 
-        void _DrawEntryTable() {
-            using (new EditorGUILayout.HorizontalScope()) {
-                GUILayout.Label(new GUIContent(string.Empty, "Apply this entry. Off = keep its address and labels."), GUILayout.Width(TOGGLE_WIDTH));
-                GUILayout.Label("Asset", EditorStyles.boldLabel, GUILayout.Width(ASSET_COLUMN_WIDTH));
-                GUILayout.Label("Current", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
-                GUILayout.Label("New", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
-                GUILayout.Label("Labels", EditorStyles.boldLabel, GUILayout.Width(LABEL_COLUMN_WIDTH));
-                GUILayout.Label("Issues", EditorStyles.boldLabel, GUILayout.Width(ISSUE_COLUMN_WIDTH));
-            }
-
+        void _DrawEntryRows() {
             string currentGroupGuid = null;
-            int shown = 0;
             IReadOnlyList<AddressComposerEntryRow> rows = plan.Rows;
             for (int k = 0; k < rows.Count; k++) {
                 AddressComposerEntryRow row = rows[k];
@@ -756,10 +825,9 @@ namespace HUtil.Editor.Addressables {
                 if (!_IsVisible(row)) continue;
 
                 _DrawEntryRow(row);
-                shown++;
             }
 
-            if (shown == 0 && rows.Count > 0) EditorGUILayout.LabelField("Nothing to change. Turn off Changes only to see every row.", EditorStyles.miniLabel);
+            if (visibleRows.Count == 0 && rows.Count > 0) EditorGUILayout.LabelField(NOTHING_TO_CHANGE_TEXT, EditorStyles.miniLabel);
         }
 
         void _DrawGroupHeader(AddressComposerEntryRow row) {
@@ -768,56 +836,98 @@ namespace HUtil.Editor.Addressables {
         }
 
         void _DrawEntryRow(AddressComposerEntryRow row) {
-            using (new EditorGUILayout.HorizontalScope()) {
-                bool isApplied = EditorGUILayout.Toggle(!row.IsExcluded, GUILayout.Width(TOGGLE_WIDTH));
-                if (isApplied == row.IsExcluded) _SetEntryApplied(row, isApplied);
+            Rect rowRect = EditorGUILayout.BeginHorizontal();
+            if (Event.current.type == EventType.Repaint) {
+                rowRects[row.EntryGuid] = rowRect;
+                if (rowSelection.IsSelected(row.EntryGuid)) EditorGUI.DrawRect(rowRect, SELECTED_ROW_COLOR);
+            }
 
-                if (GUILayout.Button(new GUIContent(_BuildAssetText(row), row.AssetPath), EditorStyles.label, GUILayout.Width(ASSET_COLUMN_WIDTH))) {
-                    EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(row.AssetPath));
-                }
+            // GUILayout 토글은 키보드 포커스를 가져가지 않는다. 눌러도 Preview 포커스와 선택이 남는다.
+            bool isApplied = GUILayout.Toggle(!row.IsExcluded, GUIContent.none, GUILayout.Width(TOGGLE_WIDTH));
+            if (isApplied == row.IsExcluded) _SetEntryApplied(row, isApplied);
 
-                // 제외 행은 바뀌지 않으므로 나머지 칸을 흐리게 그리고 레이블 토글도 막는다.
-                using (new EditorGUI.DisabledScope(row.IsExcluded)) {
-                    GUILayout.Label(new GUIContent(row.CurrentAddress, row.CurrentAddress), GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+            GUILayout.Label(new GUIContent(_BuildAssetText(row), row.AssetPath + "\nDouble-click to ping."), GUILayout.Width(ASSET_COLUMN_WIDTH));
 
-                    string newText = row.NewAddress ?? NO_ADDRESS_TEXT;
-                    GUIStyle newStyle = row.HasAddressChange ? EditorStyles.boldLabel : EditorStyles.label;
-                    GUILayout.Label(new GUIContent(newText, newText), newStyle, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+            // 제외 행은 바뀌지 않으므로 나머지 칸을 흐리게 그리고 레이블 선택도 막는다.
+            using (new EditorGUI.DisabledScope(row.IsExcluded)) {
+                GUILayout.Label(new GUIContent(row.CurrentAddress, row.CurrentAddress), GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
 
-                    _DrawRowLabels(row);
-                    _DrawIssues(row);
-                }
+                string newText = row.NewAddress ?? NO_ADDRESS_TEXT;
+                GUIStyle newStyle = row.HasAddressChange ? EditorStyles.boldLabel : EditorStyles.label;
+                GUILayout.Label(new GUIContent(newText, newText), newStyle, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+
+                string currentLabels = _BuildCurrentLabelsText(row);
+                GUILayout.Label(new GUIContent(currentLabels, currentLabels), GUILayout.Width(CURRENT_LABEL_COLUMN_WIDTH));
+
+                _DrawLabelDropdown(row);
+                _DrawIssues(row);
+            }
+
+            EditorGUILayout.EndHorizontal();
+            _HandleRowClick(row, rowRect);
+        }
+
+        /// <summary> 행 안 컨트롤 (토글 · 레이블 칸) 이 먼저 쓴 클릭은 건너뛴다. 남은 클릭만 선택으로 처리한다. </summary>
+        void _HandleRowClick(AddressComposerEntryRow row, Rect rowRect) {
+            Event e = Event.current;
+            if (e.type != EventType.MouseDown || e.button != 0 || !rowRect.Contains(e.mousePosition)) return;
+
+            _FocusPreview();
+            if (e.clickCount == DOUBLE_CLICK) {
+                EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(row.AssetPath));
+                e.Use();
+                return;
+            }
+
+            rowSelection.Click(visibleGuids, row.EntryGuid, e.shift, EditorGUI.actionKey);
+            e.Use();
+        }
+
+        /// <summary> 목표 레이블을 현재와 비교해 보인다 (+ 추가, - 제거). 누르면 레이블 선택 창이 열린다. </summary>
+        void _DrawLabelDropdown(AddressComposerEntryRow row) {
+            var content = new GUIContent(_BuildTargetLabelsText(row, true), _BuildTargetLabelsText(row, false));
+            Rect rect = GUILayoutUtility.GetRect(content, _LabelButtonStyle, GUILayout.Width(LABEL_COLUMN_WIDTH));
+            if (!GUI.Button(rect, content, _LabelButtonStyle)) return;
+
+            _OpenLabelPopup(row, rect);
+        }
+
+        GUIStyle _LabelButtonStyle {
+            get {
+                if (labelButtonStyle != null) return labelButtonStyle;
+
+                labelButtonStyle = new GUIStyle(EditorStyles.popup) { richText = true, clipping = TextClipping.Clip };
+                return labelButtonStyle;
             }
         }
 
-        /// <summary> 규칙 레이블은 엔트리별 토글, 규칙 밖 레이블은 "-이름" (Apply 때 제거) 으로 보인다. </summary>
-        void _DrawRowLabels(AddressComposerEntryRow row) {
-            using (new EditorGUILayout.HorizontalScope(GUILayout.Width(LABEL_COLUMN_WIDTH))) {
-                IReadOnlyList<AddressComposerLabelState> labels = row.Labels;
-
-                for (int k = 0; k < labels.Count; k++) {
-                    AddressComposerLabelState state = labels[k];
-
-                    if (!state.IsInRule) {
-                        Color previous = GUI.color;
-                        GUI.color = BLOCKING_TINT;
-                        GUILayout.Label(new GUIContent(LABEL_REMOVE_MARK + state.Label, "Not checked in Group Labels. Removed on Apply."), GUILayout.Width(LABEL_TOGGLE_WIDTH));
-                        GUI.color = previous;
-                        continue;
-                    }
-
-                    string text = state.HasChange ? state.Label + LABEL_CHANGE_MARK : state.Label;
-                    bool next = GUILayout.Toggle(state.IsEnabled, new GUIContent(text, state.Label), GUILayout.Width(LABEL_TOGGLE_WIDTH));
-
-                    if (next == state.IsEnabled) continue;
-
-                    if (next) _EnableLabel(row, state.Label);
-                    else _DisableLabel(row, state.Label);
-                }
-
-                GUILayout.FlexibleSpace();
+        static string _BuildCurrentLabelsText(AddressComposerEntryRow row) {
+            var parts = new List<string>();
+            IReadOnlyList<AddressComposerLabelState> labels = row.Labels;
+            for (int k = 0; k < labels.Count; k++) {
+                if (labels[k].IsCurrentlyOn) parts.Add(labels[k].Label);
             }
+
+            return parts.Count > 0 ? string.Join(LABEL_SEPARATOR, parts) : NO_LABEL_TEXT;
         }
+
+        /// <summary> 제외 행은 바뀌지 않으므로 현재 레이블을 그대로 보인다. </summary>
+        static string _BuildTargetLabelsText(AddressComposerEntryRow row, bool isRichText) {
+            if (row.IsExcluded) return _BuildCurrentLabelsText(row);
+
+            var parts = new List<string>();
+            IReadOnlyList<AddressComposerLabelState> labels = row.Labels;
+            for (int k = 0; k < labels.Count; k++) {
+                AddressComposerLabelState state = labels[k];
+                if (state.IsEnabled && state.IsCurrentlyOn) parts.Add(state.Label);
+                else if (state.IsEnabled) parts.Add(_Mark(LABEL_ADD_MARK + state.Label, LABEL_ADD_COLOR, isRichText));
+                else if (state.IsCurrentlyOn) parts.Add(_Mark(LABEL_REMOVE_MARK + state.Label, LABEL_REMOVE_COLOR, isRichText));
+            }
+
+            return parts.Count > 0 ? string.Join(LABEL_SEPARATOR, parts) : NO_LABEL_TEXT;
+        }
+
+        static string _Mark(string text, string color, bool isRichText) => isRichText ? $"<color={color}>{text}</color>" : text;
 
         void _DrawIssues(AddressComposerEntryRow row) {
             Color previous = GUI.color;
@@ -859,6 +969,166 @@ namespace HUtil.Editor.Addressables {
         }
         #endregion
 
+        #region Private - Selection
+        // 이번 이벤트에 보이는 행. 범위 선택 · 방향키 · 전체 선택이 이 순서를 쓴다.
+        void _CollectVisibleRows() {
+            visibleRows.Clear();
+            visibleGuids.Clear();
+            if (plan == null) return;
+
+            IReadOnlyList<AddressComposerEntryRow> rows = plan.Rows;
+            for (int k = 0; k < rows.Count; k++) {
+                if (!_IsVisible(rows[k])) continue;
+
+                visibleRows.Add(rows[k]);
+                visibleGuids.Add(rows[k].EntryGuid);
+            }
+
+            rowSelection.RemoveHidden(visibleGuids);
+        }
+
+        // 검색창 · Rule 칸 등 다른 컨트롤이 키보드 포커스를 가져가면 선택을 푼다.
+        void _ReleaseSelectionWhenUnfocused() {
+            if (rowSelection.Count < 1 || isLabelPopupOpen) return;
+            if (GUIUtility.keyboardControl == previewControlId) return;
+
+            rowSelection.Clear();
+        }
+
+        // Preview 밖 (Groups · Rule · Footer) 을 누르면 포커스와 선택을 푼다. 버튼은 키보드 포커스를 바꾸지 않아 따로 본다.
+        void _ReleasePreviewFocusOnOutsideClick() {
+            Event e = Event.current;
+            if (e.type != EventType.MouseDown) return;
+            if (previewScreenRect.Contains(GUIUtility.GUIToScreenPoint(e.mousePosition))) return;
+
+            if (GUIUtility.keyboardControl == previewControlId) GUIUtility.keyboardControl = 0;
+            rowSelection.Clear();
+        }
+
+        void _HandlePreviewBackgroundClick(Rect scrollRect) {
+            Event e = Event.current;
+            if (e.type != EventType.MouseDown || !scrollRect.Contains(e.mousePosition)) return;
+
+            _FocusPreview();
+            rowSelection.Clear();
+            e.Use();
+        }
+
+        void _HandlePreviewKeys() {
+            if (GUIUtility.keyboardControl != previewControlId) return;
+
+            Event e = Event.current;
+            bool isSelectAllCommand = e.commandName == SELECT_ALL_COMMAND;
+            if (e.type == EventType.ValidateCommand && isSelectAllCommand) {
+                e.Use();
+                return;
+            }
+
+            if (e.type == EventType.ExecuteCommand && isSelectAllCommand) {
+                rowSelection.SelectAll(visibleGuids);
+                e.Use();
+                return;
+            }
+
+            if (e.type != EventType.KeyDown) return;
+
+            switch (e.keyCode) {
+            case KeyCode.Space: _ToggleSelectedApply(); break;
+            case KeyCode.Escape: rowSelection.Clear(); break;
+            case KeyCode.UpArrow: _MoveSelection(MOVE_UP, e.shift); break;
+            case KeyCode.DownArrow: _MoveSelection(MOVE_DOWN, e.shift); break;
+            case KeyCode.A when EditorGUI.actionKey: rowSelection.SelectAll(visibleGuids); break;
+            default: return;
+            }
+
+            e.Use();
+            Repaint();
+        }
+
+        /// <summary> 선택 행 중 하나라도 꺼져 있으면 모두 켜고, 모두 켜져 있으면 모두 끈다. </summary>
+        void _ToggleSelectedApply() {
+            if (rowSelection.Count < 1) return;
+
+            bool hasExcluded = false;
+            for (int k = 0; k < visibleRows.Count; k++) {
+                if (rowSelection.IsSelected(visibleRows[k].EntryGuid) && visibleRows[k].IsExcluded) {
+                    hasExcluded = true;
+                    break;
+                }
+            }
+
+            Undo.RecordObject(composerSettings, hasExcluded ? "Include Address Composer Entries" : "Exclude Address Composer Entries");
+            for (int k = 0; k < visibleRows.Count; k++) {
+                AddressComposerEntryRow row = visibleRows[k];
+                if (!rowSelection.IsSelected(row.EntryGuid)) continue;
+                if (!composerSettings.TryGetRule(row.GroupGuid, out AddressComposerGroupRule rule)) continue;
+
+                if (hasExcluded) rule.IncludeEntry(row.EntryGuid);
+                else rule.ExcludeEntry(row.EntryGuid);
+            }
+
+            _MarkRuleChanged();
+        }
+
+        void _MoveSelection(int step, bool isRange) {
+            rowSelection.Move(visibleGuids, step, isRange);
+            _ScrollTo(rowSelection.Cursor);
+        }
+
+        // 행이 스크롤 영역 밖이면 보이도록 스크롤을 옮긴다. 행 영역은 마지막 Repaint 에서 기록한 값이다.
+        void _ScrollTo(string entryGuid) {
+            if (entryGuid == null || !rowRects.TryGetValue(entryGuid, out Rect rect)) return;
+
+            if (rect.yMin < previewScroll.y) previewScroll.y = rect.yMin;
+            else if (rect.yMax > previewScroll.y + previewHeight) previewScroll.y = rect.yMax - previewHeight;
+        }
+
+        void _FocusPreview() => GUIUtility.keyboardControl = previewControlId;
+
+        /// <summary> 머리줄 맨 앞 토글. 보이는 행이 모두 선택이면 켜짐, 일부면 혼합 표시. 누르면 전체 선택 또는 전체 해제. </summary>
+        void _DrawSelectAllToggle() {
+            bool isAllSelected = rowSelection.AreAllSelected(visibleGuids);
+            bool isMixed = !isAllSelected && rowSelection.Count > 0;
+            GUIStyle style = isMixed ? _ToggleMixedStyle : EditorStyles.toggle;
+
+            bool next = GUILayout.Toggle(isAllSelected, new GUIContent(string.Empty, "Select every visible row"), style, GUILayout.Width(TOGGLE_WIDTH));
+            // 누르면 반환값이 바뀐다. 혼합 상태는 값이 false 라 누르면 전체 선택이 된다.
+            if (next == isAllSelected) return;
+
+            if (isAllSelected) rowSelection.Clear();
+            else rowSelection.SelectAll(visibleGuids);
+            _FocusPreview();
+        }
+
+        // EditorStyles.toggleMixed 는 internal 이라 에디터 스킨의 같은 이름 스타일을 쓴다. 없으면 보통 토글로 그린다.
+        GUIStyle _ToggleMixedStyle {
+            get {
+                if (toggleMixedStyle != null) return toggleMixedStyle;
+
+                GUIStyle found = GUI.skin.FindStyle(TOGGLE_MIXED_STYLE_NAME);
+                toggleMixedStyle = found != null ? found : EditorStyles.toggle;
+                return toggleMixedStyle;
+            }
+        }
+
+        void _RecordPreviewArea(Rect headerRect, Rect scrollRect) {
+            Rect area = headerRect.width > 0f
+                ? Rect.MinMaxRect(Mathf.Min(headerRect.xMin, scrollRect.xMin), headerRect.yMin, Mathf.Max(headerRect.xMax, scrollRect.xMax), scrollRect.yMax)
+                : scrollRect;
+            previewScreenRect = GUIUtility.GUIToScreenRect(area);
+
+            if (GUIUtility.keyboardControl == previewControlId) _DrawFocusBorder(scrollRect);
+        }
+
+        static void _DrawFocusBorder(Rect rect) {
+            float t = FOCUS_BORDER_THICKNESS;
+            EditorGUI.DrawRect(new Rect(rect.xMin, rect.yMin, rect.width, t), FOCUS_BORDER_COLOR);
+            EditorGUI.DrawRect(new Rect(rect.xMin, rect.yMax - t, rect.width, t), FOCUS_BORDER_COLOR);
+            EditorGUI.DrawRect(new Rect(rect.xMin, rect.yMin, t, rect.height), FOCUS_BORDER_COLOR);
+            EditorGUI.DrawRect(new Rect(rect.xMax - t, rect.yMin, t, rect.height), FOCUS_BORDER_COLOR);
+        }
+        #endregion
+
         #region Private - Entry Toggle
         void _SetEntryApplied(AddressComposerEntryRow row, bool isApplied) {
             string undoName = isApplied ? "Include Address Composer Entry" : "Exclude Address Composer Entry";
@@ -870,19 +1140,41 @@ namespace HUtil.Editor.Addressables {
         }
         #endregion
 
-        #region Private - Label Exceptions
-        void _EnableLabel(AddressComposerEntryRow row, string label) {
-            if (!_TryRecordRule(row.GroupGuid, "Enable Address Composer Label", out AddressComposerGroupRule rule)) return;
+        #region Private - Entry Labels
+        void _OpenLabelPopup(AddressComposerEntryRow row, Rect activatorRect) {
+            AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
+            string groupGuid = row.GroupGuid;
+            string entryGuid = row.EntryGuid;
 
-            rule.EnableLabel(row.EntryGuid, label);
-            _MarkRuleChanged();
+            isLabelPopupOpen = true;
+            PopupWindow.Show(activatorRect, new AddressComposerLabelPopup(
+                settings.GetLabels(),
+                label => _IsTargetLabel(groupGuid, entryGuid, label),
+                (label, isOn) => _HandleLabelToggled(groupGuid, entryGuid, label, isOn),
+                _HandleLabelPopupClosed));
         }
 
-        void _DisableLabel(AddressComposerEntryRow row, string label) {
-            if (!_TryRecordRule(row.GroupGuid, "Disable Address Composer Label", out AddressComposerGroupRule rule)) return;
+        // 규칙에서 바로 읽는다. 계획은 Layout 에서만 다시 만들어지므로 열린 창에는 늦게 반영된다.
+        bool _IsTargetLabel(string groupGuid, string entryGuid, string label) {
+            if (!composerSettings.TryGetRule(groupGuid, out AddressComposerGroupRule rule)) return false;
 
-            rule.DisableLabel(row.EntryGuid, label);
+            return rule.GetManagedLabels().Contains(label)
+                ? !rule.IsLabelDisabled(entryGuid, label)
+                : rule.IsLabelAdded(entryGuid, label);
+        }
+
+        void _HandleLabelToggled(string groupGuid, string entryGuid, string label, bool isOn) {
+            if (!_TryRecordRule(groupGuid, "Change Address Composer Entry Label", out AddressComposerGroupRule rule)) return;
+
+            if (isOn) rule.AddEntryLabel(entryGuid, label);
+            else rule.RemoveEntryLabel(entryGuid, label);
             _MarkRuleChanged();
+            Repaint();
+        }
+
+        void _HandleLabelPopupClosed() {
+            isLabelPopupOpen = false;
+            Repaint();
         }
 
         bool _TryRecordRule(string groupGuid, string undoName, out AddressComposerGroupRule rule) {
@@ -972,6 +1264,21 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 고정 머리줄, 탐색기식 행 선택, 레이블 드롭다운
+ *
+ * # 변경
+ * - 열 이름 줄과 요약 줄을 스크롤 밖에 고정했다. 맨 앞 토글은 보이는 행 전체 선택 (일부 선택이면 혼합 표시).
+ * - 행 클릭 선택 (AddressComposerRowSelection). 선택 행 강조, Preview 포커스 테두리. Shift 범위 · Ctrl 개별 · 방향키 · Shift 방향키 · Ctrl+A (SelectAll 명령) · Esc.
+ * - Space: 선택 행 중 하나라도 꺼져 있으면 모두 켜고, 모두 켜져 있으면 모두 끈다.
+ * - 선택 해제: 선택 행 재클릭 (그 행만), 빈 곳 클릭, 다른 컨트롤이 키보드 포커스를 가져감, Preview 밖 클릭, 창 포커스 잃음 (레이블 창이 열릴 때는 유지).
+ * - 자산 이름 클릭은 행 선택이 되어 Ping 은 더블클릭으로 옮겼다.
+ * - Labels 칸을 드롭다운 (AddressComposerLabelPopup) 으로 바꿨다. 목표 레이블을 현재와 비교해 +추가 (초록) · -제거 (빨강) 로 보인다. 왼쪽에 Current Labels 열을 더했다.
+ * - 레이블 토글 방식 (_DrawRowLabels, _EnableLabel, _DisableLabel) 과 LABEL_TOGGLE_WIDTH · LABEL_CHANGE_MARK 를 지웠다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): Preview 고정 머리줄과 전체 선택 토글, 탐색기식 행 선택 (Shift · Ctrl · 방향키 · Ctrl+A · Esc), Space 로 선택 행 Apply 토글 통일, Labels 칸을 드롭다운으로, Current Labels 열 추가. 같은 그룹 안에서 파일마다 다른 레이블을 두기 위해서다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
  *
