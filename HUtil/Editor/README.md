@@ -50,7 +50,7 @@
    - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. 순서는 Skip, Separator, File Name Only, Strip Extension. File Name Only 를 켜면 Skip · Separator 는 쓰지 않아 비활성이 된다. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
    - **Labels**: Group Labels 버튼을 누르면 레이블 선택 창이 열린다. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 지워진 레이블은 빨강 (missing) 으로 보이고 창에서 체크를 풀어 정리한다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
 4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다. 각 행 맨 앞 토글을 끄면 그 파일은 Apply 에서 빠진다 (주소 · 레이블 유지). 끈 상태는 설정 에셋에 저장되어 다음 Apply 에서도 빠지고, Changes only 가 켜져 있어도 보인다.
-   - 열 이름 줄은 스크롤 밖에 고정된다. 맨 앞 토글은 보이는 행 전체 선택 (일부면 혼합 표시).
+   - 열 이름 줄은 스크롤 밖에 고정된다. 툴바 **Select All** 은 보이는 행 전체 선택 (모두 선택이면 눌린 모양, 다시 누르면 해제).
    - 행 선택은 윈도우 탐색기와 같다: 클릭 (선택된 행을 다시 누르면 그 행만 해제), Shift+클릭 범위, Ctrl+클릭 개별, 방향키 · Shift+방향키, Ctrl+A, Esc. 빈 곳 클릭 · 다른 컨트롤로 포커스 이동 · Preview 밖 클릭 · 창 포커스 잃음은 선택을 푼다. 자산 이름 Ping 은 더블클릭.
    - Space: 선택 행 중 하나라도 꺼져 있으면 모두 켜고, 모두 켜져 있으면 모두 끈다.
    - **Current Labels** 는 지금 레이블, **Labels** 는 Apply 뒤 레이블이다 (`+` 초록 추가, `-` 빨강 제거). Labels 칸을 누르면 레이블 선택 창이 열린다. 그룹 레이블 밖 레이블도 그 파일에만 붙일 수 있다.
@@ -201,7 +201,7 @@ sequenceDiagram
 ### 2026-12-07 :: Address Composer Preview 고정 머리줄, 탐색기식 행 선택, 레이블 드롭다운
 
 - 이전: 열 이름이 행과 함께 스크롤됐다. 레이블은 그룹 레이블 토글뿐이라 그룹 밖 레이블을 파일 하나에 붙일 수 없었다. 여러 행의 Apply 토글을 하나씩 눌러야 했다.
-- 현재: 고정 머리줄과 전체 선택 토글, `AddressComposerRowSelection` (탐색기식 선택), Space 로 선택 행 토글 통일, `AddressComposerLabelPopup` (레이블 드롭다운), Current Labels 열, 엔트리 추가 레이블 (`labelAdditions`).
+- 현재: 고정 머리줄과 전체 선택 (같은 날 툴바 Select All 버튼으로 옮김), `AddressComposerRowSelection` (탐색기식 선택), Space 로 선택 행 토글 통일, `AddressComposerLabelPopup` (레이블 드롭다운), Current Labels 열, 엔트리 추가 레이블 (`labelAdditions`).
 - 주의: 자산 이름 클릭은 행 선택이라 Ping 은 더블클릭이다. `EditorStyles.toggleMixed` 는 internal 이라 혼합 표시는 스킨 스타일 `ToggleMixed` 를 쓴다.
 
 ### 2026-12-07 :: Address Composer Preview 엔트리별 Apply 토글
