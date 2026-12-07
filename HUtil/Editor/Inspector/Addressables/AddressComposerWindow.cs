@@ -87,7 +87,6 @@ namespace HUtil.Editor.Addressables {
         const string ARROW = "  →  ";
         const string LOG_TIME_FORMAT = "HH:mm:ss";
         const int MAX_LOG_COUNT = 100;
-        const int LABELS_PER_ROW = 3;
         const int NOT_FOUND = -1;
         const int MOVE_UP = -1;
         const int MOVE_DOWN = 1;
@@ -143,8 +142,6 @@ namespace HUtil.Editor.Addressables {
         bool showHowToUse = true;
         [SerializeField]
         bool showGroups = true;
-        [SerializeField]
-        bool showLabelToggles = true;
         [SerializeField]
         AddressComposerGroupSortType groupSort = AddressComposerGroupSortType.Order;
         [SerializeField]
@@ -502,16 +499,20 @@ namespace HUtil.Editor.Addressables {
 
             HTitleDrawer.Draw("Address");
             _DrawCaption(ADDRESS_CAPTION);
-            _DrawField(rule, AddressComposerGroupRule.SKIP_SEGMENTS_FIELD, "Skip", "Leading path segments removed from the address. 1 = 'Assets/'. Values past the file name are ignored.");
-            _DrawField(rule, AddressComposerGroupRule.FILE_NAME_ONLY_FIELD, "File Name Only", "Use only the file (or folder) name. Skip is not used.");
-            _DrawField(rule, AddressComposerGroupRule.ADDRESS_SEPARATOR_FIELD, "Separator", "Joins address segments. '[' and ']' are not allowed.");
+            // File Name Only 면 마디를 버리거나 잇지 않으므로 Skip · Separator 를 비활성으로 둔다 (자리는 유지).
+            bool isFileNameOnly = rule.FindPropertyRelative(AddressComposerGroupRule.FILE_NAME_ONLY_FIELD).boolValue;
+            using (new EditorGUI.DisabledScope(isFileNameOnly)) {
+                _DrawField(rule, AddressComposerGroupRule.SKIP_SEGMENTS_FIELD, "Skip", "Leading path segments removed from the address. 1 = 'Assets/'. Values past the file name are ignored.");
+                _DrawField(rule, AddressComposerGroupRule.ADDRESS_SEPARATOR_FIELD, "Separator", "Joins address segments. '[' and ']' are not allowed.");
+            }
+            _DrawField(rule, AddressComposerGroupRule.FILE_NAME_ONLY_FIELD, "File Name Only", "Use only the file (or folder) name. Skip and Separator are not used.");
             _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file addresses.");
             if (group != null) _DrawAddressSample(group, ruleObject);
 
             HTitleDrawer.Draw("Labels");
             _DrawCaption(LABELS_CAPTION);
             List<string> projectLabels = settings.GetLabels();
-            _DrawGroupLabelToggles(rule.FindPropertyRelative(AddressComposerGroupRule.GROUP_LABELS_FIELD), projectLabels, group);
+            _DrawGroupLabelDropdown(rule.FindPropertyRelative(AddressComposerGroupRule.GROUP_LABELS_FIELD), projectLabels, group);
             _DrawCaption(PREFIX_CAPTION);
             _DrawPrefixLabelPopup(rule.FindPropertyRelative(AddressComposerGroupRule.REPRESENTATIVE_LABEL_FIELD), projectLabels);
 
@@ -549,46 +550,88 @@ namespace HUtil.Editor.Addressables {
         }
 
         /// <summary>
-        /// 프로젝트 레이블 토글 목록. 체크 = 이 그룹 레이블 목록에 포함. 프로젝트에서 지워진 레이블이 목록에 남아 있으면 (missing) 으로 보인다.
+        /// 그룹 레이블을 버튼 한 줄로 보이고, 누르면 레이블 선택 창을 연다. 프로젝트에서 지워진 레이블이 목록에 남아 있으면 (missing) 으로 보인다.
         /// </summary>
-        void _DrawGroupLabelToggles(SerializedProperty groupLabels, List<string> projectLabels, AddressableAssetGroup group) {
+        void _DrawGroupLabelDropdown(SerializedProperty groupLabels, List<string> projectLabels, AddressableAssetGroup group) {
             List<string> selected = _ReadStrings(groupLabels);
-            var all = new List<string>(projectLabels);
-            for (int k = 0; k < selected.Count; k++) {
-                if (!all.Contains(selected[k])) all.Add(selected[k]);
-            }
 
             using (new EditorGUILayout.HorizontalScope()) {
-                showLabelToggles = EditorGUILayout.Foldout(showLabelToggles, $"Group Labels ({selected.Count}/{all.Count})", true);
-                GUILayout.FlexibleSpace();
-                if (group != null && GUILayout.Button(new GUIContent("Use current", "Check exactly the labels the entries have now"), EditorStyles.miniButton)) {
+                EditorGUILayout.PrefixLabel(new GUIContent($"Group Labels ({selected.Count})", "Labels every entry of this group gets on Apply"));
+
+                var content = new GUIContent(_BuildGroupLabelsText(selected, projectLabels, true), _BuildGroupLabelsText(selected, projectLabels, false));
+                Rect rect = GUILayoutUtility.GetRect(content, _LabelButtonStyle, GUILayout.ExpandWidth(true));
+                if (GUI.Button(rect, content, _LabelButtonStyle) && group != null) _OpenGroupLabelPopup(group, selected, projectLabels, rect);
+
+                if (group != null && GUILayout.Button(new GUIContent("Use current", "Check exactly the labels the entries have now"), EditorStyles.miniButton, GUILayout.ExpandWidth(false))) {
                     _WriteStrings(groupLabels, AddressComposerPlanner.CollectCurrentLabels(group));
                     _AddLog($"Labels set from current entries :: {group.Name}");
                 }
             }
 
-            if (!showLabelToggles) return;
+            if (projectLabels.Count < 1) _DrawCaption(NO_PROJECT_LABELS);
+        }
 
-            if (all.Count < 1) {
-                _DrawCaption(NO_PROJECT_LABELS);
+        static string _BuildGroupLabelsText(List<string> selected, List<string> projectLabels, bool isRichText) {
+            if (selected.Count < 1) return NO_LABEL_TEXT;
+
+            var parts = new List<string>(selected.Count);
+            for (int k = 0; k < selected.Count; k++) {
+                string label = selected[k];
+                parts.Add(projectLabels.Contains(label) ? label : _Mark(label + MISSING_LABEL_SUFFIX, LABEL_REMOVE_COLOR, isRichText));
+            }
+
+            return string.Join(LABEL_SEPARATOR, parts);
+        }
+
+        // 창의 목록 = 프로젝트 레이블 + 지워졌지만 규칙에 남은 레이블 (체크를 풀어 정리할 수 있게).
+        void _OpenGroupLabelPopup(AddressableAssetGroup group, List<string> selected, List<string> projectLabels, Rect activatorRect) {
+            var all = new List<string>(projectLabels);
+            for (int k = 0; k < selected.Count; k++) {
+                if (!all.Contains(selected[k])) all.Add(selected[k]);
+            }
+
+            string groupGuid = group.Guid;
+            isLabelPopupOpen = true;
+            PopupWindow.Show(activatorRect, new AddressComposerLabelPopup(
+                all,
+                label => _IsGroupLabel(groupGuid, label),
+                (label, isOn) => _HandleGroupLabelToggled(groupGuid, label, isOn),
+                _HandleLabelPopupClosed));
+        }
+
+        bool _IsGroupLabel(string groupGuid, string label) {
+            if (!composerSettings.TryGetRule(groupGuid, out AddressComposerGroupRule rule)) return false;
+
+            IReadOnlyList<string> groupLabels = rule.GroupLabels;
+            for (int k = 0; k < groupLabels.Count; k++) {
+                if (string.Equals(groupLabels[k], label, StringComparison.Ordinal)) return true;
+            }
+
+            return false;
+        }
+
+        // 규칙 필드와 같은 SerializedProperty 경로로 고친다. Undo 와 저장 표시가 필드 편집과 같아진다.
+        void _HandleGroupLabelToggled(string groupGuid, string label, bool isOn) {
+            int ruleIndex = composerSettings.IndexOfRule(groupGuid);
+            if (ruleIndex == NOT_FOUND) {
+                HLogger.Error($"{LOG_TAG} No rule for group {groupGuid}. Refresh the preview and try again.");
+                _AddLog($"Error :: no rule for group {groupGuid}. Refresh the preview and try again.");
                 return;
             }
 
-            for (int start = 0; start < all.Count; start += LABELS_PER_ROW) {
-                using (new EditorGUILayout.HorizontalScope()) {
-                    for (int k = start; k < start + LABELS_PER_ROW && k < all.Count; k++) {
-                        string label = all[k];
-                        bool isSelected = selected.Contains(label);
-                        string text = projectLabels.Contains(label) ? label : label + MISSING_LABEL_SUFFIX;
-                        bool next = EditorGUILayout.ToggleLeft(new GUIContent(text, label), isSelected);
+            SerializedObject target = _GetSerializedSettings();
+            target.Update();
+            SerializedProperty groupLabels = target
+                .FindProperty(AddressComposerSettingsSO.GROUP_RULES_FIELD)
+                .GetArrayElementAtIndex(ruleIndex)
+                .FindPropertyRelative(AddressComposerGroupRule.GROUP_LABELS_FIELD);
 
-                        if (next == isSelected) continue;
+            if (isOn) _AddString(groupLabels, label);
+            else _RemoveString(groupLabels, label);
 
-                        if (next) _AddString(groupLabels, label);
-                        else _RemoveString(groupLabels, label);
-                    }
-                }
-            }
+            target.ApplyModifiedProperties();
+            isPlanDirty = true;
+            Repaint();
         }
 
         static void _DrawPrefixLabelPopup(SerializedProperty prefixLabel, List<string> projectLabels) {
@@ -1264,6 +1307,18 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Rule 패널 필드 순서, File Name Only 비활성, Group Labels 드롭다운
+ *
+ * # 변경
+ * - Address 필드 순서를 Skip · Separator · File Name Only · Strip Extension 으로 바꿨다.
+ * - File Name Only 가 켜지면 Skip · Separator 를 비활성으로 그린다 (자리는 유지해 레이아웃이 흔들리지 않게).
+ * - Group Labels 를 접기 + 3열 토글에서 버튼 + 레이블 선택 창 (AddressComposerLabelPopup) 으로 바꿨다. 지워진 레이블은 빨강 (missing).
+ * - 창에서 고친 값은 필드와 같은 SerializedProperty 경로로 써서 Undo 를 받는다. showLabelToggles · LABELS_PER_ROW 를 지웠다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): Group Labels 도 Flag 형태로, File Name Only 와 Strip Extension 을 Separator 아래로, File Name Only 면 Skip · Separator 를 제거 또는 비활성.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Preview 고정 머리줄, 탐색기식 행 선택, 레이블 드롭다운
  *
