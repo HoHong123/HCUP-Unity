@@ -4,7 +4,7 @@
  * 미리보기 행 하나의 레이블 하나에 대한 현재 상태와 Apply 후 상태입니다.
  *
  * 주의사항 ::
- * + IsInRule 이 false 면 규칙 목록에도 엔트리 추가 레이블에도 없는 레이블입니다. Apply 때 엔트리에서 빠집니다.
+ * + 기본은 현재 상태와 같습니다 (변경 없음). 사람이 고른 엔트리별 추가 · 제거만 IsEnabled 를 바꿉니다.
  * =========================================================
  */
 #endif
@@ -14,21 +14,18 @@ namespace HUtil.Editor.Addressables {
     public readonly struct AddressComposerLabelState {
         #region Properties
         public string Label { get; }
-        /// <summary> Apply 후 상태. 규칙의 엔트리 예외가 없으면 켜진다. </summary>
+        /// <summary> Apply 후 상태. 엔트리 추가면 켜짐, 엔트리 제거면 꺼짐, 둘 다 아니면 현재 상태 그대로. </summary>
         public bool IsEnabled { get; }
         /// <summary> 지금 엔트리에 붙어 있는가. </summary>
         public bool IsCurrentlyOn { get; }
-        /// <summary> 규칙의 레이블 목록(대표 레이블 포함) 또는 엔트리 추가 레이블에 있는가. 없으면 Apply 때 제거 대상이다. </summary>
-        public bool IsInRule { get; }
         public bool HasChange => IsEnabled != IsCurrentlyOn;
         #endregion
 
         #region Constructors
-        public AddressComposerLabelState(string label, bool isEnabled, bool isCurrentlyOn, bool isInRule) {
+        public AddressComposerLabelState(string label, bool isEnabled, bool isCurrentlyOn) {
             Label = label;
             IsEnabled = isEnabled;
             IsCurrentlyOn = isCurrentlyOn;
-            IsInRule = isInRule;
         }
         #endregion
     }
@@ -38,6 +35,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 IsInRule 제거
+ *
+ * # 변경
+ * - 그룹 레이블 목록이 없어져 IsInRule 을 지웠다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 엔트리 추가 레이블 반영
  *
