@@ -47,21 +47,20 @@ namespace HUtil.Editor.Addressables {
             "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
             "   맨 앞 토글을 끄면 그 파일은 Apply 에서 빠집니다 (주소 · 레이블 유지, 설정에 저장).\n" +
             "   행을 클릭해 선택합니다 (Shift 범위 · Ctrl 개별 · Ctrl+A 또는 Select All 전체 · 방향키 · Esc 해제). Space 는 선택 행의 토글을 한 번에 바꿉니다.\n" +
-            "   Labels 칸을 누르면 레이블 선택 창이 열립니다. 그룹 레이블 밖 레이블도 이 파일에만 붙일 수 있습니다.\n" +
+            "   레이블은 기본이 각 파일의 현재 레이블입니다. Labels 칸을 누르면 레이블 선택 창이 열리고, 선택된 행에서 열면 선택 행 모두에 적용됩니다.\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
             "주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지입니다 (Skip 1 = 'Assets/' 만 버림). " +
             "파일 이름까지 지울 만큼 큰 Skip 은 무시하고 파일 이름은 남깁니다. File Name Only 를 켜면 파일 이름만 씁니다.";
         const string LABELS_CAPTION =
-            "체크한 레이블이 이 그룹 엔트리들의 레이블이 됩니다. Apply 하면 체크 안 된 레이블은 엔트리에서 빠집니다. " +
-            "새 레이블은 Addressables Groups 창에서 만든 뒤 돌아와 체크하세요.";
+            "레이블은 기본이 각 파일의 현재 레이블이라 Apply 해도 바뀌지 않습니다. 바꿀 파일은 Preview 의 Labels 칸에서 고르고, " +
+            "여러 파일은 행을 선택한 뒤 그중 한 행의 Labels 칸에서 고칩니다. 새 레이블은 Addressables Groups 창에서 만드세요.";
         const string PREFIX_CAPTION =
             "Prefix Label: 파일 이름이 이 레이블로 시작하는지 검사합니다 (예: Eliza_Attack.wav). " +
-            "다르면 미리보기에 prefix 경고만 띄우고 Apply 는 막지 않습니다. 고른 레이블은 엔트리에도 붙습니다.";
+            "다르면 미리보기에 prefix 경고만 띄우고 Apply 는 막지 않습니다. 레이블을 붙이지는 않습니다.";
         const string UNDO_WARNING = "Addressables settings are not undoable. Commit or stash your changes before Apply.";
         const string GROUPS_HINT = "Click a name to edit. Checked groups are applied.";
         const string EMPTY_GROUP_HINT = "has no entries. Add assets to it in Window > Asset Management > Addressables > Groups, then come back.";
-        const string NO_PROJECT_LABELS = "프로젝트에 Addressables 레이블이 없습니다. Addressables Groups 창에서 레이블을 만든 뒤 돌아오세요.";
         const string READ_ONLY_SUFFIX = " (read-only)";
         const string NO_RULE_SUFFIX = " (no rule)";
         const string MISSING_LABEL_SUFFIX = " (missing)";
@@ -425,13 +424,11 @@ namespace HUtil.Editor.Addressables {
         }
 
         void _AddRule(AddressableAssetGroup group) {
-            List<string> currentLabels = AddressComposerPlanner.CollectCurrentLabels(group);
-
             Undo.RecordObject(composerSettings, "Add Address Composer Rule");
-            composerSettings.GetOrAddRule(group.Guid, currentLabels);
+            composerSettings.GetOrAddRule(group.Guid);
             EditorUtility.SetDirty(composerSettings);
             isPlanDirty = true;
-            _AddLog($"Rule created :: {group.Name} (labels checked from entries: {currentLabels.Count})");
+            _AddLog($"Rule created :: {group.Name}");
         }
         #endregion
 
@@ -479,7 +476,7 @@ namespace HUtil.Editor.Addressables {
             if (placeholderSettings == null) {
                 placeholderSettings = CreateInstance<AddressComposerSettingsSO>();
                 placeholderSettings.hideFlags = HideFlags.HideAndDontSave;
-                placeholderSettings.GetOrAddRule(PLACEHOLDER_GROUP_GUID, Array.Empty<string>());
+                placeholderSettings.GetOrAddRule(PLACEHOLDER_GROUP_GUID);
                 serializedPlaceholder = null;
             }
 
@@ -512,7 +509,6 @@ namespace HUtil.Editor.Addressables {
             HTitleDrawer.Draw("Labels");
             _DrawCaption(LABELS_CAPTION);
             List<string> projectLabels = settings.GetLabels();
-            _DrawGroupLabelDropdown(rule.FindPropertyRelative(AddressComposerGroupRule.GROUP_LABELS_FIELD), projectLabels, group);
             _DrawCaption(PREFIX_CAPTION);
             _DrawPrefixLabelPopup(rule.FindPropertyRelative(AddressComposerGroupRule.REPRESENTATIVE_LABEL_FIELD), projectLabels);
 
@@ -549,91 +545,6 @@ namespace HUtil.Editor.Addressables {
             }
         }
 
-        /// <summary>
-        /// 그룹 레이블을 버튼 한 줄로 보이고, 누르면 레이블 선택 창을 연다. 프로젝트에서 지워진 레이블이 목록에 남아 있으면 (missing) 으로 보인다.
-        /// </summary>
-        void _DrawGroupLabelDropdown(SerializedProperty groupLabels, List<string> projectLabels, AddressableAssetGroup group) {
-            List<string> selected = _ReadStrings(groupLabels);
-
-            using (new EditorGUILayout.HorizontalScope()) {
-                EditorGUILayout.PrefixLabel(new GUIContent($"Group Labels ({selected.Count})", "Labels every entry of this group gets on Apply"));
-
-                var content = new GUIContent(_BuildGroupLabelsText(selected, projectLabels, true), _BuildGroupLabelsText(selected, projectLabels, false));
-                Rect rect = GUILayoutUtility.GetRect(content, _LabelButtonStyle, GUILayout.ExpandWidth(true));
-                if (GUI.Button(rect, content, _LabelButtonStyle) && group != null) _OpenGroupLabelPopup(group, selected, projectLabels, rect);
-
-                if (group != null && GUILayout.Button(new GUIContent("Use current", "Check exactly the labels the entries have now"), EditorStyles.miniButton, GUILayout.ExpandWidth(false))) {
-                    _WriteStrings(groupLabels, AddressComposerPlanner.CollectCurrentLabels(group));
-                    _AddLog($"Labels set from current entries :: {group.Name}");
-                }
-            }
-
-            if (projectLabels.Count < 1) _DrawCaption(NO_PROJECT_LABELS);
-        }
-
-        static string _BuildGroupLabelsText(List<string> selected, List<string> projectLabels, bool isRichText) {
-            if (selected.Count < 1) return NO_LABEL_TEXT;
-
-            var parts = new List<string>(selected.Count);
-            for (int k = 0; k < selected.Count; k++) {
-                string label = selected[k];
-                parts.Add(projectLabels.Contains(label) ? label : _Mark(label + MISSING_LABEL_SUFFIX, LABEL_REMOVE_COLOR, isRichText));
-            }
-
-            return string.Join(LABEL_SEPARATOR, parts);
-        }
-
-        // 창의 목록 = 프로젝트 레이블 + 지워졌지만 규칙에 남은 레이블 (체크를 풀어 정리할 수 있게).
-        void _OpenGroupLabelPopup(AddressableAssetGroup group, List<string> selected, List<string> projectLabels, Rect activatorRect) {
-            var all = new List<string>(projectLabels);
-            for (int k = 0; k < selected.Count; k++) {
-                if (!all.Contains(selected[k])) all.Add(selected[k]);
-            }
-
-            string groupGuid = group.Guid;
-            isLabelPopupOpen = true;
-            PopupWindow.Show(activatorRect, new AddressComposerLabelPopup(
-                all,
-                label => _IsGroupLabel(groupGuid, label),
-                (label, isOn) => _HandleGroupLabelToggled(groupGuid, label, isOn),
-                _HandleLabelPopupClosed));
-        }
-
-        bool _IsGroupLabel(string groupGuid, string label) {
-            if (!composerSettings.TryGetRule(groupGuid, out AddressComposerGroupRule rule)) return false;
-
-            IReadOnlyList<string> groupLabels = rule.GroupLabels;
-            for (int k = 0; k < groupLabels.Count; k++) {
-                if (string.Equals(groupLabels[k], label, StringComparison.Ordinal)) return true;
-            }
-
-            return false;
-        }
-
-        // 규칙 필드와 같은 SerializedProperty 경로로 고친다. Undo 와 저장 표시가 필드 편집과 같아진다.
-        void _HandleGroupLabelToggled(string groupGuid, string label, bool isOn) {
-            int ruleIndex = composerSettings.IndexOfRule(groupGuid);
-            if (ruleIndex == NOT_FOUND) {
-                HLogger.Error($"{LOG_TAG} No rule for group {groupGuid}. Refresh the preview and try again.");
-                _AddLog($"Error :: no rule for group {groupGuid}. Refresh the preview and try again.");
-                return;
-            }
-
-            SerializedObject target = _GetSerializedSettings();
-            target.Update();
-            SerializedProperty groupLabels = target
-                .FindProperty(AddressComposerSettingsSO.GROUP_RULES_FIELD)
-                .GetArrayElementAtIndex(ruleIndex)
-                .FindPropertyRelative(AddressComposerGroupRule.GROUP_LABELS_FIELD);
-
-            if (isOn) _AddString(groupLabels, label);
-            else _RemoveString(groupLabels, label);
-
-            target.ApplyModifiedProperties();
-            isPlanDirty = true;
-            Repaint();
-        }
-
         static void _DrawPrefixLabelPopup(SerializedProperty prefixLabel, List<string> projectLabels) {
             var options = new List<string> { NONE_OPTION };
             options.AddRange(projectLabels);
@@ -649,34 +560,6 @@ namespace HUtil.Editor.Addressables {
             if (next == index) return;
 
             prefixLabel.stringValue = next == 0 ? string.Empty : options[next];
-        }
-
-        static List<string> _ReadStrings(SerializedProperty list) {
-            var values = new List<string>(list.arraySize);
-            for (int k = 0; k < list.arraySize; k++) {
-                values.Add(list.GetArrayElementAtIndex(k).stringValue);
-            }
-
-            return values;
-        }
-
-        static void _WriteStrings(SerializedProperty list, List<string> values) {
-            list.ClearArray();
-            for (int k = 0; k < values.Count; k++) {
-                _AddString(list, values[k]);
-            }
-        }
-
-        static void _AddString(SerializedProperty list, string value) {
-            int last = list.arraySize;
-            list.InsertArrayElementAtIndex(last);
-            list.GetArrayElementAtIndex(last).stringValue = value;
-        }
-
-        static void _RemoveString(SerializedProperty list, string value) {
-            for (int k = list.arraySize - 1; k >= 0; k--) {
-                if (string.Equals(list.GetArrayElementAtIndex(k).stringValue, value, StringComparison.Ordinal)) list.DeleteArrayElementAtIndex(k);
-            }
         }
 
         static AddressableAssetGroup _FindGroup(AddressableAssetSettings settings, string groupGuid) {
@@ -1173,32 +1056,81 @@ namespace HUtil.Editor.Addressables {
 
         #region Private - Entry Labels
         void _OpenLabelPopup(AddressComposerEntryRow row, Rect activatorRect) {
-            AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
-            string groupGuid = row.GroupGuid;
-            string entryGuid = row.EntryGuid;
+            List<AddressComposerEntryRow> targets = _CollectLabelTargets(row);
+
+            // 목록 = 프로젝트 레이블 + 대상 엔트리에 붙어 있는 레이블 (프로젝트 표에 없어도 뺄 수 있게).
+            var labels = new SortedSet<string>(AddressableAssetSettingsDefaultObject.Settings.GetLabels(), StringComparer.Ordinal);
+            for (int k = 0; k < targets.Count; k++) {
+                IReadOnlyList<AddressComposerLabelState> states = targets[k].Labels;
+                for (int s = 0; s < states.Count; s++) {
+                    if (states[s].IsCurrentlyOn) labels.Add(states[s].Label);
+                }
+            }
 
             isLabelPopupOpen = true;
             PopupWindow.Show(activatorRect, new AddressComposerLabelPopup(
-                settings.GetLabels(),
-                label => _IsTargetLabel(groupGuid, entryGuid, label),
-                (label, isOn) => _HandleLabelToggled(groupGuid, entryGuid, label, isOn),
+                new List<string>(labels),
+                label => _CountTargetsWith(targets, label) == targets.Count,
+                label => _IsMixed(targets, label),
+                (label, isOn) => _HandleLabelToggled(targets, label, isOn),
                 _HandleLabelPopupClosed));
         }
 
-        // 규칙에서 바로 읽는다. 계획은 Layout 에서만 다시 만들어지므로 열린 창에는 늦게 반영된다.
-        bool _IsTargetLabel(string groupGuid, string entryGuid, string label) {
-            if (!composerSettings.TryGetRule(groupGuid, out AddressComposerGroupRule rule)) return false;
+        // 이 행이 선택돼 있으면 보이는 선택 행 모두가 대상이다. 아니면 이 행만.
+        List<AddressComposerEntryRow> _CollectLabelTargets(AddressComposerEntryRow row) {
+            var targets = new List<AddressComposerEntryRow>();
+            if (!rowSelection.IsSelected(row.EntryGuid)) {
+                targets.Add(row);
+                return targets;
+            }
 
-            return rule.GetManagedLabels().Contains(label)
-                ? !rule.IsLabelDisabled(entryGuid, label)
-                : rule.IsLabelAdded(entryGuid, label);
+            for (int k = 0; k < visibleRows.Count; k++) {
+                if (rowSelection.IsSelected(visibleRows[k].EntryGuid)) targets.Add(visibleRows[k]);
+            }
+
+            return targets;
         }
 
-        void _HandleLabelToggled(string groupGuid, string entryGuid, string label, bool isOn) {
-            if (!_TryRecordRule(groupGuid, "Change Address Composer Entry Label", out AddressComposerGroupRule rule)) return;
+        int _CountTargetsWith(List<AddressComposerEntryRow> targets, string label) {
+            int count = 0;
+            for (int k = 0; k < targets.Count; k++) {
+                if (_IsTargetLabel(targets[k], label)) count++;
+            }
 
-            if (isOn) rule.AddEntryLabel(entryGuid, label);
-            else rule.RemoveEntryLabel(entryGuid, label);
+            return count;
+        }
+
+        bool _IsMixed(List<AddressComposerEntryRow> targets, string label) {
+            int count = _CountTargetsWith(targets, label);
+            return count > 0 && count < targets.Count;
+        }
+
+        // Apply 후 레이블에 있는가. 규칙은 바로 읽고 (계획은 Layout 에서만 갱신), 현재 레이블은 행이 들고 있다.
+        bool _IsTargetLabel(AddressComposerEntryRow row, string label) {
+            if (!composerSettings.TryGetRule(row.GroupGuid, out AddressComposerGroupRule rule)) return false;
+            if (rule.IsLabelAdded(row.EntryGuid, label)) return true;
+
+            return _IsCurrentlyOn(row, label) && !rule.IsLabelRemoved(row.EntryGuid, label);
+        }
+
+        static bool _IsCurrentlyOn(AddressComposerEntryRow row, string label) {
+            IReadOnlyList<AddressComposerLabelState> states = row.Labels;
+            for (int k = 0; k < states.Count; k++) {
+                if (states[k].IsCurrentlyOn && string.Equals(states[k].Label, label, StringComparison.Ordinal)) return true;
+            }
+
+            return false;
+        }
+
+        void _HandleLabelToggled(List<AddressComposerEntryRow> targets, string label, bool isOn) {
+            Undo.RecordObject(composerSettings, "Change Address Composer Entry Labels");
+            for (int k = 0; k < targets.Count; k++) {
+                if (!composerSettings.TryGetRule(targets[k].GroupGuid, out AddressComposerGroupRule rule)) continue;
+
+                if (isOn) rule.AddEntryLabel(targets[k].EntryGuid, label);
+                else rule.RemoveEntryLabel(targets[k].EntryGuid, label);
+            }
+
             _MarkRuleChanged();
             Repaint();
         }
@@ -1295,6 +1227,18 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 레이블 기본값을 현재 레이블로, Group Labels 제거, 선택 행 일괄 레이블
+ *
+ * # 변경
+ * - Rule 패널의 Group Labels · Use current 와 관련 함수 (_DrawGroupLabelDropdown, _OpenGroupLabelPopup, _HandleGroupLabelToggled, 문자열 목록 도우미) 를 지웠다.
+ * - 새 규칙은 레이블 없이 만든다. Prefix Label 은 접두 검사만 한다 (문구 수정).
+ * - Labels 드롭다운: 선택된 행에서 열면 보이는 선택 행 모두가 대상이다. 일부에만 있는 레이블은 혼합 표시, 체크는 모두에 추가, 해제는 모두에서 제거.
+ * - 레이블 창 목록 = 프로젝트 레이블 + 대상 엔트리에 붙어 있는 레이블.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 전체 선택 토글을 툴바 Select All 버튼으로
  *
