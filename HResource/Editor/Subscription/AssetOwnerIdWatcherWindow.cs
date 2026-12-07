@@ -57,6 +57,10 @@ namespace HResource.Editor.Subscription {
         const float WIDTH_ALIVE = 44f;
         const float WIDTH_HOLDS = 60f;
         const float WIDTH_TOTAL = 70f;
+        // AssetReference 키 형식: 32자 GUID, 하위 에셋이면 뒤에 "[이름]".
+        const int GUID_LENGTH = 32;
+        const char SUB_OBJECT_OPEN = '[';
+        const char SUB_OBJECT_CLOSE = ']';
         const float INDENT = 24f;
         #endregion
 
@@ -477,7 +481,7 @@ namespace HResource.Editor.Subscription {
             for (int k = 0; k < keys.Count; k++) {
                 using (new EditorGUILayout.HorizontalScope()) {
                     GUILayout.Space(INDENT);
-                    GUILayout.Label(keys[k]);
+                    GUILayout.Label(_BuildKeyContent(keys[k]));
                 }
             }
         }
@@ -521,7 +525,7 @@ namespace HResource.Editor.Subscription {
                 if (GUILayout.Button(isExpanded ? "v" : ">", EditorStyles.label, GUILayout.Width(14f)))
                     _ToggleKey(snapshot.Key);
 
-                GUILayout.Label(snapshot.Key, GUILayout.Width(WIDTH_OWNER_NAME + WIDTH_CLASS - 14f));
+                GUILayout.Label(_BuildKeyContent(snapshot.Key), GUILayout.Width(WIDTH_OWNER_NAME + WIDTH_CLASS - 14f));
                 GUILayout.Label(snapshot.TotalCount.ToString(), EditorStyles.boldLabel, GUILayout.Width(WIDTH_TOTAL));
                 GUILayout.Label(snapshot.Owners.Count.ToString());
             }
@@ -559,7 +563,39 @@ namespace HResource.Editor.Subscription {
         private bool _MatchesSearch(string key) {
             if (string.IsNullOrWhiteSpace(searchText)) return true;
 
-            return key.IndexOf(searchText.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+            string search = searchText.Trim();
+            if (key.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+
+            // GUID 키 (AssetReference) 는 에셋 경로로도 찾는다.
+            return _TryResolveGuidKey(key, out string assetPath, out _)
+                && assetPath.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary> GUID 키면 "에셋 이름[하위 이름]" 을 보이고 툴팁에 원래 키와 경로를 둔다. 아니면 키 그대로. </summary>
+        private static GUIContent _BuildKeyContent(string key) {
+            if (!_TryResolveGuidKey(key, out string assetPath, out string subObject)) return new GUIContent(key, key);
+
+            string name = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+            string text = string.IsNullOrEmpty(subObject) ? name : $"{name}[{subObject}]";
+            return new GUIContent(text, $"{key}\n{assetPath}");
+        }
+
+        /// <summary> AssetReference 키 ("GUID" 또는 "GUID[하위 이름]") 를 에셋 경로로 푼다. 프로젝트에 없는 GUID 면 false. </summary>
+        private static bool _TryResolveGuidKey(string key, out string assetPath, out string subObject) {
+            assetPath = string.Empty;
+            subObject = string.Empty;
+            if (string.IsNullOrEmpty(key) || key.Length < GUID_LENGTH) return false;
+
+            string guid = key.Substring(0, GUID_LENGTH);
+            bool hasSubObject = key.Length > GUID_LENGTH;
+            if (hasSubObject && (key[GUID_LENGTH] != SUB_OBJECT_OPEN || key[key.Length - 1] != SUB_OBJECT_CLOSE)) return false;
+            if (!GUID.TryParse(guid, out _)) return false;
+
+            assetPath = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(assetPath)) return false;
+
+            if (hasSubObject) subObject = key.Substring(GUID_LENGTH + 1, key.Length - GUID_LENGTH - 2);
+            return true;
         }
         #endregion
     }
@@ -567,6 +603,21 @@ namespace HResource.Editor.Subscription {
 
 /* =============================================================================
  *  Dev Log
+ * =========================================================
+ * 2026-12-07 (수정) :: GUID 키를 에셋 이름 · 경로로 표시
+ *
+ * 변경 ::
+ * - 키 표시 두 곳 (소유자별 키 목록, Resource Ownership 표) 에서 GUID 키면 에셋 이름 (하위 에셋이면 이름[하위]) 을 보이고,
+ *   툴팁에 원래 키와 에셋 경로를 둔다. GUID 가 아니면 예전처럼 키 그대로.
+ * - 검색이 GUID 키의 에셋 경로로도 찾는다.
+ *
+ * 이유 ::
+ * 데이터 에셋을 AssetReference 로 고르면 HResource 키가 32자 GUID 가 되어 진단 창에서 무엇인지 알 수 없다
+ * (사용자 결정 2026-12-07, AssetReferenceSourceExtensions 와 함께).
+ *
+ * 결과 ::
+ * GUID 키도 이름으로 읽히고 경로로 검색된다. 키 자체 (점유 집계 기준) 는 바뀌지 않는다.
+ *
  * =========================================================
  * 2026-09-23 (수정) :: 점유 캡처를 Scan 버튼으로 전환
  *
