@@ -11,6 +11,7 @@
  * + 계획은 Layout 이벤트에서만 다시 만듭니다. Layout 과 Repaint 의 컨트롤 구성이 같아야 합니다.
  * + Apply 직전에 계획을 다시 만들고, 확인 대화상자를 거칩니다. Addressables 설정은 Undo 되지 않습니다.
  * + 레이블은 프로젝트에 이미 있는 Addressables 레이블 중에서 고릅니다. 이 창은 레이블을 만들지 않습니다.
+ * + Preview 맨 앞 토글을 끈 엔트리는 Apply 에서 빠집니다. 설정 에셋에 저장되어 다음 Apply 에서도 빠집니다.
  *
  * 사용법 ::
  * + 메뉴 HCUP/Addressables/Address Composer
@@ -43,6 +44,7 @@ namespace HUtil.Editor.Addressables {
             "1. Groups 에서 그룹 이름을 클릭합니다. 규칙이 만들어지고 Apply 대상으로 체크됩니다 (체크를 풀면 빠집니다).\n" +
             "2. Rule 에서 주소 · 레이블 규칙을 고칩니다. Address 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
             "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
+            "   맨 앞 토글을 끄면 그 파일은 Apply 에서 빠집니다 (주소 · 레이블 유지, 설정에 저장).\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
             "주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지입니다 (Skip 1 = 'Assets/' 만 버림). " +
@@ -69,6 +71,7 @@ namespace HUtil.Editor.Addressables {
         const string ISSUE_PREFIX_TEXT = "prefix";
         const string ROW_CHANGE_TEXT = "change";
         const string ROW_SAME_TEXT = "-";
+        const string ROW_EXCLUDED_TEXT = "excluded";
         const string LABEL_CHANGE_MARK = "*";
         const string LABEL_REMOVE_MARK = "-";
         const string ARROW = "  →  ";
@@ -651,7 +654,7 @@ namespace HUtil.Editor.Addressables {
 
             EditorGUILayout.LabelField(
                 $"Addresses {plan.AddressChangeCount} · Labels {plan.LabelChangeCount} · " +
-                $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount}",
+                $"Blocking {plan.BlockingCount} · Warnings {plan.WarningCount} · Excluded {plan.ExcludedCount}",
                 EditorStyles.miniLabel);
 
             _DrawEmptyGroupHints(settings);
@@ -732,6 +735,7 @@ namespace HUtil.Editor.Addressables {
 
         void _DrawEntryTable() {
             using (new EditorGUILayout.HorizontalScope()) {
+                GUILayout.Label(new GUIContent(string.Empty, "Apply this entry. Off = keep its address and labels."), GUILayout.Width(TOGGLE_WIDTH));
                 GUILayout.Label("Asset", EditorStyles.boldLabel, GUILayout.Width(ASSET_COLUMN_WIDTH));
                 GUILayout.Label("Current", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
                 GUILayout.Label("New", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
@@ -765,18 +769,24 @@ namespace HUtil.Editor.Addressables {
 
         void _DrawEntryRow(AddressComposerEntryRow row) {
             using (new EditorGUILayout.HorizontalScope()) {
+                bool isApplied = EditorGUILayout.Toggle(!row.IsExcluded, GUILayout.Width(TOGGLE_WIDTH));
+                if (isApplied == row.IsExcluded) _SetEntryApplied(row, isApplied);
+
                 if (GUILayout.Button(new GUIContent(_BuildAssetText(row), row.AssetPath), EditorStyles.label, GUILayout.Width(ASSET_COLUMN_WIDTH))) {
                     EditorGUIUtility.PingObject(AssetDatabase.LoadMainAssetAtPath(row.AssetPath));
                 }
 
-                GUILayout.Label(new GUIContent(row.CurrentAddress, row.CurrentAddress), GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+                // 제외 행은 바뀌지 않으므로 나머지 칸을 흐리게 그리고 레이블 토글도 막는다.
+                using (new EditorGUI.DisabledScope(row.IsExcluded)) {
+                    GUILayout.Label(new GUIContent(row.CurrentAddress, row.CurrentAddress), GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
 
-                string newText = row.NewAddress ?? NO_ADDRESS_TEXT;
-                GUIStyle newStyle = row.HasAddressChange ? EditorStyles.boldLabel : EditorStyles.label;
-                GUILayout.Label(new GUIContent(newText, newText), newStyle, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
+                    string newText = row.NewAddress ?? NO_ADDRESS_TEXT;
+                    GUIStyle newStyle = row.HasAddressChange ? EditorStyles.boldLabel : EditorStyles.label;
+                    GUILayout.Label(new GUIContent(newText, newText), newStyle, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
 
-                _DrawRowLabels(row);
-                _DrawIssues(row);
+                    _DrawRowLabels(row);
+                    _DrawIssues(row);
+                }
             }
         }
 
@@ -819,7 +829,8 @@ namespace HUtil.Editor.Addressables {
         }
 
         bool _IsVisible(AddressComposerEntryRow row) {
-            bool hasSomething = row.HasAddressChange || row.HasLabelChange || row.Issues != AddressComposerIssueType.None;
+            // 제외 행은 바뀌는 것이 없어도 보여 준다. 숨기면 토글을 다시 켤 곳이 없다.
+            bool hasSomething = row.IsExcluded || row.HasAddressChange || row.HasLabelChange || row.Issues != AddressComposerIssueType.None;
             if (showChangesOnly && !hasSomething) return false;
             if (string.IsNullOrWhiteSpace(previewFilter)) return true;
 
@@ -836,6 +847,8 @@ namespace HUtil.Editor.Addressables {
         }
 
         static string _BuildIssueText(AddressComposerEntryRow row) {
+            if (row.IsExcluded) return ROW_EXCLUDED_TEXT;
+
             var parts = new List<string>();
             if ((row.Issues & AddressComposerIssueType.AddressCollision) != 0) parts.Add(ISSUE_COLLISION_TEXT);
             if ((row.Issues & AddressComposerIssueType.MissingAsset) != 0) parts.Add(ISSUE_MISSING_TEXT);
@@ -843,6 +856,17 @@ namespace HUtil.Editor.Addressables {
 
             if (parts.Count > 0) return string.Join(", ", parts);
             return row.HasAddressChange || row.HasLabelChange ? ROW_CHANGE_TEXT : ROW_SAME_TEXT;
+        }
+        #endregion
+
+        #region Private - Entry Toggle
+        void _SetEntryApplied(AddressComposerEntryRow row, bool isApplied) {
+            string undoName = isApplied ? "Include Address Composer Entry" : "Exclude Address Composer Entry";
+            if (!_TryRecordRule(row.GroupGuid, undoName, out AddressComposerGroupRule rule)) return;
+
+            if (isApplied) rule.IncludeEntry(row.EntryGuid);
+            else rule.ExcludeEntry(row.EntryGuid);
+            _MarkRuleChanged();
         }
         #endregion
 
@@ -948,6 +972,17 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
+ *
+ * # 변경
+ * - Preview 표 맨 앞에 엔트리마다 Apply 토글을 넣었다. 끄면 규칙의 제외 목록에 저장되고 (Undo 가능) 그 엔트리는 Apply 에서 빠진다.
+ * - 제외 행은 나머지 칸을 흐리게 그리고, Issues 칸에 excluded 를 보인다. Changes only 가 켜져 있어도 보인다.
+ * - 요약 줄에 Excluded 수, 사용법에 토글 설명을 넣었다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 그룹 전체를 한 번에 바꾸므로 같은 그룹 안에서 특정 파일만 바꾸거나 다른 레이블을 둘 수 없다. Preview 맨 앞에 파일마다 토글을 넣어 정할 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.02 창 열기 함수 공개
  *
