@@ -92,15 +92,6 @@ namespace HUtil.Editor.Addressables {
             return true;
         }
 
-        /// <summary> 그룹 엔트리에 지금 붙은 레이블 합집합 (서수 정렬). 새 규칙의 시작 레이블과 "Load current labels" 에 쓴다. </summary>
-        public static List<string> CollectCurrentLabels(AddressableAssetGroup group) {
-            var labels = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (AddressableAssetEntry entry in group.entries) {
-                labels.UnionWith(entry.labels);
-            }
-
-            return new List<string>(labels);
-        }
         #endregion
 
         #region Private - Rule
@@ -135,7 +126,6 @@ namespace HUtil.Editor.Addressables {
             Dictionary<string, List<string>> owners,
             List<RowAddresses> planned) {
 
-            List<string> managedLabels = rule.GetManagedLabels();
             string representativeLabel = rule.RepresentativeLabel == null ? string.Empty : rule.RepresentativeLabel.Trim();
 
             List<AddressableAssetEntry> entries = new List<AddressableAssetEntry>(group.entries);
@@ -149,7 +139,7 @@ namespace HUtil.Editor.Addressables {
                 string newAddress = _BuildAddress(path, rule);
 
                 AddressComposerIssueType issues = _FindRowIssues(path, isFolder, newAddress, representativeLabel);
-                List<AddressComposerLabelState> labels = _BuildLabelStates(entry, rule, managedLabels);
+                List<AddressComposerLabelState> labels = _BuildLabelStates(entry, rule);
                 bool isExcluded = rule.IsEntryExcluded(entry.guid);
 
                 string finalAddress = isExcluded ? entry.address : newAddress ?? entry.address;
@@ -193,33 +183,18 @@ namespace HUtil.Editor.Addressables {
         }
 
         /// <summary>
-        /// 규칙 레이블은 엔트리 예외가 없으면 켜고, 엔트리 추가 레이블은 켠다. 둘 다 아닌데 엔트리에 붙은 레이블은 끈다 (Apply 때 제거).
+        /// 기본은 현재 레이블 그대로다 (변경 없음). 규칙의 엔트리 추가 레이블은 켜고, 엔트리 제거 레이블은 끈다.
         /// </summary>
-        static List<AddressComposerLabelState> _BuildLabelStates(AddressableAssetEntry entry, AddressComposerGroupRule rule, List<string> managedLabels) {
+        static List<AddressComposerLabelState> _BuildLabelStates(AddressableAssetEntry entry, AddressComposerGroupRule rule) {
             HashSet<string> current = entry.labels;
-            var states = new List<AddressComposerLabelState>(managedLabels.Count + current.Count);
+            var names = new SortedSet<string>(current, StringComparer.Ordinal);
+            names.UnionWith(rule.GetAddedLabels(entry.guid));
 
-            for (int k = 0; k < managedLabels.Count; k++) {
-                string label = managedLabels[k];
-                bool isEnabled = !rule.IsLabelDisabled(entry.guid, label);
-                states.Add(new AddressComposerLabelState(label, isEnabled, current.Contains(label), true));
-            }
-
-            List<string> added = rule.GetAddedLabels(entry.guid);
-            for (int k = 0; k < added.Count; k++) {
-                string label = added[k];
-                if (managedLabels.Contains(label)) continue;
-                states.Add(new AddressComposerLabelState(label, true, current.Contains(label), true));
-            }
-
-            var outside = new List<string>();
-            foreach (string label in current) {
-                if (!managedLabels.Contains(label) && !added.Contains(label)) outside.Add(label);
-            }
-
-            outside.Sort(StringComparer.Ordinal);
-            for (int k = 0; k < outside.Count; k++) {
-                states.Add(new AddressComposerLabelState(outside[k], false, true, false));
+            var states = new List<AddressComposerLabelState>(names.Count);
+            foreach (string label in names) {
+                bool isCurrentlyOn = current.Contains(label);
+                bool isEnabled = rule.IsLabelAdded(entry.guid, label) || (isCurrentlyOn && !rule.IsLabelRemoved(entry.guid, label));
+                states.Add(new AddressComposerLabelState(label, isEnabled, isCurrentlyOn));
             }
 
             return states;
@@ -303,6 +278,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 레이블 기본값을 현재 레이블로
+ *
+ * # 변경
+ * - _BuildLabelStates: 목표 = 현재 레이블 + 엔트리 추가 - 엔트리 제거. 그룹 레이블 목록 · 목록 밖 제거를 지웠다.
+ * - CollectCurrentLabels 를 지웠다 (새 규칙 시작 레이블 · Use current 가 없어졌다).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 엔트리 추가 레이블을 목표 레이블에 반영
  *
