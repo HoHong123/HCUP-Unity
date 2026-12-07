@@ -9,6 +9,7 @@
  *
  * 주의사항 ::
  * + 선택하지 않은 그룹은 현재 주소로 충돌 검사에만 들어갑니다.
+ * + 제외 엔트리 (Preview 토글을 끈 엔트리) 는 계획 행으로 보이지만 바뀌지 않습니다. 충돌 검사에는 현재 주소로만 들어갑니다.
  * + 이번 계획 행이 끼지 않은 기존 충돌은 보고하지 않습니다. 다른 그룹의 Apply 를 막지 않기 위해서입니다.
  * + 폴더 엔트리 하위 주소는 Addressables 와 같은 식(폴더 주소 + 폴더 기준 상대 경로)으로 계산합니다.
  * =========================================================
@@ -149,13 +150,14 @@ namespace HUtil.Editor.Addressables {
 
                 AddressComposerIssueType issues = _FindRowIssues(path, isFolder, newAddress, representativeLabel);
                 List<AddressComposerLabelState> labels = _BuildLabelStates(entry, rule, managedLabels);
+                bool isExcluded = rule.IsEntryExcluded(entry.guid);
 
-                string finalAddress = newAddress ?? entry.address;
+                string finalAddress = isExcluded ? entry.address : newAddress ?? entry.address;
                 List<DerivedAddress> derived = _CollectDerived(entry, finalAddress);
 
                 var row = new AddressComposerEntryRow(
                     group.Guid, group.Name, entry.guid, path, isFolder,
-                    entry.address, newAddress, derived.Count, labels, issues);
+                    entry.address, newAddress, derived.Count, labels, issues, isExcluded);
                 plan.AddRow(row);
 
                 var addresses = new List<string> { finalAddress };
@@ -166,7 +168,8 @@ namespace HUtil.Editor.Addressables {
                     _Register(owners, derived[d].Address, derived[d].AssetPath);
                 }
 
-                planned.Add(new RowAddresses(row, addresses));
+                // 제외 행은 이번 계획이 바꾸는 주소가 아니다. 다른 행과의 충돌 검사에만 현재 주소로 들어간다.
+                if (!isExcluded) planned.Add(new RowAddresses(row, addresses));
             }
 
         }
@@ -293,6 +296,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
+ *
+ * # 변경
+ * - 규칙의 제외 엔트리는 행에 isExcluded 로 표시하고, 최종 주소를 현재 주소로 둔다.
+ * - 제외 행의 주소는 owners 에만 등록하고 planned 에는 넣지 않는다. 제외 행끼리의 기존 충돌로 다른 그룹 Apply 가 막히지 않게 한다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 그룹 전체를 한 번에 바꾸므로 같은 그룹 안에서 특정 파일만 바꾸거나 다른 레이블을 둘 수 없다. Preview 맨 앞에 파일마다 토글을 넣어 정할 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
