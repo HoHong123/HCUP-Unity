@@ -6,6 +6,7 @@
  * 특징 / 지원기능 ::
  * + 주소: 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지 + 구분 문자 + 확장자 제거. File Name Only 면 파일 이름만.
  * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끌 수 있습니다.
+ * + 제외 엔트리: Preview 토글로 끈 엔트리는 Apply 가 주소 · 레이블을 건드리지 않습니다. 엔트리 GUID 로 저장합니다.
  *
  * 주의사항 ::
  * + Skip 1 = 'Assets/' 만 버림. 파일 이름(마지막 마디)까지 지울 만큼 큰 값은 무시합니다.
@@ -55,6 +56,8 @@ namespace HUtil.Editor.Addressables {
         List<string> groupLabels = new();
         [SerializeField]
         List<AddressComposerLabelException> labelExceptions = new();
+        [SerializeField]
+        List<string> excludedEntryGuids = new();
         #endregion
 
         #region Properties
@@ -102,6 +105,18 @@ namespace HUtil.Editor.Addressables {
         }
         #endregion
 
+        #region Public - Entries
+        /// <summary> Preview 토글로 끈 엔트리면 true. Apply 가 이 엔트리의 주소 · 레이블을 바꾸지 않는다. </summary>
+        public bool IsEntryExcluded(string entryGuid) => excludedEntryGuids.Contains(entryGuid);
+
+        public void ExcludeEntry(string entryGuid) {
+            if (IsEntryExcluded(entryGuid)) return;
+            excludedEntryGuids.Add(entryGuid);
+        }
+
+        public void IncludeEntry(string entryGuid) => excludedEntryGuids.Remove(entryGuid);
+        #endregion
+
         #region Private
         static void _AddManaged(List<string> managed, string label) {
             if (string.IsNullOrWhiteSpace(label)) return;
@@ -127,6 +142,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
+ *
+ * # 변경
+ * - 제외 엔트리 목록 excludedEntryGuids 와 IsEntryExcluded · ExcludeEntry · IncludeEntry 를 추가했다.
+ * - 레이블 예외처럼 엔트리 GUID 로 저장해 주소 · 경로가 바뀌어도 같은 엔트리를 가리킨다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 그룹 전체를 한 번에 바꾸므로 같은 그룹 안에서 특정 파일만 바꾸거나 다른 레이블을 둘 수 없다. Preview 맨 앞에 파일마다 토글을 넣어 정할 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
