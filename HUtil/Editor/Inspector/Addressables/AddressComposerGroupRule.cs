@@ -5,7 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 주소: 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지 + 구분 문자 + 확장자 제거. File Name Only 면 파일 이름만.
- * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끌 수 있습니다.
+ * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끄거나 그룹 밖 레이블을 더할 수 있습니다.
  * + 제외 엔트리: Preview 토글로 끈 엔트리는 Apply 가 주소 · 레이블을 건드리지 않습니다. 엔트리 GUID 로 저장합니다.
  *
  * 주의사항 ::
@@ -57,6 +57,8 @@ namespace HUtil.Editor.Addressables {
         [SerializeField]
         List<AddressComposerLabelException> labelExceptions = new();
         [SerializeField]
+        List<AddressComposerLabelException> labelAdditions = new();
+        [SerializeField]
         List<string> excludedEntryGuids = new();
         #endregion
 
@@ -91,7 +93,42 @@ namespace HUtil.Editor.Addressables {
             return managed;
         }
 
-        public bool IsLabelDisabled(string entryGuid, string label) => _IndexOfException(entryGuid, label) != NOT_FOUND;
+        public bool IsLabelDisabled(string entryGuid, string label) => _IndexOf(labelExceptions, entryGuid, label) != NOT_FOUND;
+
+        public bool IsLabelAdded(string entryGuid, string label) => _IndexOf(labelAdditions, entryGuid, label) != NOT_FOUND;
+
+        /// <summary> 이 엔트리에만 더한 레이블 (그룹 레이블 밖). </summary>
+        public List<string> GetAddedLabels(string entryGuid) {
+            var added = new List<string>();
+            for (int k = 0; k < labelAdditions.Count; k++) {
+                if (string.Equals(labelAdditions[k].EntryGuid, entryGuid, StringComparison.Ordinal)) added.Add(labelAdditions[k].Label);
+            }
+
+            return added;
+        }
+
+        /// <summary> 엔트리의 목표 레이블에 넣는다. 그룹 레이블이면 엔트리 예외를 풀고, 아니면 엔트리 추가 레이블로 기록한다. </summary>
+        public void AddEntryLabel(string entryGuid, string label) {
+            if (GetManagedLabels().Contains(label)) {
+                EnableLabel(entryGuid, label);
+                return;
+            }
+
+            if (IsLabelAdded(entryGuid, label)) return;
+            labelAdditions.Add(new AddressComposerLabelException(entryGuid, label));
+        }
+
+        /// <summary> 엔트리의 목표 레이블에서 뺀다. 그룹 레이블이면 엔트리 예외로, 아니면 엔트리 추가 레이블을 지운다. </summary>
+        public void RemoveEntryLabel(string entryGuid, string label) {
+            if (GetManagedLabels().Contains(label)) {
+                DisableLabel(entryGuid, label);
+                return;
+            }
+
+            int index = _IndexOf(labelAdditions, entryGuid, label);
+            if (index == NOT_FOUND) return;
+            labelAdditions.RemoveAt(index);
+        }
 
         public void DisableLabel(string entryGuid, string label) {
             if (IsLabelDisabled(entryGuid, label)) return;
@@ -99,7 +136,7 @@ namespace HUtil.Editor.Addressables {
         }
 
         public void EnableLabel(string entryGuid, string label) {
-            int index = _IndexOfException(entryGuid, label);
+            int index = _IndexOf(labelExceptions, entryGuid, label);
             if (index == NOT_FOUND) return;
             labelExceptions.RemoveAt(index);
         }
@@ -127,9 +164,9 @@ namespace HUtil.Editor.Addressables {
             managed.Add(trimmed);
         }
 
-        int _IndexOfException(string entryGuid, string label) {
-            for (int k = 0; k < labelExceptions.Count; k++) {
-                if (labelExceptions[k].Matches(entryGuid, label)) return k;
+        static int _IndexOf(List<AddressComposerLabelException> list, string entryGuid, string label) {
+            for (int k = 0; k < list.Count; k++) {
+                if (list[k].Matches(entryGuid, label)) return k;
             }
 
             return NOT_FOUND;
@@ -142,6 +179,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 레이블 드롭다운용 엔트리 추가 레이블
+ *
+ * # 변경
+ * - 엔트리 추가 레이블 목록 labelAdditions 와 IsLabelAdded · GetAddedLabels · AddEntryLabel · RemoveEntryLabel 을 추가했다.
+ * - AddEntryLabel · RemoveEntryLabel 은 그룹 레이블이면 엔트리 예외를, 아니면 추가 레이블을 고친다. _IndexOfException 을 목록을 받는 _IndexOf 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): Preview 고정 머리줄과 전체 선택 토글, 탐색기식 행 선택 (Shift · Ctrl · 방향키 · Ctrl+A · Esc), Space 로 선택 행 Apply 토글 통일, Labels 칸을 드롭다운으로, Current Labels 열 추가. 같은 그룹 안에서 파일마다 다른 레이블을 두기 위해서다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
  *
