@@ -4,7 +4,7 @@
  * Address Composer 계획을 Addressables 설정에 반영합니다. 에디터 전용입니다.
  *
  * 특징 / 지원기능 ::
- * + 바뀌는 주소와 상태가 다른 레이블만 씁니다.
+ * + 바뀌는 주소와 상태가 다른 레이블만 씁니다. 제외 행은 건너뜁니다.
  * + 이벤트는 마지막에 BatchModification 1회만 보냅니다.
  *
  * 주의사항 ::
@@ -42,6 +42,7 @@ namespace HUtil.Editor.Addressables {
             IReadOnlyList<AddressComposerEntryRow> rows = plan.Rows;
             for (int k = 0; k < rows.Count; k++) {
                 AddressComposerEntryRow row = rows[k];
+                if (row.IsExcluded) continue;
                 if (!row.HasAddressChange && !row.HasLabelChange) continue;
 
                 AddressableAssetEntry entry = settings.FindAssetEntry(row.EntryGuid);
@@ -89,6 +90,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
+ *
+ * # 변경
+ * - 제외 행을 건너뛴다. 행의 변경 판정도 제외면 0 이지만 레이블 상태를 하나씩 쓰는 경로가 있어 여기서도 막는다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 그룹 전체를 한 번에 바꾸므로 같은 그룹 안에서 특정 파일만 바꾸거나 다른 레이블을 둘 수 없다. Preview 맨 앞에 파일마다 토글을 넣어 정할 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
