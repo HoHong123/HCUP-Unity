@@ -20,14 +20,14 @@
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressComposerWindow.cs` | 1450 | 메뉴 `HCUP/Addressables/Address Composer` |
-| `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
-| `Inspector/Addressables/AddressComposerGroupRule.cs` | 242 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블, 제외 엔트리, 엔트리 추가 레이블) |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 1394 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerSettingsSO.cs` | 108 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
+| `Inspector/Addressables/AddressComposerGroupRule.cs` | 219 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, Prefix Label, 엔트리별 레이블 추가 · 제거, 제외 엔트리) |
 | `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
 | `Inspector/Addressables/AddressComposerNaming.cs` | 162 | 주소 계산, 접두 검사, 구분 문자 검증 (순수 함수) |
-| `Inspector/Addressables/AddressComposerPlanner.cs` | 378 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
+| `Inspector/Addressables/AddressComposerPlanner.cs` | 363 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
 | `Inspector/Addressables/AddressComposerRowSelection.cs` | 180 | Preview 행 선택 규칙 (클릭 · Shift · Ctrl · 방향키 · 전체 · 해제) |
-| `Inspector/Addressables/AddressComposerLabelPopup.cs` | 99 | Labels 칸 드롭다운 (레이블 체크 목록) |
+| `Inspector/Addressables/AddressComposerLabelPopup.cs` | 115 | Labels 칸 드롭다운 (레이블 체크 목록) |
 | `Inspector/Addressables/AddressComposerApplier.cs` | 124 | 계획 반영 |
 | `Inspector/Addressables/AddressComposerPlan.cs` 외 6개 | 34~111 | 계획 데이터 (`EntryRow`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`), 그룹 정렬 `GroupSortType` |
 | `Util/EditorAssetFinder.cs` | 56 | `FindFirst<T>(logTag)` |
@@ -48,12 +48,12 @@
 2. **1. Groups** 에서 그룹 이름을 클릭한다. 규칙이 만들어지고(엔트리에 지금 붙은 레이블이 체크된 상태) Apply 대상에 들어간다. 체크를 풀면 대상에서 빠진다. 목록은 접고 정렬(Order / Name / Checked / HasRule)할 수 있다. 읽기 전용 그룹은 클릭해도 규칙이 생기지 않는다.
 3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. Address 섹션의 Example 줄이 결과를 바로 보인다.
    - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. 순서는 Skip, Separator, File Name Only, Strip Extension. File Name Only 를 켜면 Skip · Separator 는 쓰지 않아 비활성이 된다. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
-   - **Labels**: Group Labels 버튼을 누르면 레이블 선택 창이 열린다. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 지워진 레이블은 빨강 (missing) 으로 보이고 창에서 체크를 풀어 정리한다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
+   - **Labels**: 그룹 레이블 목록은 없다. 레이블은 기본이 각 파일의 현재 레이블이라 Apply 해도 바뀌지 않는다. Prefix Label 은 파일 이름 접두 검사만 한다 (경고, 레이블을 붙이지 않음). 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
 4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다. 각 행 맨 앞 토글을 끄면 그 파일은 Apply 에서 빠진다 (주소 · 레이블 유지). 끈 상태는 설정 에셋에 저장되어 다음 Apply 에서도 빠지고, Changes only 가 켜져 있어도 보인다.
    - 열 이름 줄은 스크롤 밖에 고정된다. 툴바 **Select All** 은 보이는 행 전체 선택 (모두 선택이면 눌린 모양, 다시 누르면 해제).
    - 행 선택은 윈도우 탐색기와 같다: 클릭 (선택된 행을 다시 누르면 그 행만 해제), Shift+클릭 범위, Ctrl+클릭 개별, 방향키 · Shift+방향키, Ctrl+A, Esc. 빈 곳 클릭 · 다른 컨트롤로 포커스 이동 · Preview 밖 클릭 · 창 포커스 잃음은 선택을 푼다. 자산 이름 Ping 은 더블클릭.
    - Space: 선택 행 중 하나라도 꺼져 있으면 모두 켜고, 모두 켜져 있으면 모두 끈다.
-   - **Current Labels** 는 지금 레이블, **Labels** 는 Apply 뒤 레이블이다 (`+` 초록 추가, `-` 빨강 제거). Labels 칸을 누르면 레이블 선택 창이 열린다. 그룹 레이블 밖 레이블도 그 파일에만 붙일 수 있다.
+   - **Current Labels** 는 지금 레이블, **Labels** 는 Apply 뒤 레이블이다 (`+` 초록 추가, `-` 빨강 제거). 처음에는 둘이 같다. Labels 칸을 누르면 레이블 선택 창이 열리고, 선택된 행에서 열면 보이는 선택 행 모두에 적용된다 (일부에만 있는 레이블은 혼합 표시).
 5. 창 맨 아래 **Apply** 를 누르고 확인 대화상자에서 Apply 한다. 결과는 Apply 위 로그에 쌓인다. Undo 되지 않으니 먼저 커밋한다.
 
 ### 이름 규칙
@@ -192,6 +192,12 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-12-07 :: Address Composer 레이블 기본값을 현재 레이블로, Group Labels 제거
+
+- 이전: 그룹 레이블 목록이 그룹 전 파일의 목표였다. 새 규칙은 그룹 레이블 합집합으로 시작해, 아무것도 안 고쳐도 파일마다 다른 레이블이 모두에 더해지는 변경이 잡혔다 (Voice 그룹 60행에서 180건). 목록을 고치면 모든 행에 바로 퍼졌다.
+- 현재: 목표 = 현재 레이블 + 파일별 추가 - 파일별 제거. 그룹 레이블 목록 · Use current 를 지웠다. 여러 파일은 행을 선택하고 그중 한 행의 Labels 드롭다운에서 고친다. 기존 `labelExceptions` 는 `labelRemovals` 로 읽는다 (`FormerlySerializedAs`).
+- 주의: 기존 설정 에셋은 다음 저장 때 새 형식으로 다시 쓰인다 (`groupLabels` 가 빠짐).
 
 ### 2026-12-07 :: Address Composer Rule 패널 필드 순서, Group Labels 드롭다운
 
