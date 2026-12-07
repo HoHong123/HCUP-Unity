@@ -239,3 +239,18 @@ public bool IsValid(TKey key, TAsset asset) {
 - 이전: provider 가 `releasableLoaders` 목록을 들고, `Save` 거부 시 `_ReleaseAssetLoaders(key)` 로 **모든** releasable 로더의 해당 key 핸들을 해제했다. Resources + Addressable 을 함께 등록해 같은 key 를 공유하면 캐시가 아직 붙잡고 있는 쪽의 핸들까지 지울 수 있었다. 같은 `LoadMode` 로더 중복 등록은 경고 없이 덮어썼다.
 - 현재: 캐시 등록 이전 해제는 `_ReleaseLoaderHandle`(그 요청의 로더 하나), 캐시 제거 시점 해제는 `_ReleaseTrackedLoader`(그 key 를 로드한 로더 하나)로 나뉜다. 중복 등록은 경고를 남긴다.
 - 같은 날 `_SaveStoreAsync` 가 `_SaveStoreOrReleaseSourceAsync` 로 바뀌어 store 저장 실패 시 로더 핸들을 되돌린다. 폐기 후 진입 가드도 이날 들어왔다.
+
+## AssetReference 확장 (2026-12-07)
+
+`Runtime/Provider/AssetReferenceSourceExtensions.cs`. Addressables `AssetReference` 를 그대로 넘겨 로드 · 조회 · 반납한다.
+
+| 함수 | 대상 | 키 · 모드 |
+|---|---|---|
+| `GetAsync(owner, reference, fetchMode)` · `TryGet(reference, out asset)` · `Release(owner, reference)` | `IAssetSource<string, TAsset>` (Component 소유자) | 키 = `ToAssetKey()`, 모드 = Addressable |
+| `GetAsync(reference, fetchMode)` · `TryGet(reference, out asset)` · `Release(reference)` | `ICSharpAssetLeash<string, TAsset>` (순수 C# 소유자) | 같음 |
+| `ToAssetKey()` | `AssetReference` | `RuntimeKey` 문자열 (GUID 또는 `GUID[하위 이름]`). 비어 있으면 빈 문자열이라 로더가 null 을 돌려준다 |
+
+- HResource 본체는 바뀌지 않았다. `AddressableAssetLoader` 가 키를 그대로 `Addressables.LoadAssetAsync` 에 넘기고, 카탈로그에 GUID 키가 있어 그대로 로드된다.
+- `AssetReference.LoadAssetAsync` 는 쓰지 않는다. 인스턴스마다 핸들을 들어 HResource 추적 밖에서 로드되고, 두 번 부르면 오류 로그만 남긴다.
+- 같은 에셋을 주소 키와 GUID 키로 각각 부르면 서로 다른 key 로 점유된다.
+- Owner Watcher 는 GUID 키를 에셋 이름으로 보이고 툴팁에 키 · 경로를 둔다. 검색은 경로로도 된다.
