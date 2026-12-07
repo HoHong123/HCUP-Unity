@@ -4,7 +4,7 @@
  * 미리보기 행 하나의 레이블 하나에 대한 현재 상태와 Apply 후 상태입니다.
  *
  * 주의사항 ::
- * + IsInRule 이 false 면 규칙 목록에 없는 레이블입니다. Apply 때 엔트리에서 빠집니다.
+ * + IsInRule 이 false 면 규칙 목록에도 엔트리 추가 레이블에도 없는 레이블입니다. Apply 때 엔트리에서 빠집니다.
  * =========================================================
  */
 #endif
@@ -18,7 +18,7 @@ namespace HUtil.Editor.Addressables {
         public bool IsEnabled { get; }
         /// <summary> 지금 엔트리에 붙어 있는가. </summary>
         public bool IsCurrentlyOn { get; }
-        /// <summary> 규칙의 레이블 목록(대표 레이블 포함)에 있는가. 없으면 Apply 때 제거 대상이다. </summary>
+        /// <summary> 규칙의 레이블 목록(대표 레이블 포함) 또는 엔트리 추가 레이블에 있는가. 없으면 Apply 때 제거 대상이다. </summary>
         public bool IsInRule { get; }
         public bool HasChange => IsEnabled != IsCurrentlyOn;
         #endregion
@@ -38,6 +38,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 엔트리 추가 레이블 반영
+ *
+ * # 변경
+ * - IsInRule 설명에 엔트리 추가 레이블을 넣었다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): Preview 고정 머리줄과 전체 선택 토글, 탐색기식 행 선택 (Shift · Ctrl · 방향키 · Ctrl+A · Esc), Space 로 선택 행 Apply 토글 통일, Labels 칸을 드롭다운으로, Current Labels 열 추가. 같은 그룹 안에서 파일마다 다른 레이블을 두기 위해서다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 규칙 밖 레이블 표시
  *
