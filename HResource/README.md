@@ -16,7 +16,7 @@
 | ---------------------------------------------- | --- | -------------------------------------------- |
 | Load - 로더 3종 + 중복 요청 병합 게이트                    | 8   | [docs/Load.md](docs/Load.md)                 |
 | Cache - 메모리 캐시 + owner별 점유 집합 + 에디터 진단         | 10  | [docs/Cache.md](docs/Cache.md)               |
-| Provider - 진입점 + 팩토리 (+ Store·Validation·Data) | 3+6 | [docs/Provider.md](docs/Provider.md)         |
+| Provider - 진입점 + 팩토리 + AssetReference 확장 (+ Store·Validation·Data) | 4+6 | [docs/Provider.md](docs/Provider.md)         |
 | Subscription - `AssetOwnerId` 발급·해제, leash     | 5   | [docs/Subscription.md](docs/Subscription.md) |
 
 ---
