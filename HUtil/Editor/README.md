@@ -20,7 +20,7 @@
 
 | 파일 | 행수 | 진입 |
 |---|---|---|
-| `Inspector/Addressables/AddressComposerWindow.cs` | 1395 | 메뉴 `HCUP/Addressables/Address Composer` |
+| `Inspector/Addressables/AddressComposerWindow.cs` | 1450 | 메뉴 `HCUP/Addressables/Address Composer` |
 | `Inspector/Addressables/AddressComposerSettingsSO.cs` | 90 | 그룹 규칙 목록 (프로젝트 설정 에셋) |
 | `Inspector/Addressables/AddressComposerGroupRule.cs` | 242 | 그룹 하나의 규칙 (Skip, File Name Only, 구분 문자, 레이블, 제외 엔트리, 엔트리 추가 레이블) |
 | `Inspector/Addressables/AddressComposerLabelException.cs` | 61 | 엔트리 GUID + 끈 레이블 |
@@ -47,8 +47,8 @@
 1. 메뉴 `HCUP/Addressables/Address Composer` 를 연다. 처음이면 **Create Settings Asset...** 으로 설정 에셋을 만든다 (프로젝트당 1개).
 2. **1. Groups** 에서 그룹 이름을 클릭한다. 규칙이 만들어지고(엔트리에 지금 붙은 레이블이 체크된 상태) Apply 대상에 들어간다. 체크를 풀면 대상에서 빠진다. 목록은 접고 정렬(Order / Name / Checked / HasRule)할 수 있다. 읽기 전용 그룹은 클릭해도 규칙이 생기지 않는다.
 3. **2. Rule** (고정 높이, 제목에 그룹 이름) 에서 섹션별로 고친다. Address 섹션의 Example 줄이 결과를 바로 보인다.
-   - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. File Name Only, Separator, Strip Extension. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
-   - **Labels**: 프로젝트 레이블 토글. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
+   - **Address**: Skip = 경로 앞에서 버릴 마디 수 (1 = `Assets/`). 파일 이름을 넘는 값은 무시한다. 순서는 Skip, Separator, File Name Only, Strip Extension. File Name Only 를 켜면 Skip · Separator 는 쓰지 않아 비활성이 된다. Example 의 Cut 줄이 버려지는 앞부분을 보인다.
+   - **Labels**: Group Labels 버튼을 누르면 레이블 선택 창이 열린다. 체크한 레이블이 엔트리 레이블이 되고 체크 안 된 레이블은 빠진다. 지워진 레이블은 빨강 (missing) 으로 보이고 창에서 체크를 풀어 정리한다. 새 레이블은 Addressables Groups 창에서 만든다. Prefix Label 은 파일 이름 접두 검사(경고만).
 4. **3. Preview** 에서 바뀌는 행을 확인한다 (Changes only 기본 켬. Rule 패널과 Preview 사이 손잡이를 위로 끌면 Preview 가 커지고, Preview 는 Footer 위까지 채운다). 빨간 행(collision, missing asset)이 있으면 Apply 가 막힌다. `-이름` 레이블은 Apply 때 빠진다. 각 행 맨 앞 토글을 끄면 그 파일은 Apply 에서 빠진다 (주소 · 레이블 유지). 끈 상태는 설정 에셋에 저장되어 다음 Apply 에서도 빠지고, Changes only 가 켜져 있어도 보인다.
    - 열 이름 줄은 스크롤 밖에 고정된다. 맨 앞 토글은 보이는 행 전체 선택 (일부면 혼합 표시).
    - 행 선택은 윈도우 탐색기와 같다: 클릭 (선택된 행을 다시 누르면 그 행만 해제), Shift+클릭 범위, Ctrl+클릭 개별, 방향키 · Shift+방향키, Ctrl+A, Esc. 빈 곳 클릭 · 다른 컨트롤로 포커스 이동 · Preview 밖 클릭 · 창 포커스 잃음은 선택을 푼다. 자산 이름 Ping 은 더블클릭.
@@ -192,6 +192,11 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-12-07 :: Address Composer Rule 패널 필드 순서, Group Labels 드롭다운
+
+- 이전: Skip, File Name Only, Separator, Strip Extension 순이었고 File Name Only 를 켜도 Skip · Separator 가 편집됐다. Group Labels 는 접기 + 3열 토글이었다.
+- 현재: Skip, Separator, File Name Only, Strip Extension 순. File Name Only 면 Skip · Separator 비활성. Group Labels 는 버튼 + 레이블 선택 창 (`AddressComposerLabelPopup`).
 
 ### 2026-12-07 :: Address Composer Preview 고정 머리줄, 탐색기식 행 선택, 레이블 드롭다운
 
