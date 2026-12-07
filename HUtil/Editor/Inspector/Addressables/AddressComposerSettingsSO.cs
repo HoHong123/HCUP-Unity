@@ -59,11 +59,11 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Public - Mutation
-        /// <summary> 그룹 규칙을 돌려준다. 없으면 기본값 + 시작 레이블로 만들어 추가한다. 호출자가 Undo 기록과 SetDirty 를 맡는다. </summary>
-        public AddressComposerGroupRule GetOrAddRule(string groupGuid, IEnumerable<string> initialLabels) {
+        /// <summary> 그룹 규칙을 돌려준다. 없으면 기본값으로 만들어 추가한다. 호출자가 Undo 기록과 SetDirty 를 맡는다. </summary>
+        public AddressComposerGroupRule GetOrAddRule(string groupGuid) {
             if (TryGetRule(groupGuid, out AddressComposerGroupRule found)) return found;
 
-            var created = new AddressComposerGroupRule(groupGuid, initialLabels);
+            var created = new AddressComposerGroupRule(groupGuid);
             groupRules.Add(created);
             return created;
         }
@@ -75,6 +75,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 규칙 생성 시 시작 레이블 제거
+ *
+ * # 변경
+ * - GetOrAddRule 이 시작 레이블을 받지 않는다. 그룹 레이블 목록이 없어졌다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 규칙 생성 시 시작 레이블
  *
