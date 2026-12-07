@@ -5,7 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 엔트리 행, 주소 충돌, 규칙 오류를 담습니다.
- * + Apply 가능 여부: 규칙 오류 0, 차단 행 0, 바뀌는 것이 하나 이상.
+ * + Apply 가능 여부: 규칙 오류 0, 차단 행 0, 바뀌는 것이 하나 이상. 제외 행은 바뀌는 것 · 차단에 세지 않습니다.
  *
  * 주의사항 ::
  * + 만든 순간의 스냅샷입니다. Apply 직전에 다시 만들어야 합니다.
@@ -34,6 +34,7 @@ namespace HUtil.Editor.Addressables {
         public int LabelChangeCount => _SumRows(row => row.LabelChangeCount);
         public int BlockingCount => ruleErrors.Count + _CountRows(row => row.IsBlocking);
         public int WarningCount => _CountRows(row => row.HasWarning);
+        public int ExcludedCount => _CountRows(row => row.IsExcluded);
         public bool HasChanges => AddressChangeCount + LabelChangeCount > 0;
         public bool CanApply => BlockingCount == 0 && HasChanges;
         #endregion
@@ -82,6 +83,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
+ *
+ * # 변경
+ * - ExcludedCount (제외 행 수) 를 추가했다. 요약 줄에 쓴다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 그룹 전체를 한 번에 바꾸므로 같은 그룹 안에서 특정 파일만 바꾸거나 다른 레이블을 둘 수 없다. Preview 맨 앞에 파일마다 토글을 넣어 정할 수 있게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
