@@ -46,7 +46,7 @@ namespace HUtil.Editor.Addressables {
             "2. Rule 에서 주소 · 레이블 규칙을 고칩니다. Address 섹션의 예시 줄로 결과를 바로 봅니다.\n" +
             "3. Preview 에서 바뀌는 행을 확인합니다. 빨간 행(collision, missing asset)이 있으면 Apply 가 막힙니다.\n" +
             "   맨 앞 토글을 끄면 그 파일은 Apply 에서 빠집니다 (주소 · 레이블 유지, 설정에 저장).\n" +
-            "   행을 클릭해 선택합니다 (Shift 범위 · Ctrl 개별 · Ctrl+A 전체 · 방향키 · Esc 해제). Space 는 선택 행의 토글을 한 번에 바꿉니다.\n" +
+            "   행을 클릭해 선택합니다 (Shift 범위 · Ctrl 개별 · Ctrl+A 또는 Select All 전체 · 방향키 · Esc 해제). Space 는 선택 행의 토글을 한 번에 바꿉니다.\n" +
             "   Labels 칸을 누르면 레이블 선택 창이 열립니다. 그룹 레이블 밖 레이블도 이 파일에만 붙일 수 있습니다.\n" +
             "4. 아래 Apply 를 누릅니다. Addressables 설정은 Undo 되지 않으니 먼저 커밋하세요.";
         const string ADDRESS_CAPTION =
@@ -82,7 +82,7 @@ namespace HUtil.Editor.Addressables {
         const string LABEL_ADD_COLOR = "#7CDB7C";
         const string LABEL_REMOVE_COLOR = "#FF7A7A";
         const string SELECT_ALL_COMMAND = "SelectAll";
-        const string TOGGLE_MIXED_STYLE_NAME = "ToggleMixed";
+        const string SELECT_ALL_TOOLTIP = "Select every visible row. Click again to clear. Space toggles Apply of the selected rows.";
         const string NOTHING_TO_CHANGE_TEXT = "Nothing to change. Turn off Changes only to see every row.";
         const string ARROW = "  →  ";
         const string LOG_TIME_FORMAT = "HH:mm:ss";
@@ -105,6 +105,7 @@ namespace HUtil.Editor.Addressables {
         const float ISSUE_COLUMN_WIDTH = 150f;
         const float REFRESH_BUTTON_WIDTH = 64f;
         const float CHANGES_ONLY_WIDTH = 100f;
+        const float SELECT_ALL_WIDTH = 72f;
         const float CLEAR_BUTTON_WIDTH = 48f;
         const float MIN_TOP_PANE_HEIGHT = 160f;
         const float MIN_PREVIEW_HEIGHT = 120f;
@@ -177,7 +178,6 @@ namespace HUtil.Editor.Addressables {
         bool isLabelPopupOpen;
         GUIStyle headerStyle;
         GUIStyle labelButtonStyle;
-        GUIStyle toggleMixedStyle;
         #endregion
 
         #region Menu
@@ -702,10 +702,13 @@ namespace HUtil.Editor.Addressables {
                 showChangesOnly = GUILayout.Toggle(showChangesOnly, new GUIContent("Changes only", "Hide rows that stay the same"), EditorStyles.toolbarButton, GUILayout.Width(CHANGES_ONLY_WIDTH));
                 if (EditorGUI.EndChangeCheck()) previewScroll = Vector2.zero;
 
+                _DrawSelectAllButton();
+
                 previewFilter = EditorGUILayout.TextField(previewFilter, EditorStyles.toolbarSearchField);
                 if (GUILayout.Button("Refresh", EditorStyles.toolbarButton, GUILayout.Width(REFRESH_BUTTON_WIDTH))) isPlanDirty = true;
             }
 
+            Rect toolbarRect = GUILayoutUtility.GetLastRect();
             Rect headerRect = _DrawFixedHeader();
             if (Event.current.type == EventType.Repaint) _MeasurePreviewTop();
 
@@ -716,7 +719,7 @@ namespace HUtil.Editor.Addressables {
 
             Rect scrollRect = GUILayoutUtility.GetLastRect();
             _HandlePreviewBackgroundClick(scrollRect);
-            if (Event.current.type == EventType.Repaint) _RecordPreviewArea(headerRect, scrollRect);
+            if (Event.current.type == EventType.Repaint) _RecordPreviewArea(toolbarRect, scrollRect);
         }
 
         /// <summary>
@@ -741,7 +744,8 @@ namespace HUtil.Editor.Addressables {
                 EditorStyles.miniLabel);
 
             using (new EditorGUILayout.HorizontalScope(_HeaderStyle)) {
-                _DrawSelectAllToggle();
+                // 행의 Apply 토글과 열을 맞추려고 같은 스타일 · 폭의 빈 자리를 둔다.
+                GUILayoutUtility.GetRect(GUIContent.none, GUI.skin.toggle, GUILayout.Width(TOGGLE_WIDTH));
                 GUILayout.Label("Asset", EditorStyles.boldLabel, GUILayout.Width(ASSET_COLUMN_WIDTH));
                 GUILayout.Label("Current", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
                 GUILayout.Label("New", EditorStyles.boldLabel, GUILayout.MinWidth(ADDRESS_COLUMN_MIN_WIDTH), GUILayout.ExpandWidth(true));
@@ -1128,14 +1132,10 @@ namespace HUtil.Editor.Addressables {
 
         void _FocusPreview() => GUIUtility.keyboardControl = previewControlId;
 
-        /// <summary> 머리줄 맨 앞 토글. 보이는 행이 모두 선택이면 켜짐, 일부면 혼합 표시. 누르면 전체 선택 또는 전체 해제. </summary>
-        void _DrawSelectAllToggle() {
+        /// <summary> 툴바 Select All. 보이는 행이 모두 선택이면 눌린 모양이고, 누르면 전체 해제. 아니면 전체 선택. </summary>
+        void _DrawSelectAllButton() {
             bool isAllSelected = rowSelection.AreAllSelected(visibleGuids);
-            bool isMixed = !isAllSelected && rowSelection.Count > 0;
-            GUIStyle style = isMixed ? _ToggleMixedStyle : EditorStyles.toggle;
-
-            bool next = GUILayout.Toggle(isAllSelected, new GUIContent(string.Empty, "Select every visible row"), style, GUILayout.Width(TOGGLE_WIDTH));
-            // 누르면 반환값이 바뀐다. 혼합 상태는 값이 false 라 누르면 전체 선택이 된다.
+            bool next = GUILayout.Toggle(isAllSelected, new GUIContent("Select All", SELECT_ALL_TOOLTIP), EditorStyles.toolbarButton, GUILayout.Width(SELECT_ALL_WIDTH));
             if (next == isAllSelected) return;
 
             if (isAllSelected) rowSelection.Clear();
@@ -1143,21 +1143,9 @@ namespace HUtil.Editor.Addressables {
             _FocusPreview();
         }
 
-        // EditorStyles.toggleMixed 는 internal 이라 에디터 스킨의 같은 이름 스타일을 쓴다. 없으면 보통 토글로 그린다.
-        GUIStyle _ToggleMixedStyle {
-            get {
-                if (toggleMixedStyle != null) return toggleMixedStyle;
-
-                GUIStyle found = GUI.skin.FindStyle(TOGGLE_MIXED_STYLE_NAME);
-                toggleMixedStyle = found != null ? found : EditorStyles.toggle;
-                return toggleMixedStyle;
-            }
-        }
-
-        void _RecordPreviewArea(Rect headerRect, Rect scrollRect) {
-            Rect area = headerRect.width > 0f
-                ? Rect.MinMaxRect(Mathf.Min(headerRect.xMin, scrollRect.xMin), headerRect.yMin, Mathf.Max(headerRect.xMax, scrollRect.xMax), scrollRect.yMax)
-                : scrollRect;
+        // Preview 영역 = 툴바부터 스크롤 끝까지. 툴바 버튼 (Select All 등) 을 눌러도 "Preview 밖 클릭" 으로 선택이 풀리지 않게 한다.
+        void _RecordPreviewArea(Rect toolbarRect, Rect scrollRect) {
+            Rect area = Rect.MinMaxRect(Mathf.Min(toolbarRect.xMin, scrollRect.xMin), toolbarRect.yMin, Mathf.Max(toolbarRect.xMax, scrollRect.xMax), scrollRect.yMax);
             previewScreenRect = GUIUtility.GUIToScreenRect(area);
 
             if (GUIUtility.keyboardControl == previewControlId) _DrawFocusBorder(scrollRect);
@@ -1307,6 +1295,18 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 전체 선택 토글을 툴바 Select All 버튼으로
+ *
+ * # 변경
+ * - 머리줄 Asset 왼쪽 전체 선택 토글을 지우고 같은 폭의 빈 자리를 둔다 (행 Apply 토글과 열 정렬 유지).
+ * - 툴바 Changes only 옆에 Select All 버튼 (토글 모양). 모두 선택이면 눌린 모양, 누르면 해제. 아니면 전체 선택. 누른 뒤 Preview 에 포커스.
+ * - Preview 영역 (밖 클릭 판정) 을 머리줄부터에서 툴바부터로 넓혔다. 툴바 버튼을 눌러도 선택이 먼저 풀리지 않게 한다.
+ * - 혼합 표시용 ToggleMixed 스타일 조회를 지웠다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): 전체 선택 토글 대신 Changes only 옆 Select All 버튼으로 기능을 옮긴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Rule 패널 필드 순서, File Name Only 비활성, Group Labels 드롭다운
  *
