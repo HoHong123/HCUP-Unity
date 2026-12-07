@@ -5,12 +5,13 @@
  *
  * 특징 / 지원기능 ::
  * + 주소: 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지 + 구분 문자 + 확장자 제거. File Name Only 면 파일 이름만.
- * + 레이블: 대표 레이블 + 그룹 레이블 목록을 관리하고, 엔트리별로 끄거나 그룹 밖 레이블을 더할 수 있습니다.
+ * + 레이블: 기본은 각 엔트리의 현재 레이블입니다. 사람이 고른 엔트리별 추가 · 제거만 기록합니다.
+ * + Prefix Label (representativeLabel): 파일 이름 접두 검사용입니다. 레이블을 붙이지 않습니다.
  * + 제외 엔트리: Preview 토글로 끈 엔트리는 Apply 가 주소 · 레이블을 건드리지 않습니다. 엔트리 GUID 로 저장합니다.
  *
  * 주의사항 ::
  * + Skip 1 = 'Assets/' 만 버림. 파일 이름(마지막 마디)까지 지울 만큼 큰 값은 무시합니다.
- * + 레이블 목록이 정답입니다. Apply 는 엔트리 레이블을 목록과 같게 맞춥니다 (목록에 없으면 제거).
+ * + 그룹 전체 레이블 목록은 없습니다. 규칙을 바꿔도 엔트리 레이블은 자동으로 바뀌지 않습니다.
  * =========================================================
  */
 #endif
@@ -19,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace HUtil.Editor.Addressables {
     [Serializable]
@@ -33,7 +35,6 @@ namespace HUtil.Editor.Addressables {
         public const string ADDRESS_SEPARATOR_FIELD = nameof(addressSeparator);
         public const string STRIP_EXTENSION_FIELD = nameof(stripExtension);
         public const string REPRESENTATIVE_LABEL_FIELD = nameof(representativeLabel);
-        public const string GROUP_LABELS_FIELD = nameof(groupLabels);
         #endregion
 
         #region Serialized
@@ -52,10 +53,10 @@ namespace HUtil.Editor.Addressables {
 
         [SerializeField]
         string representativeLabel = string.Empty;
+        // 이전 판의 엔트리 예외 (그룹 레이블을 끈 것) 를 그대로 "엔트리에서 뺄 레이블" 로 읽는다.
+        [FormerlySerializedAs("labelExceptions")]
         [SerializeField]
-        List<string> groupLabels = new();
-        [SerializeField]
-        List<AddressComposerLabelException> labelExceptions = new();
+        List<AddressComposerLabelException> labelRemovals = new();
         [SerializeField]
         List<AddressComposerLabelException> labelAdditions = new();
         [SerializeField]
@@ -69,35 +70,20 @@ namespace HUtil.Editor.Addressables {
         public string AddressSeparator => addressSeparator;
         public bool StripExtension => stripExtension;
         public string RepresentativeLabel => representativeLabel;
-        public IReadOnlyList<string> GroupLabels => groupLabels;
         #endregion
 
         #region Constructors
-        /// <summary> initialLabels 는 새 규칙의 레이블 목록 시작값. 그룹에 이미 붙은 레이블을 넘겨 첫 Apply 가 레이블을 지우지 않게 한다. </summary>
-        public AddressComposerGroupRule(string groupGuid, IEnumerable<string> initialLabels) {
+        public AddressComposerGroupRule(string groupGuid) {
             this.groupGuid = groupGuid;
-            groupLabels.AddRange(initialLabels);
         }
         #endregion
 
         #region Public - Labels
-        /// <summary> 대표 레이블 + 그룹 레이블. 빈 값과 중복을 뺀다. Apply 후 엔트리 레이블은 이 목록(엔트리 예외 제외)과 같아진다. </summary>
-        public List<string> GetManagedLabels() {
-            var managed = new List<string>();
-            _AddManaged(managed, representativeLabel);
-
-            for (int k = 0; k < groupLabels.Count; k++) {
-                _AddManaged(managed, groupLabels[k]);
-            }
-
-            return managed;
-        }
-
-        public bool IsLabelDisabled(string entryGuid, string label) => _IndexOf(labelExceptions, entryGuid, label) != NOT_FOUND;
-
         public bool IsLabelAdded(string entryGuid, string label) => _IndexOf(labelAdditions, entryGuid, label) != NOT_FOUND;
 
-        /// <summary> 이 엔트리에만 더한 레이블 (그룹 레이블 밖). </summary>
+        public bool IsLabelRemoved(string entryGuid, string label) => _IndexOf(labelRemovals, entryGuid, label) != NOT_FOUND;
+
+        /// <summary> 이 엔트리에 더하기로 고른 레이블. </summary>
         public List<string> GetAddedLabels(string entryGuid) {
             var added = new List<string>();
             for (int k = 0; k < labelAdditions.Count; k++) {
@@ -107,38 +93,20 @@ namespace HUtil.Editor.Addressables {
             return added;
         }
 
-        /// <summary> 엔트리의 목표 레이블에 넣는다. 그룹 레이블이면 엔트리 예외를 풀고, 아니면 엔트리 추가 레이블로 기록한다. </summary>
+        /// <summary> 엔트리의 Apply 후 레이블에 넣는다. 같은 레이블의 제거 기록은 지운다. </summary>
         public void AddEntryLabel(string entryGuid, string label) {
-            if (GetManagedLabels().Contains(label)) {
-                EnableLabel(entryGuid, label);
-                return;
-            }
-
+            _RemoveRecord(labelRemovals, entryGuid, label);
             if (IsLabelAdded(entryGuid, label)) return;
+
             labelAdditions.Add(new AddressComposerLabelException(entryGuid, label));
         }
 
-        /// <summary> 엔트리의 목표 레이블에서 뺀다. 그룹 레이블이면 엔트리 예외로, 아니면 엔트리 추가 레이블을 지운다. </summary>
+        /// <summary> 엔트리의 Apply 후 레이블에서 뺀다. 같은 레이블의 추가 기록은 지운다. </summary>
         public void RemoveEntryLabel(string entryGuid, string label) {
-            if (GetManagedLabels().Contains(label)) {
-                DisableLabel(entryGuid, label);
-                return;
-            }
+            _RemoveRecord(labelAdditions, entryGuid, label);
+            if (IsLabelRemoved(entryGuid, label)) return;
 
-            int index = _IndexOf(labelAdditions, entryGuid, label);
-            if (index == NOT_FOUND) return;
-            labelAdditions.RemoveAt(index);
-        }
-
-        public void DisableLabel(string entryGuid, string label) {
-            if (IsLabelDisabled(entryGuid, label)) return;
-            labelExceptions.Add(new AddressComposerLabelException(entryGuid, label));
-        }
-
-        public void EnableLabel(string entryGuid, string label) {
-            int index = _IndexOf(labelExceptions, entryGuid, label);
-            if (index == NOT_FOUND) return;
-            labelExceptions.RemoveAt(index);
+            labelRemovals.Add(new AddressComposerLabelException(entryGuid, label));
         }
         #endregion
 
@@ -155,13 +123,11 @@ namespace HUtil.Editor.Addressables {
         #endregion
 
         #region Private
-        static void _AddManaged(List<string> managed, string label) {
-            if (string.IsNullOrWhiteSpace(label)) return;
+        static void _RemoveRecord(List<AddressComposerLabelException> list, string entryGuid, string label) {
+            int index = _IndexOf(list, entryGuid, label);
+            if (index == NOT_FOUND) return;
 
-            string trimmed = label.Trim();
-            if (managed.Contains(trimmed)) return;
-
-            managed.Add(trimmed);
+            list.RemoveAt(index);
         }
 
         static int _IndexOf(List<AddressComposerLabelException> list, string entryGuid, string label) {
@@ -179,6 +145,17 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 레이블 기본값을 현재 레이블로, 그룹 레이블 목록 제거
+ *
+ * # 변경
+ * - groupLabels (그룹 전체 레이블 목록), GetManagedLabels, IsLabelDisabled, EnableLabel, DisableLabel, 시작 레이블 생성자 인자를 지웠다.
+ * - 엔트리 예외 labelExceptions 를 labelRemovals 로 바꿨다 (FormerlySerializedAs 로 기존 값 유지). AddEntryLabel · RemoveEntryLabel 은 추가 · 제거 기록을 서로 지우며 남긴다.
+ * - Prefix Label 은 접두 검사에만 쓴다. 레이블로 붙지 않는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-07): Preview 를 열면 각 파일의 레이블이 현재 레이블 그대로여야 실수로 Apply 해도 원치 않는 레이블 수정이 없다. Rule (Group Labels) 변경이 모든 행에 자동으로 퍼지면 원치 않는 변경을 하나씩 지워야 한다. 새 그룹은 비어 있어야 한다. 여러 파일의 일괄 편집은 선택 행에서 연 Labels 드롭다운으로 하고 Group Labels 는 없앤다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Preview 레이블 드롭다운용 엔트리 추가 레이블
  *
