@@ -193,7 +193,7 @@ namespace HUtil.Editor.Addressables {
         }
 
         /// <summary>
-        /// 규칙 레이블은 엔트리 예외가 없으면 켜고, 규칙에 없는데 엔트리에 붙은 레이블은 끈다 (Apply 때 제거).
+        /// 규칙 레이블은 엔트리 예외가 없으면 켜고, 엔트리 추가 레이블은 켠다. 둘 다 아닌데 엔트리에 붙은 레이블은 끈다 (Apply 때 제거).
         /// </summary>
         static List<AddressComposerLabelState> _BuildLabelStates(AddressableAssetEntry entry, AddressComposerGroupRule rule, List<string> managedLabels) {
             HashSet<string> current = entry.labels;
@@ -205,9 +205,16 @@ namespace HUtil.Editor.Addressables {
                 states.Add(new AddressComposerLabelState(label, isEnabled, current.Contains(label), true));
             }
 
+            List<string> added = rule.GetAddedLabels(entry.guid);
+            for (int k = 0; k < added.Count; k++) {
+                string label = added[k];
+                if (managedLabels.Contains(label)) continue;
+                states.Add(new AddressComposerLabelState(label, true, current.Contains(label), true));
+            }
+
             var outside = new List<string>();
             foreach (string label in current) {
-                if (!managedLabels.Contains(label)) outside.Add(label);
+                if (!managedLabels.Contains(label) && !added.Contains(label)) outside.Add(label);
             }
 
             outside.Sort(StringComparer.Ordinal);
@@ -296,6 +303,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.07 엔트리 추가 레이블을 목표 레이블에 반영
+ *
+ * # 변경
+ * - _BuildLabelStates 가 규칙의 엔트리 추가 레이블을 켜진 상태로 넣는다. 추가 레이블은 제거 대상에서 빠진다.
+ *
+ * # 이유
+ * - 사용자 요청 (2026-12-07): Preview 고정 머리줄과 전체 선택 토글, 탐색기식 행 선택 (Shift · Ctrl · 방향키 · Ctrl+A · Esc), Space 로 선택 행 Apply 토글 통일, Labels 칸을 드롭다운으로, Current Labels 열 추가. 같은 그룹 안에서 파일마다 다른 레이블을 두기 위해서다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 Preview 엔트리별 Apply 토글
  *
