@@ -4,13 +4,13 @@
  * -- HCUP-2.2.0 글자 효과음 에이전트 (Phase 4).
  *
  * 특징 / 지원기능 ::
- * + PlayBlip()              : currentBlipToken → IBlipSfxService.PlayBlip 위임
- * + SetVoice(string token)  : VoiceSet 태그 수신 → 현재 토큰 교체
- * + ResetVoice(string token): PlayLine 시 라인 오버라이드 또는 기본 토큰으로 리셋
+ * + PlayBlip()              : currentBlipUid → IBlipSfxService.PlayBlip 위임
+ * + SetVoice(int uid)       : VoiceSet 태그 수신 → 현재 uid 교체
+ * + ResetVoice(int uid)     : PlayLine 시 라인 오버라이드 (0 이 아니면) 또는 기본 uid 로 리셋
  *
  * 주의사항 ::
  * blipServiceSource는 IBlipSfxService를 구현한 MonoBehaviour를 Inspector에서 연결.
- * defaultBlipToken 미설정(빈 문자열) 시 무음으로 동작. AudioClip 직접 참조 없음.
+ * defaultBlipUid 미설정(0) 시 무음으로 동작. 인스펙터는 HAudio uid 드롭다운. AudioClip 직접 참조 없음.
  * DialogueTextController와 동일 GameObject에 부착.
  * =========================================================
  */
@@ -19,20 +19,23 @@
 using UnityEngine;
 using HInspector;
 using HDiagnosis.Logger;
+using HAudio.Core;
 
 namespace HDialogue {
     public sealed class DialogueBlipSfxAgent : MonoBehaviour {
         #region 변수
+        // 0 = 무음. 값은 HAudio 카탈로그 uid (AudioClips enum 값).
         [HTitle("Blip")]
+        [HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]
         [SerializeField]
-        string defaultBlipToken;
+        int defaultBlipUid;
         [SerializeField]
         MonoBehaviour blipServiceSource;
 
         IBlipSfxService blipService;
-        string currentBlipToken;
+        int currentBlipUid;
 
-        // Fast 속도 + 홀드 가속이 겹치면 글자당 지연이 초당 130회 이상 호출을 만든다 — 재생
+        // Fast 속도 + 홀드 가속이 겹치면 글자당 지연이 초당 130회 이상 호출을 만든다 - 재생
         // 자체에 최소 간격을 둬 오디오 파이프라인 스팸을 막는다(타이핑 속도 자체는 바꾸지 않는다).
         const float MIN_BLIP_INTERVAL_SECONDS = 0.03f;
         float lastBlipTime = float.NegativeInfinity;
@@ -43,24 +46,24 @@ namespace HDialogue {
             blipService = blipServiceSource as IBlipSfxService;
             if (blipService == null && blipServiceSource != null)
                 HLogger.Error("[DialogueBlipSfxAgent] blipServiceSource does not implement IBlipSfxService.");
-            currentBlipToken = defaultBlipToken;
+            currentBlipUid = defaultBlipUid;
         }
         #endregion
 
         #region Public
-        public void ResetVoice(string lineOverrideToken) {
-            currentBlipToken = string.IsNullOrEmpty(lineOverrideToken) ? defaultBlipToken : lineOverrideToken;
+        public void ResetVoice(int lineOverrideUid) {
+            currentBlipUid = lineOverrideUid == 0 ? defaultBlipUid : lineOverrideUid;
         }
 
-        public void SetVoice(string token) {
-            currentBlipToken = token;
+        public void SetVoice(int uid) {
+            currentBlipUid = uid;
         }
 
         public void PlayBlip() {
             float now = Time.unscaledTime;
             if (now - lastBlipTime < MIN_BLIP_INTERVAL_SECONDS) return;
             lastBlipTime = now;
-            blipService?.PlayBlip(currentBlipToken);
+            blipService?.PlayBlip(currentBlipUid);
         }
         #endregion
     }
@@ -69,6 +72,19 @@ namespace HDialogue {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 (수정) :: 블립 token 을 uid 로
+ *
+ * # 변경
+ * - defaultBlipToken (string) → defaultBlipUid (int, [HDropdown] HAudio uid 선택). currentBlipToken → currentBlipUid.
+ * - ResetVoice(int) · SetVoice(int) 로 바꿨다. 라인 오버라이드 0 은 기본 uid.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 카탈로그 token 을 없앴다. ButtonSfxAddon 과 같은 uid 선택기를 쓴다.
+ *
+ * # 주의
+ * - 옛 defaultBlipToken 직렬화 값은 옮겨지지 않는다 (2026-12-10 기준 이 컴포넌트를 쓰는 씬 · 프리팹 0개).
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.07 (수정) :: PlayBlip 최소 재생 간격 방어 추가
  *
@@ -108,7 +124,7 @@ namespace HDialogue {
  * - HUI/Runtime/HUI/Text/Dialogue/ → HDialogue/Runtime/ 이관
  *
  * =============================================================================
- * @Jason - PKH 2026.05.15 DialogueBlipSfxAgent Phase 4 B안 — DI 래퍼 구현
+ * @Jason - PKH 2026.05.15 DialogueBlipSfxAgent Phase 4 B안 - DI 래퍼 구현
  *
  * # 변경
  * - AudioSource 풀(POOL_SIZE 3) 전면 제거
