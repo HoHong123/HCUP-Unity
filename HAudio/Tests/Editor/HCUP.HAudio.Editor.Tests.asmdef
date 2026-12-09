@@ -5,7 +5,11 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "HCUP.HAudio.Editor",
-        "HCUP.HUtil.Editor"
+        "HCUP.HUtil.Editor",
+        "HCUP.HAudio",
+        "HCUP.HResource",
+        "UniTask",
+        "Unity.Addressables"
     ],
     "includePlatforms": [
         "Editor"
