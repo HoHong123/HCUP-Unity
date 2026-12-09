@@ -4,7 +4,7 @@
  * 카탈로그 Search 의 계산부입니다. AssetDatabase 를 쓰지 않는 순수 C# 입니다.
  *
  * 특징 / 지원기능 ::
- * + UID: 파일 이름 (token) 의 해시입니다. 같은 이름이면 언제나 같은 값이라 저장할 번호가 없습니다.
+ * + UID: 파일 이름의 해시입니다. 같은 이름이면 언제나 같은 값이라 저장할 번호가 없습니다.
  * + 검사: 파일 이름 (식별자 · 예약어 · 같은 이름, 대소문자 구분), 해시 겹침, 디렉토리 범위 겹침. 다른 카탈로그 소속은 경고만 합니다.
  * + 변경 로그: 이전 엔트리와 비교해 추가 · 제거 · 경로 변경을 남깁니다.
  *
@@ -34,10 +34,10 @@ namespace HAudio.Editor {
         #endregion
 
         #region Public - Uid
-        /// <summary> token 의 UID. FNV-1a 32비트를 양수로 자른 값이다. 0 은 조회 실패 값이라 Search 가 막는다. </summary>
-        public static int ToUid(string token) {
+        /// <summary> 파일 이름 (확장자 제외) 의 UID. FNV-1a 32비트를 양수로 자른 값이다. 0 은 조회 실패 값이라 Search 가 막는다. </summary>
+        public static int ToUid(string name) {
             uint hash = FNV_OFFSET_BASIS;
-            foreach (char character in token) {
+            foreach (char character in name) {
                 hash ^= character;
                 hash *= FNV_PRIME;
             }
@@ -155,6 +155,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 ToUid 인자 이름
+ *
+ * # 변경
+ * - ToUid 의 인자 이름을 token 에서 name 으로 바꿨다. 계산은 그대로라 생성된 AudioClips 값이 바뀌지 않는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 필드를 없앴다. 이름은 클립 참조가 가리키는 파일 이름이다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 FindRemovedNames
  *
