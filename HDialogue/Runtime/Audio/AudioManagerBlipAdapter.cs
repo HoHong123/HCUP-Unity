@@ -4,13 +4,13 @@
  * -- IBlipSfxService → AudioManager 연결 어댑터 (HDialogue 패키지).
  *
  * 특징 / 지원기능 ::
- * + IBlipSfxService 구현 — PlayBlip(string token) → AudioManager.Instance.Play(token)
+ * + IBlipSfxService 구현 - PlayBlip(int uid) → AudioManager.Instance.Play(uid). uid 0 은 무음
  * + HUI 패키지가 HAudio를 모른 채 블립 재생 가능하도록 의존성 역전
  *
  * 주의사항 ::
- * 재생 전 해당 token을 AudioManager.PrewarmToken으로 미리 로드해야 한다.
+ * 재생 전 해당 uid 를 AudioManager.PrewarmToken(uid) 또는 카탈로그 프리웜으로 미리 로드해야 한다.
  * DialogueBlipSfxAgent.blipServiceSource 슬롯에 Inspector 연결 필요.
- * AudioClips enum은 레거시 SoundManager 전용 — 이 어댑터는 string 토큰만 사용.
+ * HDialogue 는 게임 코드 (AudioClips enum) 를 모른다. uid 는 int 로만 다룬다.
  * =========================================================
  */
 #endif
@@ -21,10 +21,10 @@ using UnityEngine;
 namespace HDialogue {
     public sealed class AudioManagerBlipAdapter : MonoBehaviour, IBlipSfxService {
         #region Public
-        public void PlayBlip(string token) {
-            if (string.IsNullOrEmpty(token)) return;
+        public void PlayBlip(int uid) {
+            if (uid == 0) return;
             if (AudioManager.Instance == null) return;
-            AudioManager.Instance.Play(token);
+            AudioManager.Instance.Play(uid);
         }
         #endregion
     }
@@ -33,6 +33,15 @@ namespace HDialogue {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 (수정) :: PlayBlip 을 uid 재생으로
+ *
+ * # 변경
+ * - PlayBlip(string token) 을 PlayBlip(int uid) 로 바꾸고 AudioManager.Instance.Play(uid) 를 부른다. uid 0 은 무음.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 에서 string token 재생 API 를 없앴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.05.19 (수정) :: PlayBlip(AudioClips) 오버로드 제거 롤백
  *
@@ -44,7 +53,7 @@ namespace HDialogue {
  * - AudioManager.Instance.Play는 string 토큰만 수락. AudioClips enum 불필요.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.17 (수정) :: PlayBlip — AudioManager.Instance null guard 추가
+ * @Jason - PKH 2026.05.17 (수정) :: PlayBlip - AudioManager.Instance null guard 추가
  *
  * # 변경
  * - `if (AudioManager.Instance == null) return;` 추가.
