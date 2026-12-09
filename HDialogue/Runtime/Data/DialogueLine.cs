@@ -7,7 +7,7 @@
  * + SpeakerKey      - 캐릭터 식별자 (블립 사운드 매핑용, 표정/초상화 무관)
  * + RawText         - 태그 포함 원본 텍스트 (이미 번역된 결과)
  * + SpeedMultiplier - 라인 전체 속도 배수 (1.0 = 기본)
- * + OverrideBlipToken - 라인 전용 블립 토큰 (null이면 defaultBlipToken 사용)
+ * + OverrideBlipUid - 라인 전용 블립 uid (0 이면 DialogueBlipSfxAgent 의 기본 uid 사용)
  *
  * 주의사항 ::
  * SpeakerKey는 블립 사운드 매핑에만 사용. 캐릭터 정체 표시는 상위 시스템 책임.
@@ -22,7 +22,7 @@ namespace HDialogue {
         public string SpeakerKey;
         public string RawText;
         public float SpeedMultiplier;
-        public string OverrideBlipToken;
+        public int OverrideBlipUid;
         #endregion
 
         #region Static Factory
@@ -41,7 +41,16 @@ namespace HDialogue {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
- * @Jason - PKH 2026.05.19 (수정) :: OverrideBlipToken — AudioClips 시도 후 string 토큰 롤백
+ * @Jason - PKH 2026.12.10 (수정) :: OverrideBlipToken → OverrideBlipUid
+ *
+ * # 변경
+ * - string OverrideBlipToken 을 int OverrideBlipUid 로 바꿨다. 0 은 기본 블립.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 재생은 uid 하나로 한다.
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.05.19 (수정) :: OverrideBlipToken - AudioClips 시도 후 string 토큰 롤백
  *
  * # 변경
  * - HAudio.AudioClips OverrideBlipToken → string OverrideBlipToken 복원.
@@ -58,7 +67,7 @@ namespace HDialogue {
  * - HUI/Runtime/HUI/Text/Dialogue/ → HDialogue/Runtime/ 이관
  *
  * =============================================================================
- * @Jason - PKH 2026.05.15 Phase 4 — OverrideBlip → OverrideBlipToken
+ * @Jason - PKH 2026.05.15 Phase 4 - OverrideBlip → OverrideBlipToken
  *
  * # 변경
  * - AudioClip OverrideBlip 필드를 string OverrideBlipToken으로 교체
@@ -77,7 +86,7 @@ namespace HDialogue {
  *
  * # 설계 결정
  * - struct 선택 이유: PlayLine 호출당 1회 생성, 단순 값 전달. heap 불필요.
- * - SpeedMultiplier 기본값 1.0 — 라인별 속도 튜닝 가능, 미설정 시 정상 속도.
+ * - SpeedMultiplier 기본값 1.0 - 라인별 속도 튜닝 가능, 미설정 시 정상 속도.
  *
  * =============================================================================
  */
