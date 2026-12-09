@@ -72,7 +72,7 @@ namespace HAudio.AddOn {
                 await AudioManager.Instance.PrewarmSfxView(preloadCatalogs);
             }
             catch (Exception ex) {
-                HLogger.Exception(ex, $"[SfxAgent] Prewarm failed on '{name}'. Check the catalog tokens and the AudioManager load mode.");
+                HLogger.Exception(ex, $"[SfxAgent] Prewarm failed on '{name}'. Check the catalog clip references and the AudioManager load mode.");
             }
             finally {
                 prewarmSource.TrySetResult();
