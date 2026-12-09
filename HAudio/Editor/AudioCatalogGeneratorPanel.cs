@@ -8,15 +8,16 @@
  * + Search: Source Folders (각각 하위 포함) 의 모든 AudioClip 과 Extra Clips 를 카탈로그에 씁니다. uid = 파일 이름의 해시.
  * + Extra Clips: 디렉토리 밖의 특정 파일. 폴더 없이 이 목록만으로도 카탈로그를 만들 수 있고, 여러 카탈로그가 같은 클립을 쓸 수 있습니다.
  * + 다시 Search 하면 최신 상태로 덮어쓰고, 추가 · 제거 · 경로 변경을 로그에 남깁니다.
- * + 결과 표: UID, 미리 듣기 (▶ ■), 클립, Token, Path, ResKey.
+ * + 엔트리에는 클립 참조 (GUID) 와 Resources 경로를 씁니다. 이름은 저장하지 않고 참조가 가리키는 파일 이름을 보여 줍니다.
+ * + 결과 표: UID, 미리 듣기 (▶ ■), 클립, Name, Path, Ref (GUID). 참조가 빈 엔트리 수를 경고합니다.
  *
  * 렌더 구성 ::
  * + SoundToolsWindow 의 "Catalog Generator" 탭이 Draw(owner) 를 부릅니다.
  *
  * 주의사항 ::
- * + 디렉토리를 쓰면 범위 겹침을 막습니다. 이름 규칙 위반, 해시 겹침, 주소 불일치도 Search 가 멈춥니다. 다른 카탈로그에도 있는 이름은 경고만 합니다.
- * + 이름이 곧 식별자입니다. 파일 이름을 바꾸면 다른 클립이 됩니다.
- * + 계산은 AudioCatalogSearch 가 합니다. 이 패널은 AssetDatabase 조회, 주소 검사, 카탈로그 쓰기, 화면만 맡습니다.
+ * + 디렉토리를 쓰면 범위 겹침을 막습니다. 이름 규칙 위반, 해시 겹침, GUID 키를 카탈로그에 넣지 않는 Addressables 그룹도 Search 가 멈춥니다. 다른 카탈로그에도 있는 이름은 경고만 합니다.
+ * + 이름이 곧 식별자입니다. 파일 이름을 바꾸면 다른 클립이 됩니다. Addressables 주소는 파일 이름과 같지 않아도 됩니다.
+ * + 계산은 AudioCatalogSearch 가 합니다. 이 패널은 AssetDatabase 조회, 로드 참조 검사, 카탈로그 쓰기, 화면만 맡습니다.
  * =========================================================
  */
 #endif
@@ -35,6 +36,7 @@ using HUtil.Editor.EnumGenerator;
 #if HCUP_ADDRESSABLES
 using UnityEditor.AddressableAssets;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.AddressableAssets.Settings.GroupSchemas;
 #endif
 
 namespace HAudio.Editor {
@@ -193,6 +195,11 @@ namespace HAudio.Editor {
 
             if (catalog == null) return;
 
+            int emptyReferenceCount = catalog.Entries.Count(entry => entry != null && entry.EditorClipAssetPath.Length == 0);
+            if (emptyReferenceCount > 0) {
+                EditorGUILayout.HelpBox($"{emptyReferenceCount}개 엔트리의 클립 참조가 비었거나 에셋이 없습니다. Addressable 모드에서 로드되지 않습니다. Search 를 다시 하세요.", MessageType.Warning);
+            }
+
             using (var sv = new EditorGUILayout.ScrollViewScope(tableScroll, GUILayout.Height(TABLE_HEIGHT))) {
                 tableScroll = sv.scrollPosition;
                 foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
@@ -212,9 +219,9 @@ namespace HAudio.Editor {
                     }
                 }
 
-                _DrawField("Token", entry.Token);
+                _DrawField("Name", entry.EditorClipName);
                 _DrawField("Path", entry.Path);
-                _DrawField("ResKey", AudioCatalogSO.BuildResourcesLoadKey(entry.Path, entry.Token));
+                _DrawField("Ref", entry.EditorClipGuid);
             }
         }
 
@@ -260,7 +267,7 @@ namespace HAudio.Editor {
             AudioCatalogSearch.ValidateNames(scanned.Select(item => (item.AssetPath, item.FileName)).ToList(), errors);
             AudioCatalogSearch.ValidateUids(scanned.Select(item => (item.FileName, AudioCatalogSearch.ToUid(item.FileName))).ToList(), errors);
             AudioCatalogSearch.FindForeignNames(scanned.Select(item => (item.FileName, item.AssetPath)).ToList(), _ToCatalogByName(others), warnings);
-            _ValidateAddresses(scanned, errors, warnings);
+            _ValidateLoadReferences(scanned, errors, warnings);
             _ValidateCatalogName(target != null ? target.name : newCatalogName.Trim(), others, errors);
             if (target == null) _ValidateNewCatalog(errors);
             if (errors.Count > 0) {
@@ -269,14 +276,18 @@ namespace HAudio.Editor {
             }
 
             List<(string Name, string AssetPath)> previous = _ToPreviousEntries(target);
+            List<string> staleEntries = _ToStaleEntries(target);
             List<(string Name, string AssetPath)> current = scanned.Select(item => (item.FileName, item.AssetPath)).ToList();
-            if (!_ConfirmRemovals(AudioCatalogSearch.FindRemovedNames(previous, current))) {
+            List<string> removedNames = AudioCatalogSearch.FindRemovedNames(previous, current);
+            removedNames.AddRange(staleEntries);
+            if (!_ConfirmRemovals(removedNames)) {
                 logs.Add("[Search] Cancelled :: the catalog was not changed.");
                 _Repaint();
                 return;
             }
 
             AudioCatalogSearch.Diff(previous, current, changes);
+            changes.AddRange(staleEntries.Select(stale => $"{LOG_TAG} Removed :: {stale}"));
             if (target == null && !_TryCreateCatalog(out target, errors)) {
                 _ReportFailure(errors);
                 return;
@@ -308,24 +319,43 @@ namespace HAudio.Editor {
             return collected;
         }
 
-        // 클립은 파일 이름으로 로드한다. 명시 등록된 주소만 본다 (폴더 등록의 암시 항목은 경로 주소라 제외).
-        private void _ValidateAddresses(
+        // Addressable 모드는 클립 참조의 GUID 로 로드한다. 주소는 무엇이든 된다.
+        // 참조 GUID 가 비면 에러. Addressables 에 없거나 번들 그룹이 아니면 경고 (Resources 모드는 로드된다).
+        // 번들 그룹이 GUID 를 카탈로그에 넣지 않으면 GUID 키가 없어 로드가 실패하므로 에러.
+        private void _ValidateLoadReferences(
             IReadOnlyList<(string ClipGuid, string AssetPath, string FileName)> scanned, List<string> errors, List<string> warnings) {
+            foreach ((string clipGuid, string assetPath, string _) in scanned) {
+                if (!string.IsNullOrEmpty(clipGuid)) continue;
+
+                errors.Add($"{LOG_TAG} Clip has no asset GUID, so the clip reference would be empty. path={assetPath}. Reimport the clip and search again.");
+            }
 #if HCUP_ADDRESSABLES
             AddressableAssetSettings addressables = AddressableAssetSettingsDefaultObject.Settings;
-            if (addressables == null) return;
+            if (addressables == null) {
+                warnings.Add($"{LOG_TAG} Addressables settings were not found, so Addressables entries were not checked. Create the settings before using Addressable load mode.");
+                return;
+            }
 
-            foreach ((string clipGuid, string assetPath, string fileName) in scanned) {
-                AddressableAssetEntry entry = addressables.FindAssetEntry(clipGuid);
+            foreach ((string clipGuid, string assetPath, string _) in scanned) {
+                if (string.IsNullOrEmpty(clipGuid)) continue;
+
+                AddressableAssetEntry entry = addressables.FindAssetEntry(clipGuid, true);
                 if (entry == null) {
-                    warnings.Add($"{LOG_TAG} Clip is not an explicit Addressables entry. path={assetPath}. " +
-                                 "In Addressable load mode it loads by the file name, so add it to a group with the address set to the file name.");
+                    warnings.Add($"{LOG_TAG} Clip is not in Addressables. path={assetPath}. " +
+                                 "Addressable load mode loads it by its GUID, so add it to a bundled group (any address).");
                     continue;
                 }
-                if (entry.address == fileName) continue;
 
-                errors.Add($"{LOG_TAG} Addressable address differs from the file name. path={assetPath}, address={entry.address}, expected={fileName}. " +
-                           "Set the address to the file name; the clip loads by file name.");
+                BundledAssetGroupSchema schema = entry.parentGroup != null ? entry.parentGroup.GetSchema<BundledAssetGroupSchema>() : null;
+                if (schema == null) {
+                    warnings.Add($"{LOG_TAG} Clip's Addressables group does not build bundles. path={assetPath}, group={entry.parentGroup?.Name}. " +
+                                 "Addressable load mode cannot load it by GUID; move it to a bundled group.");
+                    continue;
+                }
+                if (schema.IncludeGUIDInCatalog) continue;
+
+                errors.Add($"{LOG_TAG} Clip's Addressables group does not include GUIDs in the catalog. path={assetPath}, group={entry.parentGroup.Name}. " +
+                           "Turn on 'Include GUIDs in Catalog' for the group; the clip loads by its GUID.");
             }
 #endif
         }
@@ -387,16 +417,15 @@ namespace HAudio.Editor {
             return true;
         }
 
-        // 경로 순으로 쓴다. uid 는 파일 이름의 해시다.
+        // 경로 순으로 쓴다. uid 는 파일 이름의 해시, 클립 참조는 스캔한 GUID, path 는 Resources 로드 경로다.
         private void _WriteCatalog(AudioCatalogSO target, IReadOnlyList<(string ClipGuid, string AssetPath, string FileName)> scanned) {
             Undo.RecordObject(target, UNDO_LABEL);
             target.EditorClearEntries();
-            foreach ((string _, string assetPath, string fileName) in scanned.OrderBy(item => item.AssetPath, StringComparer.Ordinal)) {
+            foreach ((string clipGuid, string assetPath, string fileName) in scanned.OrderBy(item => item.AssetPath, StringComparer.Ordinal)) {
                 target.EditorAddEntry(
                     _InferMajor(assetPath),
-                    fileName,
-                    _ToResourceFolderPath(assetPath),
-                    AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath),
+                    _ToResourcesLoadPath(assetPath),
+                    clipGuid,
                     AudioCatalogSearch.ToUid(fileName));
             }
             target.EditorSetSourceFolders(sourceFolders.Where(_IsFolder));
@@ -428,22 +457,47 @@ namespace HAudio.Editor {
             var owners = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (AudioCatalogSO other in catalogs) {
                 foreach (AudioCatalogSO.Entry entry in other.Entries) {
-                    if (entry != null && !string.IsNullOrEmpty(entry.Token)) owners.TryAdd(entry.Token, other.name);
+                    if (entry == null) continue;
+
+                    string name = entry.EditorClipName;
+                    if (!string.IsNullOrEmpty(name)) owners.TryAdd(name, other.name);
                 }
             }
             return owners;
         }
 
+        // 이름은 저장하지 않으므로 참조가 가리키는 파일 이름을 쓴다. uid 가 그 이름의 해시인 엔트리만 넣는다.
         private static List<(string Name, string AssetPath)> _ToPreviousEntries(AudioCatalogSO target) {
             var previous = new List<(string Name, string AssetPath)>();
             if (target == null) return previous;
 
             foreach (AudioCatalogSO.Entry entry in target.Entries) {
-                if (entry == null) continue;
+                if (entry == null || _IsStale(entry)) continue;
 
-                previous.Add((entry.Token, entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token));
+                previous.Add((entry.EditorClipName, entry.EditorClipAssetPath));
             }
             return previous;
+        }
+
+        // 참조가 비었거나 파일 이름이 바뀌어 uid 가 이름의 해시와 다른 엔트리. Search 가 덮어쓰면 그 uid 가 빠진다.
+        private static List<string> _ToStaleEntries(AudioCatalogSO target) {
+            var stale = new List<string>();
+            if (target == null) return stale;
+
+            foreach (AudioCatalogSO.Entry entry in target.Entries) {
+                if (entry == null || !_IsStale(entry)) continue;
+
+                string name = entry.EditorClipName;
+                stale.Add(string.IsNullOrEmpty(name)
+                    ? $"uid={entry.Uid} (clip reference empty or asset missing)"
+                    : $"uid={entry.Uid} (file renamed, now {name} uid={AudioCatalogSearch.ToUid(name)})");
+            }
+            return stale;
+        }
+
+        private static bool _IsStale(AudioCatalogSO.Entry entry) {
+            string name = entry.EditorClipName;
+            return string.IsNullOrEmpty(name) || entry.Uid != AudioCatalogSearch.ToUid(name);
         }
 
         // 카탈로그를 고르면 그 카탈로그의 폴더와 Extra Clips 를 불러온다.
@@ -466,12 +520,14 @@ namespace HAudio.Editor {
         #region Private - Helpers
         private static bool _IsFolder(DefaultAsset folder) => folder && AssetDatabase.IsValidFolder(AssetDatabase.GetAssetPath(folder));
 
-        private static string _ToResourceFolderPath(string assetPath) {
+        // Resources 모드 로드 경로 (Resources 기준, 확장자 없음). "Assets/Resources/UI/Click.wav" -> "UI/Click". Resources 밖이면 빈 문자열.
+        private static string _ToResourcesLoadPath(string assetPath) {
             if (!assetPath.StartsWith(RESOURCES_ROOT, StringComparison.OrdinalIgnoreCase)) return string.Empty;
 
             string relative = assetPath.Substring(RESOURCES_ROOT.Length);
-            int separator = relative.LastIndexOf(PATH_SEPARATOR);
-            return separator < 0 ? string.Empty : relative.Substring(0, separator);
+            string directory = Path.GetDirectoryName(relative)?.Replace('\\', PATH_SEPARATOR) ?? string.Empty;
+            string fileName = Path.GetFileNameWithoutExtension(relative);
+            return directory.Length > 0 ? directory + PATH_SEPARATOR + fileName : fileName;
         }
 
         // major 는 3단계에서 지운다 (사용자 결정 2026-12-03). 그때까지 경로로 추정한다.
@@ -485,13 +541,14 @@ namespace HAudio.Editor {
 
         private string _BuildTsv() {
             var sb = new StringBuilder();
-            sb.Append("Uid").Append(TSV_SEPARATOR).Append("Token").Append(TSV_SEPARATOR).Append("Path").Append(TSV_SEPARATOR).AppendLine("AssetPath");
+            sb.Append("Uid").Append(TSV_SEPARATOR).Append("Name").Append(TSV_SEPARATOR).Append("Path").Append(TSV_SEPARATOR)
+                .Append("Guid").Append(TSV_SEPARATOR).AppendLine("AssetPath");
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                 if (entry == null) continue;
 
-                string assetPath = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : string.Empty;
-                sb.Append(entry.Uid).Append(TSV_SEPARATOR).Append(entry.Token).Append(TSV_SEPARATOR)
-                    .Append(entry.Path).Append(TSV_SEPARATOR).AppendLine(assetPath);
+                sb.Append(entry.Uid).Append(TSV_SEPARATOR).Append(entry.EditorClipName).Append(TSV_SEPARATOR)
+                    .Append(entry.Path).Append(TSV_SEPARATOR).Append(entry.EditorClipGuid).Append(TSV_SEPARATOR)
+                    .AppendLine(entry.EditorClipAssetPath);
             }
             return sb.ToString();
         }
@@ -519,6 +576,22 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 클립 참조 (GUID) 쓰기, 주소 = 파일 이름 검사 제거
+ *
+ * # 변경
+ * - _WriteCatalog 가 스캔한 클립 GUID 로 엔트리 참조를 채운다. token 은 쓰지 않는다. path 는 Resources 전체 로드 경로 (_ToResourcesLoadPath) 다.
+ * - _ValidateAddresses (주소 = 파일 이름 에러) 를 _ValidateLoadReferences 로 바꿨다. GUID 없음 · GUID 미포함 번들 그룹은 에러, Addressables 미등록 · 비번들 그룹은 경고.
+ * - 결과 표 Token · ResKey 열을 Name (참조 파일 이름) · Ref (GUID) 로 바꿨다. 참조가 빈 엔트리 수를 경고한다. TSV 에 Guid 열을 더했다.
+ * - 이전 엔트리 이름은 참조 파일 이름이다. 참조가 비었거나 이름이 바뀌어 uid 가 맞지 않는 엔트리는 제거 확인 창과 변경 로그에 uid 로 보인다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그는 AssetReference 로 클립을 가리키고 token 을 저장하지 않는다. Addressables 주소를 파일 이름과 맞출 필요가 없다.
+ *
+ * # 주의
+ * - Addressables 미등록 클립은 경고만 한다 (2026-12-04 V8 결정 유지). Addressable 모드에서는 그 클립이 로드되지 않는다.
+ * - FindAssetEntry(guid, true) 로 폴더 등록의 암시 항목도 본다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 검증 반영
  *
