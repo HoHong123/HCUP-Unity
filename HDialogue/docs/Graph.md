@@ -1,4 +1,4 @@
-# Graph — 순회 엔진
+# Graph - 순회 엔진
 
 > 대상: `Runtime/Graph/*.cs` (6 파일, 1032 행)
 > 상위: [`Runtime/README.md`](../Runtime/README.md)
@@ -20,7 +20,7 @@
 2. **모든 실패는 `_FinishWithError` 로 모인다.** state 를 `Finished` 로 바꾸고
    `OnCatalogExit(catalog, "Error")` 를 발행한다 (`DialogueDirector.cs:547-553`).
 3. **CTS 소유권은 지역 변수로 캡처한다.** `PlayCatalog` 는 `cts.Token` 을 지역에 담아
-   루프에 넘긴다 — 구독자가 `PlayCatalog` 를 재진입해도 이 루프는 자기 토큰으로 돈다
+   루프에 넘긴다 - 구독자가 `PlayCatalog` 를 재진입해도 이 루프는 자기 토큰으로 돈다
    (`DialogueDirector.cs:135-146`).
 
 ---
@@ -52,7 +52,7 @@ classDiagram
     }
     class DialogueCatalogSO {
         -DialogueCatalogTag catalogTag
-        -string bgmKey
+        -int bgmUid
         -CharacterRegistrySO registry
         -StageLayoutSO layout
         +BaseNode RootNode
@@ -111,7 +111,7 @@ classDiagram
 ### 변수 컨텍스트
 
 ```csharp
-// Graph/MemoryDialogueVariableContext.cs:38-46 — 키가 없으면 default 에서 시작
+// Graph/MemoryDialogueVariableContext.cs:38-46 - 키가 없으면 default 에서 시작
 public void AddInt(string key, int delta) {
     intVars.TryGetValue(key, out int current);   // 없으면 0
     intVars[key] = current + delta;
@@ -123,11 +123,11 @@ public void ToggleBool(string key) {
 ```
 
 **타입별로 사전이 분리되어 있다** (`:24-26`). 같은 키 이름을 bool 과 int 로 각각 쓸 수
-있고 서로 충돌하지 않는다 — 의도된 것이지만 오타를 잡아주지 못하는 면이기도 하다.
+있고 서로 충돌하지 않는다 - 의도된 것이지만 오타를 잡아주지 못하는 면이기도 하다.
 
 ---
 
-## 흐름 1 — 메인 루프
+## 흐름 1 - 메인 루프
 
 ```mermaid
 stateDiagram-v2
@@ -180,7 +180,7 @@ await 가 없는 동기 노드만 이어지면 루프가 프레임을 한 번도
 
 ---
 
-## 흐름 2 — 다음 노드 해석
+## 흐름 2 - 다음 노드 해석
 
 ```mermaid
 flowchart TD
@@ -194,13 +194,13 @@ flowchart TD
     H -->|예| I["다음 노드 반환"]
     H -->|"아니오 / null"| J["_FinishWithError<br/>'Edge target … is missing'"]
     G -->|"엣지 0개"| K{"node is DialogueExitNode"}
-    K -->|예| L["null 반환 — 정상 종료"]
+    K -->|예| L["null 반환 - 정상 종료"]
     K -->|아니오| M["_FinishWithError<br/>'has no outgoing edges'"]
 ```
 
 **엣지 대상 조회 실패를 침묵으로 넘기지 않는 것이 이 함수의 요점이다**
 (`DialogueDirector.cs:262-267`). 종전에는 `TryGetValue` 실패 시 그냥 `null` 을 돌려줘,
-경고도 종료 이벤트도 없이 루프가 빠져나갔다 — 구독자 입장에서는 "대화가 영원히 진행 중"
+경고도 종료 이벤트도 없이 루프가 빠져나갔다 - 구독자 입장에서는 "대화가 영원히 진행 중"
 인 상태가 됐다.
 
 **단, `HubNode` 경로에는 같은 방어가 없다** (`:253-254`). `hubEdge.LeafUID` 조회에
@@ -209,7 +209,7 @@ Hub 경로만 구 동작이 남아 있다.
 
 ---
 
-## 흐름 3 — 노드 처리기 9종
+## 흐름 3 - 노드 처리기 9종
 
 ```mermaid
 sequenceDiagram
@@ -233,7 +233,7 @@ sequenceDiagram
     else DialogueChoiceNode
         P->>V: 각 choice.ConditionKey TryGetBool
         P->>L: OnChoicePresent(node, validChoices)
-        Note over P: choiceTcs 대기 — SelectChoice 가 채운다
+        Note over P: choiceTcs 대기 - SelectChoice 가 채운다
         P-->>L: 선택된 key
     else DialogueBranchNode
         P->>V: Mode 별 TryGetBool / TryGetInt / TryGetString
@@ -265,7 +265,7 @@ sequenceDiagram
 ### 분기 평가 (`BranchMode` 3종)
 
 ```csharp
-// Graph/DialogueDirector.cs:392-424 — 요약
+// Graph/DialogueDirector.cs:392-424 - 요약
 case BranchMode.Boolean:                                  // 값이 없어도 "false" 로 진행
     return (variables.TryGetBool(node.ConditionKey, out bool b) && b) ? "true" : "false";
 case BranchMode.IntRange:                                 // 키 없으면 실패 종료
@@ -288,7 +288,7 @@ IntRange 는 엄격하며(실패 종료), Switch 는 검증하지 않는다.** S
 ```csharp
 // Graph/DialogueDirector.cs:354-361
 if (!string.IsNullOrEmpty(node.FallbackChoiceKey)) {
-    // 검증 없이 넘기면 진단이 허브 엣지 쪽으로 어긋난다 — 원인은 ChoiceNode 설정이다.
+    // 검증 없이 넘기면 진단이 허브 엣지 쪽으로 어긋난다 - 원인은 ChoiceNode 설정이다.
     if (!_HasHubEdge(node, node.FallbackChoiceKey)) {
         _FinishWithError($"ChoiceNode '{node.Title}' fallback key '{node.FallbackChoiceKey}' has no matching hub edge.");
         return null;
@@ -299,7 +299,7 @@ if (!string.IsNullOrEmpty(node.FallbackChoiceKey)) {
 
 ---
 
-## 흐름 4 — 대기 채널의 소유권
+## 흐름 4 - 대기 채널의 소유권
 
 디렉터에는 외부 신호로 풀리는 대기 채널이 둘 있다. 둘 다 **필드 교체 경쟁**을 겪는다:
 카탈로그가 교체되면 구 루프의 취소 처리가 뒤늦게 도착해 신 루프의 채널을 지울 수 있다.
@@ -312,12 +312,12 @@ sequenceDiagram
     participant U as SelectChoice 호출자
 
     A->>F: choiceTcs = myChoiceTcs(A)
-    Note over A: await — 선택 대기
+    Note over A: await - 선택 대기
     U->>A: PlayCatalog(다른 카탈로그) → cts.Cancel()
     B->>F: choiceTcs = myChoiceTcs(B)
     A->>A: 취소 예외 → finally 진입
     A->>F: ReferenceEquals(choiceTcs, myChoiceTcs(A))?
-    Note over A,F: false — 신 루프의 채널이므로 건드리지 않는다
+    Note over A,F: false - 신 루프의 채널이므로 건드리지 않는다
     U->>F: SelectChoice(key) → choiceTcs(B).TrySetResult
     F-->>B: 정상 수신
 ```
@@ -347,8 +347,8 @@ try {
 ```mermaid
 flowchart TD
     N["NotifyWaitConditionMet()"] --> Q{"waitConditionTcs != null"}
-    Q -->|"예 — 이미 대기 중"| S["TrySetResult → 즉시 진행"]
-    Q -->|"아니오 — 아직 도달 전"| L["waitConditionLatched = true"]
+    Q -->|"예 - 이미 대기 중"| S["TrySetResult → 즉시 진행"]
+    Q -->|"아니오 - 아직 도달 전"| L["waitConditionLatched = true"]
     L -.->|"나중에"| W["_ProcessWaitNode(Condition)"]
     W --> C{"waitConditionLatched"}
     C -->|예| R["래치 소비 후 NextFrame 1회로 통과"]
@@ -362,12 +362,12 @@ flowchart TD
 bool waitConditionLatched;
 ```
 
-래치는 `_CancelCurrentCatalog` 에서 해제된다 (`:564`) — 카탈로그를 넘어 신호가 새지
+래치는 `_CancelCurrentCatalog` 에서 해제된다 (`:564`) - 카탈로그를 넘어 신호가 새지
 않는다.
 
 ---
 
-## 흐름 5 — 종료와 취소
+## 흐름 5 - 종료와 취소
 
 ```mermaid
 flowchart TD
@@ -384,7 +384,7 @@ flowchart TD
 
     E3 --> G{"state 가 Idle 또는 Finished 인가"}
     E4 --> G
-    G -->|"예 — 발행하지 않는다"| CD["_CancelAndDisposeCts"]
+    G -->|"예 - 발행하지 않는다"| CD["_CancelAndDisposeCts"]
     G -->|아니오| INV["OnCatalogExit 발행"] --> CD
     CD --> RS["waitConditionLatched = false<br/>state = Idle"]
 ```
@@ -392,7 +392,7 @@ flowchart TD
 ```csharp
 // Graph/DialogueDirector.cs:555-566
 private void _CancelCurrentCatalog(string exitKey) {
-    // Finished 는 이미 종료 이벤트를 발행한 상태다 — 종전에는 여기서 한 번 더 발행되어
+    // Finished 는 이미 종료 이벤트를 발행한 상태다 - 종전에는 여기서 한 번 더 발행되어
     // 보상 지급 같은 구독자가 두 번 실행됐다.
     if (state != DialogueDirectorState.Idle
         && state != DialogueDirectorState.Finished
@@ -442,7 +442,7 @@ public void ClearAutoAdvanceOverride() => autoAdvanceOverride = -1f;
 ```
 
 **"auto 모드가 켜져 있는가"는 `HasAutoAdvanceOverride` 로 물어야 한다.** 게터가 유효값을
-반환하므로 `AutoAdvanceDelay < 0f` 판정은 항상 false 다 — `DialogueManager._OnInputAutoToggle`
+반환하므로 `AutoAdvanceDelay < 0f` 판정은 항상 false 다 - `DialogueManager._OnInputAutoToggle`
 이 이를 반영해 고쳐져 있다 (`DialogueManager.cs:317-323`).
 
 `isSkipping` 은 `PlayCatalog` 진입 시 false 로 리셋된다 (`:139`). 카탈로그 단위 플래그다.
@@ -452,7 +452,7 @@ public void ClearAutoAdvanceOverride() => autoAdvanceOverride = -1f;
 ## 사용 예
 
 ```csharp
-// 1) 바인드 — 둘 다 null 허용
+// 1) 바인드 - 둘 다 null 허용
 director.Bind(textController, variableContext);
 // textController == null → LineNode 는 워닝 1회 후 즉시 통과 (:302-309)
 // variables      == null → BranchNode 는 "false", VariableNode 는 무동작 (:387-390, :459-463)
@@ -463,7 +463,7 @@ director.PlayCatalog(catalog, someNodeUID);   // UID 가 무효하면 RootNode �
 // 3) 선택
 director.SelectChoice("accept");              // WaitingForChoice + validChoiceKeys 통과 필요
 
-// 4) 조건 대기 해제 — WaitNode 도달 전에 불러도 래치에 보관된다
+// 4) 조건 대기 해제 - WaitNode 도달 전에 불러도 래치에 보관된다
 director.NotifyWaitConditionMet();
 
 // 5) 강제 중단
@@ -478,7 +478,7 @@ director.Stop();                              // OnCatalogExit(catalog, "") 발�
 
 1. **`SelectChoice` 는 두 겹의 검증을 통과해야 한다.** `state == WaitingForChoice` 이고
    `validChoiceKeys` 에 있는 키여야 한다 (`:154-164`). 조건에 걸려 표시되지 않은 선택지
-   키를 외부에서 밀어 넣어도 분기가 일어나지 않는다 — UI 버그·조건 우회 입력에 대한
+   키를 외부에서 밀어 넣어도 분기가 일어나지 않는다 - UI 버그·조건 우회 입력에 대한
    무결성 경계다.
 2. **`OnCatalogStart` 는 루프 기동 뒤에 발행된다** (`:146-147`). 구독자가 그 안에서
    `PlayCatalog` 를 재호출해도 기동 자체가 오염되지 않게 하려는 순서다. 대신
@@ -506,9 +506,9 @@ director.Stop();                              // OnCatalogExit(catalog, "") 발�
     `ChoiceNode` fallback 이 쓰는 `_HasHubEdge`(`:242-247`)를 여기서도 쓰면 진단이
     원인 쪽을 가리킨다.
 11. **`DialogueDirector.CurrentNode` 는 호출처가 없다** (`:85`, 패키지 전역 grep 0건).
-12. **`DialogueCatalogSO.BgmKey` 이외에 `catalogTag` 를 읽는 곳은 한 군데뿐이다**
+12. **`DialogueCatalogSO.BgmUid` 이외에 `catalogTag` 를 읽는 곳은 한 군데뿐이다**
     (`DialogueDirector.cs:329`). `Tutorial` / `SystemMessage` 태그는 코드상 `Normal` 과
-    완전히 동일하게 동작한다 — 분류 라벨이다.
+    완전히 동일하게 동작한다 - 분류 라벨이다.
 
 ### 진단이 릴리즈에서 사라지는 지점
 
