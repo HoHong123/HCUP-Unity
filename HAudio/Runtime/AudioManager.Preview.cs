@@ -1,5 +1,4 @@
 ﻿#if UNITY_EDITOR
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using HAudio.Core;
@@ -11,23 +10,25 @@ using HAudio.Core;
  * 주의사항 ::
  * 1. 에디터에서만 사용되는 디버그 보조 코드입니다.
  * 2. 실제 로딩 결과를 가공해 보여주지만 로딩 정책 자체를 바꾸지는 않습니다.
+ * 3. 로드 여부는 재생과 같은 uid 경로로 확인합니다. 이름은 클립 참조가 가리키는 파일 이름입니다.
  * =========================================================
  */
 
 namespace HAudio {
     public partial class AudioManager {
         readonly Dictionary<AudioCatalogSO, int> previewCatalogRefs = new Dictionary<AudioCatalogSO, int>();
-        readonly HashSet<string> previewTokens = new HashSet<string>(StringComparer.Ordinal);
+        readonly HashSet<int> previewUids = new HashSet<int>();
 
         #region Public - Preview
         public AudioClipManagerSnapshot CreateSnapshot() {
             var snapshot = new AudioClipManagerSnapshot {
                 ManagerName = GetType().Name,
-                TokenCount = previewTokens.Count,
-                EntryCount = previewTokens.Count,
+                UidCount = previewUids.Count,
+                EntryCount = previewUids.Count,
             };
 
-            Dictionary<string, List<string>> tokenToCatalogs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var uidToCatalogs = new Dictionary<int, List<string>>();
+            var uidToName = new Dictionary<int, string>();
 
             foreach (var pair in previewCatalogRefs) {
                 AudioCatalogSO catalog = pair.Key;
@@ -37,17 +38,12 @@ namespace HAudio {
                 int entryCount = catalog.Entries?.Count ?? 0;
                 if (catalog.Entries != null) {
                     foreach (var entry in catalog.Entries) {
-                        if (entry == null) continue;
+                        if (entry == null || entry.Uid == 0) continue;
 
-                        string token = _NormalizeToken(entry.Token);
-                        if (string.IsNullOrWhiteSpace(token)) continue;
+                        _TrackCatalogName(uidToCatalogs, entry.Uid, catalog.name);
+                        uidToName.TryAdd(entry.Uid, entry.EditorClipName);
 
-                        _TrackCatalogName(tokenToCatalogs, token, catalog.name);
-
-                        AudioClip loadedClip = null;
-                        if (clipRepository != null && clipRepository.TryGet(token, out loadedClip) && loadedClip) {
-                            loadedCount++;
-                        }
+                        if (_IsPreviewLoaded(entry.Uid, out _)) loadedCount++;
                     }
                 }
 
@@ -59,17 +55,18 @@ namespace HAudio {
                 });
             }
 
-            List<string> orderedTokens = new List<string>(previewTokens);
-            orderedTokens.Sort(StringComparer.Ordinal);
+            List<int> orderedUids = new List<int>(previewUids);
+            orderedUids.Sort();
 
-            foreach (var token in orderedTokens) {
-                AudioClip clip = null;
-                bool isLoaded = clipRepository != null && clipRepository.TryGet(token, out clip) && clip;
+            foreach (int uid in orderedUids) {
+                bool isLoaded = _IsPreviewLoaded(uid, out AudioClip clip);
                 if (isLoaded) snapshot.LoadedCount++;
 
-                tokenToCatalogs.TryGetValue(token, out var catalogNames);
+                uidToCatalogs.TryGetValue(uid, out var catalogNames);
+                uidToName.TryGetValue(uid, out string clipName);
                 snapshot.Entries.Add(new AudioClipManagerSnapshot.Entry {
-                    Token = token,
+                    Uid = uid,
+                    Name = string.IsNullOrEmpty(clipName) ? $"uid {uid}" : clipName,
                     IsLoaded = isLoaded,
                     Clip = clip,
                     ClipName = clip ? clip.name : string.Empty,
@@ -83,9 +80,14 @@ namespace HAudio {
         #endregion
 
         #region Private - Preview
-        private void _TrackPreviewToken(string token) {
-            if (string.IsNullOrWhiteSpace(token)) return;
-            previewTokens.Add(token);
+        private bool _IsPreviewLoaded(int uid, out AudioClip clip) {
+            clip = null;
+            return clipRepository != null && clipRepository.TryGet(uid, out clip) && clip;
+        }
+
+        private void _TrackPreviewUid(int uid) {
+            if (uid == 0) return;
+            previewUids.Add(uid);
         }
 
         private void _TrackPreviewCatalog(AudioCatalogSO catalog) {
@@ -101,7 +103,7 @@ namespace HAudio {
             if (catalog.Entries == null) return;
             foreach (var entry in catalog.Entries) {
                 if (entry == null) continue;
-                _TrackPreviewToken(_NormalizeToken(entry.Token));
+                _TrackPreviewUid(entry.Uid);
             }
         }
 
@@ -118,13 +120,13 @@ namespace HAudio {
         }
 
         private void _TrackCatalogName(
-            Dictionary<string, List<string>> tokenToCatalogs,
-            string token,
+            Dictionary<int, List<string>> uidToCatalogs,
+            int uid,
             string catalogName) {
 
-            if (!tokenToCatalogs.TryGetValue(token, out var catalogNames)) {
+            if (!uidToCatalogs.TryGetValue(uid, out var catalogNames)) {
                 catalogNames = new List<string>();
-                tokenToCatalogs.Add(token, catalogNames);
+                uidToCatalogs.Add(uid, catalogNames);
             }
 
             if (!catalogNames.Contains(catalogName)) {
@@ -138,7 +140,7 @@ namespace HAudio {
 /* =========================================================
  * @Jason - PKH
  * 주요 기능 ::
- * 1. preview 대상 catalog와 token을 추적합니다.
+ * 1. preview 대상 catalog와 uid를 추적합니다.
  * 2. 현재 상태를 AudioClipManagerSnapshot으로 변환합니다.
  *
  * 사용법 ::
@@ -152,6 +154,17 @@ namespace HAudio {
  * 기타 ::
  * 1. 디버그용 HashSet과 Dictionary를 내부에서 유지합니다.
  * 2. 재생 로직과 해제 로직은 본체 AudioManager에 있습니다.
+ * =========================================================
+ * Dev Log
+ * =========================================================
+ * @Jason - PKH 2026.12.10 token 추적을 uid 추적으로
+ *
+ * # 변경
+ * - previewTokens (string) 를 previewUids (int) 로 바꿨다. 로드 여부는 clipRepository.TryGet(uid) 로 본다.
+ * - 스냅샷 엔트리 이름은 카탈로그 엔트리 참조의 파일 이름 (EditorClipName) 이다. 카탈로그 밖 uid 는 "uid {값}" 으로 표시한다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 문자열을 없앴다. 재생 경로와 같은 uid 키로 확인해야 로드 상태가 맞다.
  * =========================================================
  */
 #endif
