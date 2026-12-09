@@ -18,7 +18,9 @@ namespace HAudio {
     public sealed class AudioClipManagerSnapshot {
         [Serializable]
         public sealed class Entry {
-            public string Token;
+            public int Uid;
+            // 카탈로그 엔트리 참조가 가리키는 파일 이름. 카탈로그 밖 uid 는 "uid {값}".
+            public string Name;
             public bool IsLoaded;
             public AudioClip Clip;
             public string ClipName;
@@ -35,7 +37,7 @@ namespace HAudio {
         }
 
         public string ManagerName;
-        public int TokenCount;
+        public int UidCount;
         public int LoadedCount;
         public int EntryCount;
 
@@ -47,7 +49,7 @@ namespace HAudio {
 /* =========================================================
  * @Jason - PKH
  * 주요 기능 ::
- * 1. token, clip, catalog 상태를 하나의 스냅샷으로 정리합니다.
+ * 1. uid, clip, catalog 상태를 하나의 스냅샷으로 정리합니다.
  * 2. 인스펙터 확인에 필요한 중첩 DTO를 제공합니다.
  *
  * 사용법 ::
@@ -61,6 +63,16 @@ namespace HAudio {
  * 기타 ::
  * 1. Serializable 구조만 제공합니다.
  * 2. 에디터 가시성 목적의 데이터 컨테이너입니다.
+ * =========================================================
+ * Dev Log
+ * =========================================================
+ * @Jason - PKH 2026.12.10 token 필드를 uid · 이름으로
+ *
+ * # 변경
+ * - Entry.Token 을 Uid (int) 와 Name (참조 파일 이름) 으로, TokenCount 를 UidCount 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 문자열을 없앴다.
  * =========================================================
  */
 #endif
