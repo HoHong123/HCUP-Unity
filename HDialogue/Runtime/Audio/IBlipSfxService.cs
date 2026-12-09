@@ -4,13 +4,13 @@
  * -- 글자 효과음 서비스 계약 인터페이스 (Phase 4).
  *
  * 특징 / 지원기능 ::
- * + PlayBlip(string token) : string token 기반 블립 사운드 재생 요청
+ * + PlayBlip(int uid) : uid (AudioClips enum 값) 기반 블립 사운드 재생 요청. 0 은 무음
  *
  * 주의사항 ::
  * HUI → HAudio 직접 참조 금지를 위해 설계된 DI 계약.
  * AudioManagerBlipAdapter가 같은 HDialogue 패키지 내에서 구현.
  * DialogueBlipSfxAgent.blipServiceSource 슬롯에 MonoBehaviour로 배선.
- * AudioClips enum은 레거시 SoundManager 전용 — 이 인터페이스는 string 토큰만 사용.
+ * HDialogue 는 게임 코드 (AudioClips enum) 를 모른다. uid 는 int 로만 다룬다.
  * =========================================================
  */
 #endif
@@ -18,7 +18,7 @@
 namespace HDialogue {
     public interface IBlipSfxService {
         #region Public
-        void PlayBlip(string token);
+        void PlayBlip(int uid);
         #endregion
     }
 }
@@ -26,6 +26,15 @@ namespace HDialogue {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 (수정) :: PlayBlip(string token) → PlayBlip(int uid)
+ *
+ * # 변경
+ * - 블립 재생 인자를 string token 에서 int uid 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 카탈로그에서 token 문자열을 없앴다. 재생은 uid 하나로 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.05.19 (수정) :: PlayBlip(AudioClips) 오버로드 제거 롤백
  *
