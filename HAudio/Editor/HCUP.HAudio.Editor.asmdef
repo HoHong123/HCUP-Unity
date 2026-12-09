@@ -3,6 +3,7 @@
     "rootNamespace": "HAudio.Editor",
     "references": [
         "Unity.Addressables.Editor",
+        "Unity.Addressables",
         "HCUP.HAudio",
         "HCUP.HUtil",
         "HCUP.HUtil.Editor",
