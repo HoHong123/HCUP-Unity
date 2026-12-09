@@ -17,7 +17,8 @@ namespace HAudio.Editor {
             public AudioMajorCategory Major;
             public AudioClip Clip;
             public AudioCatalogSO Catalog;
-            public string Token;
+            // 클립 참조가 가리키는 파일 이름. 카탈로그에 저장하지 않는다.
+            public string Name;
             public string Path;
         }
         #endregion
@@ -33,9 +34,6 @@ namespace HAudio.Editor {
         bool showOnlyMissingClip;
 
         [SerializeField]
-        bool showOnlyMissingToken;
-
-        [SerializeField]
         bool showOnlyMissingPath;
 
         [SerializeField]
@@ -48,7 +46,6 @@ namespace HAudio.Editor {
 
         string searchText = "";
         bool searchByName = true;
-        bool searchByToken = true;
         bool searchByPath = true;
         bool searchByClip = true;
 
@@ -58,7 +55,7 @@ namespace HAudio.Editor {
         #region Host
         // 이 패널은 SoundToolsWindow 의 탭으로 그려진다. EditorWindow 를 상속하지 않으므로
         // Repaint 같은 창 기능은 호스트를 통해 부른다. [NonSerialized] 인 이유는 창 참조를
-        // 직렬화하면 도메인 리로드 후 죽은 참조가 남기 때문 — 매 Draw 에서 다시 받는다.
+        // 직렬화하면 도메인 리로드 후 죽은 참조가 남기 때문 - 매 Draw 에서 다시 받는다.
         [NonSerialized]
         EditorWindow host;
 
@@ -93,13 +90,13 @@ namespace HAudio.Editor {
         private void _DrawToolbar() {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
                 using (new EditorGUILayout.HorizontalScope()) {
-                    if (GUILayout.Button("Update All Catalogs (Token/Path From Clips)", GUILayout.Height(24))) {
-                        _UpdateAllCatalogsTokenAndPathFromClips();
+                    if (GUILayout.Button("Update All Catalogs (Path From Clips)", GUILayout.Height(24))) {
+                        _UpdateAllCatalogsPathsFromClips();
                         dirtyRows = true;
                     }
 
-                    if (GUILayout.Button("Resolve Clips From Token/Path (All)", GUILayout.Height(24))) {
-                        _ResolveAllCatalogsClipsFromTokenAndPath();
+                    if (GUILayout.Button("Resolve Clips From Path (All)", GUILayout.Height(24))) {
+                        _ResolveAllCatalogsClipsFromPaths();
                         dirtyRows = true;
                     }
                 }
@@ -108,12 +105,6 @@ namespace HAudio.Editor {
                     bool nextMissingClip = EditorGUILayout.ToggleLeft("Only Missing Clip", showOnlyMissingClip, GUILayout.Width(160));
                     if (nextMissingClip != showOnlyMissingClip) {
                         showOnlyMissingClip = nextMissingClip;
-                        dirtyRows = true;
-                    }
-
-                    bool nextMissingToken = EditorGUILayout.ToggleLeft("Only Missing Token", showOnlyMissingToken, GUILayout.Width(170));
-                    if (nextMissingToken != showOnlyMissingToken) {
-                        showOnlyMissingToken = nextMissingToken;
                         dirtyRows = true;
                     }
 
@@ -212,9 +203,6 @@ namespace HAudio.Editor {
                 using (new EditorGUILayout.HorizontalScope()) {
                     bool nextName = EditorGUILayout.ToggleLeft("Name", searchByName, GUILayout.Width(70));
                     if (nextName != searchByName) { searchByName = nextName; dirtyRows = true; }
-
-                    bool nextToken = EditorGUILayout.ToggleLeft("Token", searchByToken, GUILayout.Width(70));
-                    if (nextToken != searchByToken) { searchByToken = nextToken; dirtyRows = true; }
 
                     bool nextPath = EditorGUILayout.ToggleLeft("Path", searchByPath, GUILayout.Width(70));
                     if (nextPath != searchByPath) { searchByPath = nextPath; dirtyRows = true; }
@@ -346,16 +334,16 @@ namespace HAudio.Editor {
                 }
 
                 using (new EditorGUILayout.HorizontalScope()) {
-                    EditorGUILayout.LabelField("Token", GUILayout.Width(42));
-                    EditorGUILayout.SelectableLabel(row.Token ?? "", EditorStyles.textField, GUILayout.Height(18));
+                    EditorGUILayout.LabelField("Name", GUILayout.Width(42));
+                    EditorGUILayout.SelectableLabel(row.Name ?? "", EditorStyles.textField, GUILayout.Height(18));
 
                     if (GUILayout.Button("Update", GUILayout.Width(80))) {
-                        _UpdateSingleTokenAndPathFromClip(row);
+                        _UpdateSinglePathFromClip(row);
                         dirtyRows = true;
                     }
 
                     if (GUILayout.Button("Resolve", GUILayout.Width(80))) {
-                        _ResolveSingleClipFromTokenAndPath(row);
+                        _ResolveSingleClipFromPath(row);
                         dirtyRows = true;
                     }
                 }
@@ -363,14 +351,6 @@ namespace HAudio.Editor {
                 using (new EditorGUILayout.HorizontalScope()) {
                     EditorGUILayout.LabelField("Path", GUILayout.Width(42));
                     EditorGUILayout.SelectableLabel(row.Path ?? "", EditorStyles.textField, GUILayout.Height(18));
-                }
-
-                using (new EditorGUILayout.HorizontalScope()) {
-                    EditorGUILayout.LabelField("ResKey", GUILayout.Width(42));
-                    EditorGUILayout.SelectableLabel(
-                        AudioCatalogSO.BuildResourcesLoadKey(row.Path, row.Token),
-                        EditorStyles.textField,
-                        GUILayout.Height(18));
                 }
             }
         }
@@ -396,9 +376,9 @@ namespace HAudio.Editor {
                         Catalog = catalog,
                         Index = j,
                         Major = e.Major,
-                        Token = e.Token,
+                        Name = e.EditorClipName,
                         Path = e.Path,
-                        Clip = _TryGetEditorClip(e)
+                        Clip = e.EditorClip
                     };
 
                     if (!_PassFilter(row)) continue;
@@ -409,7 +389,7 @@ namespace HAudio.Editor {
             rows = rows
                 .OrderBy(row => row.Catalog ? row.Catalog.name : "")
                 .ThenBy(row => (int)row.Major)
-                .ThenBy(row => row.Token, StringComparer.Ordinal)
+                .ThenBy(row => row.Name, StringComparer.Ordinal)
                 .ToList();
 
             dirtyRows = false;
@@ -417,7 +397,6 @@ namespace HAudio.Editor {
 
         private bool _PassFilter(Row row) {
             if (showOnlyMissingClip && row.Clip) return false;
-            if (showOnlyMissingToken && !string.IsNullOrWhiteSpace(row.Token)) return false;
             if (showOnlyMissingPath && !string.IsNullOrWhiteSpace(row.Path)) return false;
             if (string.IsNullOrWhiteSpace(searchText)) return true;
             return _MatchQuery(row, searchText.Trim());
@@ -429,10 +408,8 @@ namespace HAudio.Editor {
                 return true;
             if (row.Major.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 return true;
-            if (searchByName && row.Clip && row.Clip.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (searchByToken && !string.IsNullOrWhiteSpace(row.Token) &&
-                row.Token.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (searchByName && !string.IsNullOrWhiteSpace(row.Name) &&
+                row.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 return true;
             if (searchByPath && !string.IsNullOrWhiteSpace(row.Path) &&
                 row.Path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
@@ -443,12 +420,12 @@ namespace HAudio.Editor {
             return false;
         }
 
-        private void _UpdateAllCatalogsTokenAndPathFromClips() {
+        private void _UpdateAllCatalogsPathsFromClips() {
             catalogs.RemoveAll(x => !x);
 
             foreach (var catalog in catalogs) {
                 if (!catalog) continue;
-                catalog.EditorUpdateTokenAndPathFromClips();
+                catalog.EditorUpdatePathsFromClips();
                 EditorUtility.SetDirty(catalog);
             }
 
@@ -456,12 +433,12 @@ namespace HAudio.Editor {
             _Repaint();
         }
 
-        private void _ResolveAllCatalogsClipsFromTokenAndPath() {
+        private void _ResolveAllCatalogsClipsFromPaths() {
             catalogs.RemoveAll(x => !x);
 
             foreach (var catalog in catalogs) {
                 if (!catalog) continue;
-                catalog.EditorResolveClipsFromTokenAndPath();
+                catalog.EditorResolveClipsFromPaths();
                 EditorUtility.SetDirty(catalog);
             }
 
@@ -469,47 +446,28 @@ namespace HAudio.Editor {
             _Repaint();
         }
 
-        private void _UpdateSingleTokenAndPathFromClip(Row row) {
+        private void _UpdateSinglePathFromClip(Row row) {
             if (!row.Catalog || !row.Clip) return;
-            row.Catalog.EditorUpdateTokenAndPathFromClips();
+            row.Catalog.EditorUpdatePathsFromClips();
             EditorUtility.SetDirty(row.Catalog);
             AssetDatabase.SaveAssets();
         }
 
-        private void _ResolveSingleClipFromTokenAndPath(Row row) {
+        private void _ResolveSingleClipFromPath(Row row) {
             if (!row.Catalog) return;
-            row.Catalog.EditorResolveClipsFromTokenAndPath();
+            row.Catalog.EditorResolveClipsFromPaths();
             EditorUtility.SetDirty(row.Catalog);
             AssetDatabase.SaveAssets();
         }
 
-        private AudioClip _TryGetEditorClip(AudioCatalogSO.Entry entry) {
-            try {
-                var prop = entry.GetType().GetProperty("EditorClip");
-                if (prop != null) return prop.GetValue(entry) as AudioClip;
-            }
-            catch (System.Reflection.TargetInvocationException) {
-                // 선택적 EditorClip 프로퍼티 탐침 — getter 예외만 무시하고 그 외 예외는 드러낸다.
-            }
-
-            return null;
-        }
-
+        // 엔트리의 클립 참조를 고른 클립의 GUID 로 바꾼다. uid 는 바꾸지 않으므로 이름이 다른 클립이면 다시 Search 해야 한다.
         private void _SetEditorClip(AudioCatalogSO catalog, int index, AudioClip clip) {
             Assert.IsNotNull(catalog);
             if (!catalog) return;
+            if (index < 0 || index >= catalog.Entries.Count || catalog.Entries[index] == null) return;
 
-            var so = new SerializedObject(catalog);
-            var entriesProp = so.FindProperty("entries");
-            if (entriesProp == null || !entriesProp.isArray) return;
-            if (index < 0 || index >= entriesProp.arraySize) return;
-
-            var entryProp = entriesProp.GetArrayElementAtIndex(index);
-            var clipProp = entryProp.FindPropertyRelative("editorClip");
-            if (clipProp == null) return;
-
-            clipProp.objectReferenceValue = clip;
-            so.ApplyModifiedPropertiesWithoutUndo();
+            Undo.RecordObject(catalog, "Set Audio Catalog Clip");
+            catalog.Entries[index].EditorSetClip(clip);
 
             EditorUtility.SetDirty(catalog);
             AssetDatabase.SaveAssets();
