@@ -5,19 +5,21 @@
  *
  * 특징 / 지원기능 ::
  * + Bind(DialogueDirector) / Unbind() - 디렉터 이벤트 구독·해제
- * + OnCatalogStart  → AudioManager.PlayBGM(catalog.BgmKey) - BgmKey 비어 있으면 스킵
+ * + OnCatalogStart  → AudioManager.PlayBGM(catalog.BgmUid) - BgmUid 가 0 이면 스킵
  * + OnCatalogExit   → AudioManager.StopBGM() - BGM 재생 중일 때만 정지. 페이드 시간은 AudioManager 가 정한다
- * + OnEventFired    → "sfx." 접두 키 감지 → AudioManager.Play(arg)
+ * + OnEventFired    → "sfx." 접두 키 감지 → arg 를 정수 uid 로 읽어 AudioManager.Play(uid)
  *
  * 주의사항 ::
- * sfx.* arg 토큰은 AudioManager에 미리 PrewarmToken 필요.
+ * sfx.* arg 는 HAudio uid (AudioClips 정수 값) 다. AudioManager 에 미리 프리웜해야 한다.
  * DialogueManager SerializeField 슬롯에 Inspector 연결 후 Bind() 호출.
  * =========================================================
  */
 #endif
 
 using System;
+using System.Globalization;
 using HAudio;
+using HDiagnosis.Logger;
 using UnityEngine;
 
 namespace HDialogue {
@@ -57,9 +59,9 @@ namespace HDialogue {
 
         #region Private
         private void _OnCatalogStart(DialogueCatalogSO catalog) {
-            if (string.IsNullOrEmpty(catalog.BgmKey)) return;
+            if (catalog.BgmUid == 0) return;
             if (AudioManager.Instance == null) return;
-            AudioManager.Instance.PlayBGM(catalog.BgmKey);
+            AudioManager.Instance.PlayBGM(catalog.BgmUid);
             isBgmPlaying = true;
         }
 
@@ -74,7 +76,12 @@ namespace HDialogue {
             if (!key.StartsWith(SFX_PREFIX, StringComparison.Ordinal)) return;
             if (string.IsNullOrEmpty(arg)) return;
             if (AudioManager.Instance == null) return;
-            AudioManager.Instance.Play(arg);
+            if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int uid)) {
+                HLogger.Error($"[DialogueAudioController] Event '{key}' argument is not a uid. arg={arg}. Write the HAudio uid (AudioClips value) as an integer.");
+                return;
+            }
+
+            AudioManager.Instance.Play(uid);
         }
         #endregion
     }
@@ -83,6 +90,16 @@ namespace HDialogue {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 uid 재생으로
+ *
+ * # 변경
+ * - OnCatalogStart 는 catalog.BgmUid 로 PlayBGM(int) 를 부른다. 0 이면 BGM 없음.
+ * - sfx.* 이벤트 arg 를 정수 uid 로 읽어 Play(int) 를 부른다. 정수가 아니면 오류를 남기고 재생하지 않는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 에서 string token 재생 API 를 없앴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.02 BGM 정지를 AudioManager.StopBGM() 하나로
  *
