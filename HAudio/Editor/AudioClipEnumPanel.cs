@@ -208,12 +208,20 @@ namespace HAudio.Editor {
             _Repaint();
         }
 
-        // 저장된 엔트리 uid 가 이름 해시와 다르면 (Search 안 한 옛 카탈로그) 에러.
+        // 이름은 클립 참조가 가리키는 파일 이름이다. 참조가 비었거나 uid 가 그 이름의 해시와 다르면 (Search 안 한 카탈로그 · 파일 이름 변경) 에러.
         private static void _CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources, List<string> errors) {
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
-                if (entry == null || entry.Uid == AudioCatalogSearch.ToUid(entry.Token)) continue;
+                if (entry == null) continue;
 
-                errors.Add($"{LOG_TAG} Catalog uid is not the name hash. catalog={catalog.name}, token={entry.Token}, stored={entry.Uid}, expected={AudioCatalogSearch.ToUid(entry.Token)}. " +
+                string name = entry.EditorClipName;
+                if (string.IsNullOrEmpty(name)) {
+                    errors.Add($"{LOG_TAG} Catalog entry has an empty clip reference or its asset is missing. catalog={catalog.name}, uid={entry.Uid}. " +
+                               "Search this catalog again in the Catalog Generator tab.");
+                    return;
+                }
+                if (entry.Uid == AudioCatalogSearch.ToUid(name)) continue;
+
+                errors.Add($"{LOG_TAG} Catalog uid is not the name hash. catalog={catalog.name}, name={name}, stored={entry.Uid}, expected={AudioCatalogSearch.ToUid(name)}. " +
                            "Search this catalog again in the Catalog Generator tab.");
                 return;
             }
@@ -339,7 +347,7 @@ namespace HAudio.Editor {
                 if (!pathByName.TryAdd(catalog.name, catalogPath)) duplicatedNames.Add(catalog.name);
                 var clipGuids = new HashSet<string>(StringComparer.Ordinal);
                 foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
-                    if (entry != null && entry.EditorClip) clipGuids.Add(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(entry.EditorClip)));
+                    if (entry != null && entry.EditorClipGuid.Length > 0) clipGuids.Add(entry.EditorClipGuid);
                 }
                 guidsByCatalog[catalog.name] = clipGuids;
             }
@@ -365,6 +373,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 이름 검사를 클립 참조의 파일 이름으로
+ *
+ * # 변경
+ * - _CollectSources 가 entry.Token 대신 참조 파일 이름 (EditorClipName) 으로 uid 를 검사한다. 참조가 비었거나 에셋이 없으면 에러.
+ * - 카탈로그별 클립 GUID 목록을 참조 GUID (EditorClipGuid) 에서 바로 읽는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 필드를 없앴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 설정 에셋 없이 동작 (생성 파일이 정본)
  *
