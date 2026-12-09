@@ -1,18 +1,19 @@
 ﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 오디오 클립 목록 카탈로그입니다. 엔트리마다 token (파일 이름), uid (이름의 해시), 로드 주소, 미리듣기 클립을 가집니다.
+ * 오디오 클립 목록 카탈로그입니다. 엔트리마다 uid (파일 이름의 해시), Resources 경로, 클립 참조 (AssetReference) 를 가집니다.
  *
  * 특징 / 지원기능 ::
- * + uid 는 token 의 해시이며 카탈로그 Search 가 채웁니다. 게임 쪽 AudioClips enum 의 원소 값과 같습니다.
+ * + uid 는 파일 이름의 해시이며 카탈로그 Search 가 채웁니다. 게임 쪽 AudioClips enum 의 원소 값과 같습니다.
+ * + Addressable 모드는 클립 참조의 GUID 로, Resources 모드는 path 로 로드합니다. 이름 문자열은 저장하지 않습니다.
  * + 에디터 전용 Source Folders · Extra Clips 가 Search 의 입력입니다. 빌드에는 들어가지 않습니다.
  *
  * 사용법 ::
  * + SoundToolsWindow 의 "Catalog Generator" 탭에서 Search 로 만들고 고칩니다. 런타임 조회는 AudioCatalogRegistry 가 맡습니다.
  *
  * 주의사항 ::
- * + 엔트리를 손으로 고치지 않습니다. uid 가 이름의 해시와 다르면 Enum Generate 가 거부합니다.
- * + TryParseUid / TryParseName 은 이전 token 규약 "{uid}_{이름}" 전용입니다.
+ * + 엔트리를 손으로 고치지 않습니다. uid 가 파일 이름의 해시와 다르면 Enum Generate 가 거부합니다.
+ * + 에디터 표시 이름은 참조가 가리키는 파일 이름입니다 (EditorClipName). 파일 이름을 바꾸면 다시 Search 해야 uid 가 맞습니다.
  * =========================================================
  */
 #endif
@@ -21,6 +22,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using HInspector;
+using HResource.Provider;
 
 #if UNITY_EDITOR
 using UnityEditor;
@@ -37,9 +39,12 @@ namespace HAudio.Core {
         public const string DROPDOWN_SOURCE_ID = "HAudio.Clips";
         #endregion
 
+#if UNITY_EDITOR
         #region Private - Const
         const string RESOURCE_ROOT = "Assets/Resources/";
+        const string AUDIO_CLIP_FILTER = "t:AudioClip";
         #endregion
+#endif
 
         #region Public - Nested Types
         [Serializable]
@@ -49,33 +54,43 @@ namespace HAudio.Core {
             [SerializeField]
             AudioMajorCategory major;
 
-            // 런타임 신원. token 의 해시이며 카탈로그 Search 가 채운다. 재생마다 문자열을 다루지 않으려고 따로 둔다.
-            // 이 값이 게임 쪽 AudioClips enum 의 원소 값이 된다.
+            // 런타임 신원. 파일 이름의 해시이며 카탈로그 Search 가 채운다. 이 값이 게임 쪽 AudioClips enum 의 원소 값이 된다.
             [HTitle("Identity")]
             [SerializeField]
             int uid;
 
-            [HTitle("Load Token")]
-            [SerializeField]
-            string token;
-
+            // Resources 모드 전용 로드 경로 (Resources 기준, 확장자 없음). Resources 밖 클립은 빈 문자열이다.
+            [HTitle("Load")]
             [SerializeField]
             string path;
 
-#if UNITY_EDITOR
-            [HTitle("Editor Preview")]
+            // Addressable 모드의 로드 참조. 키는 이 참조의 GUID 다. 에디터 미리듣기 · 표시 이름도 이 참조에서 얻는다.
             [SerializeField]
-            AudioClip editorClip;
-#endif
+            AssetReferenceAudioClip clipReference;
             #endregion
 
             #region Public - Properties
             public AudioMajorCategory Major => major;
             public int Uid => uid;
-            public string Token => token;
             public string Path => path;
+            public AssetReferenceAudioClip ClipReference => clipReference;
 #if UNITY_EDITOR
-            public AudioClip EditorClip => editorClip;
+            /// <summary> 참조의 GUID. 참조가 비어 있으면 빈 문자열. </summary>
+            public string EditorClipGuid => clipReference != null && clipReference.AssetGUID != null ? clipReference.AssetGUID : string.Empty;
+
+            /// <summary> 참조가 가리키는 에셋 경로. 참조가 비었거나 에셋이 없으면 빈 문자열. </summary>
+            public string EditorClipAssetPath => EditorClipGuid.Length > 0 ? AssetDatabase.GUIDToAssetPath(EditorClipGuid) : string.Empty;
+
+            /// <summary> 표시 · 검색 · 열거형 이름. 참조가 가리키는 파일 이름 (확장자 제외). 저장하지 않는다. </summary>
+            public string EditorClipName => System.IO.Path.GetFileNameWithoutExtension(EditorClipAssetPath);
+
+            /// <summary> 미리듣기 · 표시용 클립. 참조 GUID 로 찾는다. </summary>
+            public AudioClip EditorClip {
+                get {
+                    string assetPath = EditorClipAssetPath;
+                    return assetPath.Length > 0 ? AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath) : null;
+                }
+            }
 #endif
             #endregion
 
@@ -83,9 +98,13 @@ namespace HAudio.Core {
             #region Public - Editor
             public void EditorSetMajor(AudioMajorCategory value) => major = value;
             public void EditorSetUid(int value) => uid = value;
-            public void EditorSetToken(string value) => token = value;
             public void EditorSetPath(string value) => path = value;
-            public void EditorSetClip(AudioClip value) => editorClip = value;
+            public void EditorSetClipGuid(string value) => clipReference = new AssetReferenceAudioClip(value ?? string.Empty);
+
+            public void EditorSetClip(AudioClip value) {
+                string guid = value ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : string.Empty;
+                EditorSetClipGuid(guid);
+            }
             #endregion
 #endif
         }
@@ -102,8 +121,6 @@ namespace HAudio.Core {
         [SerializeField]
         List<AudioClip> extraClips = new();
 #endif
-
-        Dictionary<string, Entry> entryMap;
         #endregion
 
         #region Public - Properties
@@ -112,95 +129,6 @@ namespace HAudio.Core {
         public IReadOnlyList<DefaultAsset> SourceFolders => sourceFolders;
         public IReadOnlyList<AudioClip> ExtraClips => extraClips;
 #endif
-        #endregion
-
-        #region Public - Cache
-        public void BuildCache() {
-            entryMap = new Dictionary<string, Entry>(entries.Count, StringComparer.Ordinal);
-
-            for (int k = 0; k < entries.Count; k++) {
-                Entry entry = entries[k];
-                // Assert 는 릴리즈에서 제거된다 - 유효하지 않은 행은 런타임에도 건너뛴다.
-                if (entry == null) {
-                    Debug.LogError($"[AudioCatalogSO] Entry is null. index={k}", this);
-                    continue;
-                }
-                string token = _NormalizeRuntimeToken(entry.Token);
-                if (string.IsNullOrWhiteSpace(token)) {
-                    Debug.LogError($"[AudioCatalogSO] Token is empty. index={k}", this);
-                    continue;
-                }
-                if (entryMap.ContainsKey(token)) {
-                    Debug.LogError($"[AudioCatalogSO] Duplicated token detected. token={token}, index={k}", this);
-                    continue;
-                }
-                entryMap.Add(token, entry);
-            }
-        }
-
-        public bool TryGet(string token, out Entry entry) {
-            if (entryMap == null) BuildCache();
-            return entryMap.TryGetValue(_NormalizeRuntimeToken(token), out entry);
-        }
-
-        // 에디터의 _NormalizeToken 은 확장자 제거까지 수행하는 저작용이라 런타임에서 쓸 수 없다
-        // (#if UNITY_EDITOR 안에 있다). 런타임 정규화는 registry/repository 와 동일하게 Trim 만 한다.
-        private static string _NormalizeRuntimeToken(string token) {
-            if (string.IsNullOrWhiteSpace(token)) return string.Empty;
-            return token.Trim();
-        }
-        #endregion
-
-        #region Public - Token Identity
-        // 이전 token 규약 "{uid}_{이름}" (예: "600003_Click") 해석. uid 필드가 비어 있던 옛 카탈로그 복구용이다.
-        // 새 token 은 파일 이름 (C# 식별자) 이라 숫자로 시작하지 않으므로 TryParseUid 는 항상 false 다.
-
-        /// <summary> token 접두의 uid 를 뽑는다. 규약을 어긴 token 이면 false. </summary>
-        public static bool TryParseUid(string token, out int uid) {
-            uid = 0;
-            if (string.IsNullOrWhiteSpace(token)) return false;
-
-            string trimmed = token.Trim();
-            int separator = trimmed.IndexOf('_');
-            // 구분자가 없거나, 맨 앞이거나, 숫자부가 없으면 규약 위반이다.
-            if (separator < 1) return false;
-
-            for (int k = 0; k < separator; k++) {
-                if (!char.IsDigit(trimmed[k])) return false;
-            }
-
-            // int.Parse 대신 TryParse - 자릿수가 int 범위를 넘는 token 도 조용히 통과시키지 않는다.
-            return int.TryParse(
-                trimmed.Substring(0, separator),
-                System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out uid);
-        }
-
-        /// <summary> 이전 규약 token 의 uid 접두를 뺀 이름부를 뽑는다. </summary>
-        public static bool TryParseName(string token, out string name) {
-            name = string.Empty;
-            if (string.IsNullOrWhiteSpace(token)) return false;
-
-            string trimmed = token.Trim();
-            int separator = trimmed.IndexOf('_');
-            if (separator < 1 || separator + 1 >= trimmed.Length) return false;
-
-            name = trimmed.Substring(separator + 1);
-            return !string.IsNullOrWhiteSpace(name);
-        }
-        #endregion
-
-        #region Public - Load Key Builder
-        public static string BuildResourcesLoadKey(string path, string token) {
-            if (string.IsNullOrWhiteSpace(token)) return string.Empty;
-            if (string.IsNullOrWhiteSpace(path)) return token;
-            return $"{path.Trim('/')}/{token}";
-        }
-
-        public static string BuildAddressableLoadKey(string token) {
-            return string.IsNullOrWhiteSpace(token) ? string.Empty : token;
-        }
         #endregion
 
 #if UNITY_EDITOR
@@ -214,15 +142,13 @@ namespace HAudio.Core {
 
         public void EditorAddEntry(
             AudioMajorCategory major,
-            string token,
             string path,
-            AudioClip clip,
+            string clipGuid,
             int uid) {
             Entry entry = new Entry();
             entry.EditorSetMajor(major);
-            entry.EditorSetToken(_NormalizeToken(token));
-            entry.EditorSetPath(_NormalizeFolderPath(path));
-            entry.EditorSetClip(clip);
+            entry.EditorSetPath(_NormalizeResourcesPath(path));
+            entry.EditorSetClipGuid(clipGuid);
             entry.EditorSetUid(uid);
             entries.Add(entry);
         }
@@ -243,29 +169,17 @@ namespace HAudio.Core {
             }
         }
 
-        [ContextMenu("Editor/Update Token And Path From Clips")]
-        public void EditorUpdateTokenAndPathFromClips() {
+        [ContextMenu("Editor/Update Paths From Clips")]
+        public void EditorUpdatePathsFromClips() {
             bool changed = false;
 
             foreach (Entry entry in entries) {
-                if (entry == null || entry.EditorClip == null) continue;
+                if (entry == null) continue;
+                if (!_TryParseResourcesAsset(entry.EditorClipAssetPath, out string loadPath)) continue;
+                if (string.Equals(entry.Path, loadPath, StringComparison.Ordinal)) continue;
 
-                string assetPath = AssetDatabase.GetAssetPath(entry.EditorClip);
-                if (!_TryParseResourcesAsset(assetPath, out string folderPath, out string token))
-                    continue;
-
-                string normalizedToken = _NormalizeToken(token);
-                string normalizedPath = _NormalizeFolderPath(folderPath);
-
-                if (!string.Equals(entry.Token, normalizedToken, StringComparison.Ordinal)) {
-                    entry.EditorSetToken(normalizedToken);
-                    changed = true;
-                }
-
-                if (!string.Equals(entry.Path, normalizedPath, StringComparison.Ordinal)) {
-                    entry.EditorSetPath(normalizedPath);
-                    changed = true;
-                }
+                entry.EditorSetPath(loadPath);
+                changed = true;
             }
 
             if (!changed) return;
@@ -274,20 +188,19 @@ namespace HAudio.Core {
             AssetDatabase.SaveAssets();
         }
 
-        [ContextMenu("Editor/Resolve Clips From Token And Path")]
-        public void EditorResolveClipsFromTokenAndPath() {
+        [ContextMenu("Editor/Resolve Clips From Paths")]
+        public void EditorResolveClipsFromPaths() {
             bool changed = false;
 
             foreach (Entry entry in entries) {
                 if (entry == null) continue;
                 if (entry.EditorClip != null) continue;
-                if (string.IsNullOrWhiteSpace(entry.Token)) continue;
+                if (string.IsNullOrWhiteSpace(entry.Path)) continue;
 
-                string resourcesLoadKey = BuildResourcesLoadKey(entry.Path, entry.Token);
-                AudioClip clip = _TryLoadClipFromResourcesLoadKey(resourcesLoadKey);
-                if (clip == null) continue;
+                string clipGuid = _FindClipGuidAtResourcesPath(entry.Path);
+                if (clipGuid.Length == 0) continue;
 
-                entry.EditorSetClip(clip);
+                entry.EditorSetClipGuid(clipGuid);
                 changed = true;
             }
 
@@ -299,78 +212,45 @@ namespace HAudio.Core {
         #endregion
 
         #region Private - Editor Parse
-        private static bool _TryParseResourcesAsset(
-            string assetPath,
-            out string folderPath,
-            out string token) {
-            folderPath = string.Empty;
-            token = string.Empty;
-
-            if (string.IsNullOrWhiteSpace(assetPath))
-                return false;
+        // "Assets/Resources/A/B.wav" -> "A/B". Resources 밖이면 false.
+        private static bool _TryParseResourcesAsset(string assetPath, out string loadPath) {
+            loadPath = string.Empty;
+            if (string.IsNullOrWhiteSpace(assetPath)) return false;
 
             string normalizedAssetPath = assetPath.Replace("\\", "/");
-            if (!normalizedAssetPath.StartsWith(RESOURCE_ROOT, StringComparison.OrdinalIgnoreCase))
-                return false;
+            if (!normalizedAssetPath.StartsWith(RESOURCE_ROOT, StringComparison.OrdinalIgnoreCase)) return false;
 
-            string relativePath = normalizedAssetPath.Substring(RESOURCE_ROOT.Length);
-            string pathWithoutExtension = System.IO.Path.ChangeExtension(relativePath, null)?.Replace("\\", "/");
-            if (string.IsNullOrWhiteSpace(pathWithoutExtension))
-                return false;
-
-            token = System.IO.Path.GetFileName(pathWithoutExtension);
-            folderPath = System.IO.Path.GetDirectoryName(pathWithoutExtension)?.Replace("\\", "/") ?? string.Empty;
-
-            token = _NormalizeToken(token);
-            folderPath = _NormalizeFolderPath(folderPath);
-            return !string.IsNullOrWhiteSpace(token);
+            loadPath = _NormalizeResourcesPath(normalizedAssetPath);
+            return loadPath.Length > 0;
         }
 
-        private static AudioClip _TryLoadClipFromResourcesLoadKey(string resourcesLoadKey) {
-            if (string.IsNullOrWhiteSpace(resourcesLoadKey)) return null;
+        private static string _FindClipGuidAtResourcesPath(string resourcesPath) {
+            string targetPath = _NormalizeResourcesPath(resourcesPath);
+            string fileName = System.IO.Path.GetFileName(targetPath);
+            if (string.IsNullOrWhiteSpace(fileName)) return string.Empty;
 
-            string targetKey = resourcesLoadKey.Replace("\\", "/").Trim('/');
-            string fileName = System.IO.Path.GetFileName(targetKey);
-            if (string.IsNullOrWhiteSpace(fileName)) return null;
-
-            string[] guids = AssetDatabase.FindAssets($"t:AudioClip {fileName}");
-            foreach (string guid in guids) {
-                string assetPath = AssetDatabase.GUIDToAssetPath(guid).Replace("\\", "/");
-                if (!_TryParseResourcesAsset(assetPath, out string folderPath, out string token)) continue;
-
-                string candidateKey = BuildResourcesLoadKey(folderPath, token);
-                if (!string.Equals(candidateKey, targetKey, StringComparison.Ordinal)) continue;
-
-                return AssetDatabase.LoadAssetAtPath<AudioClip>(assetPath);
+            foreach (string guid in AssetDatabase.FindAssets($"{AUDIO_CLIP_FILTER} {fileName}")) {
+                if (!_TryParseResourcesAsset(AssetDatabase.GUIDToAssetPath(guid), out string candidate)) continue;
+                if (string.Equals(candidate, targetPath, StringComparison.Ordinal)) return guid;
             }
 
-            return null;
+            return string.Empty;
         }
 
-        private static string _NormalizeToken(string token) {
-            if (string.IsNullOrWhiteSpace(token)) return string.Empty;
-            return System.IO.Path.ChangeExtension(token.Trim(), null)?.Trim() ?? string.Empty;
-        }
-
-        private static string _NormalizeFolderPath(string path) {
+        // Resources 로드 경로 정규화: 구분자 '/', "Assets/Resources/" 접두 · 확장자 · 앞뒤 '/' 제거.
+        private static string _NormalizeResourcesPath(string path) {
             if (string.IsNullOrWhiteSpace(path)) return string.Empty;
 
             string normalized = path.Replace("\\", "/").Trim();
-
             if (normalized.StartsWith(RESOURCE_ROOT, StringComparison.OrdinalIgnoreCase)) {
                 normalized = normalized.Substring(RESOURCE_ROOT.Length);
             }
 
-            normalized = normalized.Trim('/');
-
-            string fileName = System.IO.Path.GetFileName(normalized);
-            string extension = System.IO.Path.GetExtension(fileName);
-
-            if (!string.IsNullOrWhiteSpace(extension)) {
-                normalized = System.IO.Path.GetDirectoryName(normalized)?.Replace("\\", "/")?.Trim('/') ?? string.Empty;
+            if (System.IO.Path.HasExtension(normalized)) {
+                normalized = System.IO.Path.ChangeExtension(normalized, null)?.Replace("\\", "/") ?? string.Empty;
             }
 
-            return normalized;
+            return normalized.Trim('/');
         }
         #endregion
 #endif
@@ -380,6 +260,23 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 token 제거, 클립 참조 (AssetReference) 로 로드
+ *
+ * # 변경
+ * - Entry 의 token 과 에디터 전용 editorClip 을 지우고 AssetReferenceAudioClip clipReference 를 넣었다. Addressable 모드 키는 이 참조의 GUID 다.
+ * - path 는 Resources 모드 전용 전체 로드 경로 (Resources 기준, 확장자 없음) 다. token 과 합치지 않는다.
+ * - token 캐시 (BuildCache · TryGet), TryParseUid · TryParseName, BuildResourcesLoadKey · BuildAddressableLoadKey 를 지웠다.
+ * - 에디터 표시 이름은 참조가 가리키는 파일 이름 (EditorClipName) 이다. EditorClip 은 참조 GUID 로 찾는다.
+ * - EditorAddEntry 가 token · AudioClip 대신 path 와 클립 GUID 를 받는다. 메뉴는 Update Paths From Clips · Resolve Clips From Paths 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그는 AssetReference 로 클립을 가리키고, Addressables 주소를 파일 이름과 맞출 필요를 없앤다. token 문자열은 쓰지 않는다.
+ *
+ * # 주의
+ * - 기존 카탈로그 에셋의 token · editorClip 값은 다음 저장 때 사라진다. 참조가 비어 있으므로 Catalog Generator 에서 다시 Search 해야 한다.
+ * - path 의 의미가 폴더에서 전체 경로로 바뀌었다. 옛 카탈로그의 path 는 Search 로 다시 써야 Resources 모드에서 로드된다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 EditorClearEntries 의 전체 저장 제거
  *
