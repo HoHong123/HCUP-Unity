@@ -5,15 +5,15 @@
  *
  * 특징 / 지원기능 ::
  * + PlayCatalog(catalog) / PlayCatalog(catalog, startNodeOverride)
- * + Stop()                — CancellationToken 취소, OnCatalogExit("") 발행, Idle 전이
- * + SelectChoice(key)     — WaitingForChoice 상태 + valid key 검증 후 분기
- * + NotifyWaitConditionMet() — WaitNode Condition 모드 외부 신호
+ * + Stop()                - CancellationToken 취소, OnCatalogExit("") 발행, Idle 전이
+ * + SelectChoice(key)     - WaitingForChoice 상태 + valid key 검증 후 분기
+ * + NotifyWaitConditionMet() - WaitNode Condition 모드 외부 신호
  * + 이벤트 5종: OnCatalogStart / OnCatalogExit(catalog, exitKey) / OnLineEnter / OnChoicePresent(node, validChoices) / OnEventFired
- * + _CancelCurrentCatalog(exitKey) — Stop/PlayCatalog 공통 종료 흐름
+ * + _CancelCurrentCatalog(exitKey) - Stop/PlayCatalog 공통 종료 흐름
  * + Cutscene 태그: autoAdvanceDelay 후 자동 Advance
  *
  * 주의사항 ::
- * Bind()는 null 허용 — textController null이면 LineNode 즉시 통과(워닝 1회).
+ * Bind()는 null 허용 - textController null이면 LineNode 즉시 통과(워닝 1회).
  * PlayCatalog 재호출 시 이전 카탈로그 OnCatalogExit("Replaced") 발행 후 취소 (큐잉 없음).
  * stageDirector는 SerializeField 선택 연결 (null-safe 호출).
  * =========================================================
@@ -133,7 +133,7 @@ namespace HDialogue {
 
             _CancelCurrentCatalog("Replaced");
             cts = new CancellationTokenSource();
-            // 토큰을 지역으로 캡처한다 — OnCatalogStart 구독자가 PlayCatalog 를 재호출하면
+            // 토큰을 지역으로 캡처한다 - OnCatalogStart 구독자가 PlayCatalog 를 재호출하면
             // cts 필드가 교체되어, 이 카탈로그의 시작 노드가 남의 토큰으로 실행됐다.
             var token = cts.Token;
             isSkipping = false;
@@ -142,7 +142,7 @@ namespace HDialogue {
             currentNode = startNode;
             state = DialogueDirectorState.Idle;
 
-            // 루프를 먼저 기동한 뒤 알린다 — 구독자 재진입이 기동 자체를 오염시키지 않게 한다.
+            // 루프를 먼저 기동한 뒤 알린다 - 구독자 재진입이 기동 자체를 오염시키지 않게 한다.
             _PlayCatalogAsync(startNode, token).Forget();
             OnCatalogStart?.Invoke(catalog);
         }
@@ -172,7 +172,7 @@ namespace HDialogue {
         }
         #endregion
 
-        #region Private — Main Loop
+        #region Private - Main Loop
         private async UniTaskVoid _PlayCatalogAsync(BaseNode startNode, CancellationToken ct) {
             currentNode = startNode;
             int transitionCount = 0;
@@ -180,7 +180,7 @@ namespace HDialogue {
                 while (currentNode != null && state != DialogueDirectorState.Finished) {
                     if (++transitionCount > MAX_NODE_TRANSITIONS) {
                         _FinishWithError(
-                            $"Node transition limit ({MAX_NODE_TRANSITIONS}) exceeded at '{currentNode.Title}' — probable graph cycle, or an unusually long catalog.");
+                            $"Node transition limit ({MAX_NODE_TRANSITIONS}) exceeded at '{currentNode.Title}' - probable graph cycle, or an unusually long catalog.");
                         break;
                     }
 
@@ -250,7 +250,7 @@ namespace HDialogue {
             if (node is HubNode && hubKey != null) {
                 foreach (BaseNodeEdge edge in currentCatalog.GetOutgoingEdges(node.UID)) {
                     if (edge is HubNodeEdge hubEdge && hubEdge.BranchPortKey == hubKey) {
-                        // 일반 엣지 경로(:264-267)와 동일하게 방어한다 — 종전에는 TryGetValue 실패를
+                        // 일반 엣지 경로(:264-267)와 동일하게 방어한다 - 종전에는 TryGetValue 실패를
                         // 무시하고 null 을 그대로 반환해, 경고도 종료 이벤트도 없이 대화가 멎었다.
                         if (!currentCatalog.Nodes.TryGetValue(hubEdge.LeafUID, out BaseNode hubNext) || hubNext == null) {
                             _FinishWithError($"Hub edge target '{hubEdge.LeafUID}' from node '{node.Title}' (port '{hubKey}') is missing in the catalog.");
@@ -280,7 +280,7 @@ namespace HDialogue {
         }
         #endregion
 
-        #region Private — Node Processors
+        #region Private - Node Processors
         private UniTask _ProcessEntryNode(DialogueEntryNode node, CancellationToken ct) {
             return UniTask.CompletedTask;
         }
@@ -357,7 +357,7 @@ namespace HDialogue {
 
             if (validChoices.Count == 0) {
                 if (!string.IsNullOrEmpty(node.FallbackChoiceKey)) {
-                    // 검증 없이 넘기면 진단이 허브 엣지 쪽으로 어긋난다 — 원인은 ChoiceNode 설정이다.
+                    // 검증 없이 넘기면 진단이 허브 엣지 쪽으로 어긋난다 - 원인은 ChoiceNode 설정이다.
                     if (!_HasHubEdge(node, node.FallbackChoiceKey)) {
                         _FinishWithError(
                             $"ChoiceNode '{node.Title}' fallback key '{node.FallbackChoiceKey}' has no matching hub edge.");
@@ -390,7 +390,7 @@ namespace HDialogue {
 
         private async UniTask<string> _ProcessBranchNode(DialogueBranchNode node, CancellationToken ct) {
             if (variables == null) {
-                HLogger.Warning($"[DialogueDirector] BranchNode '{node.Title}' — no IDialogueVariableContext. Boolean 'false' fallback.");
+                HLogger.Warning($"[DialogueDirector] BranchNode '{node.Title}' - no IDialogueVariableContext. Boolean 'false' fallback.");
                 return "false";
             }
 
@@ -401,7 +401,7 @@ namespace HDialogue {
                 }
                 case BranchMode.IntRange: {
                     if (!variables.TryGetInt(node.ConditionKey, out int intVal)) {
-                        _FinishWithError($"BranchNode '{node.Title}' — int key '{node.ConditionKey}' not found.");
+                        _FinishWithError($"BranchNode '{node.Title}' - int key '{node.ConditionKey}' not found.");
                         return null;
                     }
                     foreach (HubNode.HubPortEntry entry in node.Entries) {
@@ -413,24 +413,24 @@ namespace HDialogue {
                             return entry.Key;
                         }
                     }
-                    _FinishWithError($"BranchNode '{node.Title}' — int value {intVal} matched no IntRange port.");
+                    _FinishWithError($"BranchNode '{node.Title}' - int value {intVal} matched no IntRange port.");
                     return null;
                 }
                 case BranchMode.Switch: {
                     if (!variables.TryGetString(node.ConditionKey, out string strVal)) {
-                        _FinishWithError($"BranchNode '{node.Title}' — string key '{node.ConditionKey}' not found.");
+                        _FinishWithError($"BranchNode '{node.Title}' - string key '{node.ConditionKey}' not found.");
                         return null;
                     }
                     // 검증 없이 반환하면 _ResolveNextNode 의 허브 엣지 미스매치 진단이 대신 떠서
-                    // "그래프 배선 문제"로 오인된다 — 진짜 원인(변수 값이 어떤 포트와도 안 맞음)을 여기서 짚는다.
+                    // "그래프 배선 문제"로 오인된다 - 진짜 원인(변수 값이 어떤 포트와도 안 맞음)을 여기서 짚는다.
                     if (!_HasHubEdge(node, strVal)) {
-                        _FinishWithError($"BranchNode '{node.Title}' — string value '{strVal}' matched no Switch port.");
+                        _FinishWithError($"BranchNode '{node.Title}' - string value '{strVal}' matched no Switch port.");
                         return null;
                     }
                     return strVal;
                 }
                 default:
-                    _FinishWithError($"BranchNode '{node.Title}' — unknown BranchMode.");
+                    _FinishWithError($"BranchNode '{node.Title}' - unknown BranchMode.");
                     return null;
             }
         }
@@ -468,7 +468,7 @@ namespace HDialogue {
 
         private async UniTask _ProcessVariableNode(DialogueVariableNode node, CancellationToken ct) {
             if (variables == null) {
-                HLogger.Warning($"[DialogueDirector] VariableNode '{node.Title}' — no IDialogueVariableContext. Skipping.");
+                HLogger.Warning($"[DialogueDirector] VariableNode '{node.Title}' - no IDialogueVariableContext. Skipping.");
                 await UniTask.NextFrame(cancellationToken: ct);
                 return;
             }
@@ -524,18 +524,16 @@ namespace HDialogue {
         }
         #endregion
 
-        #region Private — Builders
+        #region Private - Builders
         private DialogueLine _BuildLine(DialogueLineNode node) {
             string speakerKey = !string.IsNullOrEmpty(node.SpeakerKey) ? node.SpeakerKey : "";
             float speed = node.SpeedMultiplier > 0f ? node.SpeedMultiplier : 1f;
             string rawText = HTextLocalizer.GetText?.Invoke(node.LocalizationUID) ?? node.LocalizationUID;
-            string blipToken = node.OverrideBlipToken;
-
             return new DialogueLine {
                 SpeakerKey = speakerKey,
                 RawText = rawText,
                 SpeedMultiplier = speed,
-                OverrideBlipToken = blipToken,
+                OverrideBlipUid = node.OverrideBlipUid,
             };
         }
 
@@ -552,7 +550,7 @@ namespace HDialogue {
         }
         #endregion
 
-        #region Private — Util
+        #region Private - Util
         // 비정상 종료 경로가 state 만 바꾸고 OnCatalogExit 를 발행하지 않아,
         // 종료를 이벤트로 구독하는 UI 가 닫히지 않았다. 실패 종료를 한 곳으로 모은다.
         private void _FinishWithError(string reason) {
@@ -564,7 +562,7 @@ namespace HDialogue {
         }
 
         private void _CancelCurrentCatalog(string exitKey) {
-            // Finished 는 이미 종료 이벤트를 발행한 상태다 — 종전에는 여기서 한 번 더 발행되어
+            // Finished 는 이미 종료 이벤트를 발행한 상태다 - 종전에는 여기서 한 번 더 발행되어
             // 보상 지급 같은 구독자가 두 번 실행됐다.
             if (state != DialogueDirectorState.Idle
                 && state != DialogueDirectorState.Finished
@@ -589,6 +587,15 @@ namespace HDialogue {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
+ * @Jason - PKH 2026.12.10 (수정) :: 라인 블립을 uid 로
+ *
+ * # 변경
+ * - _BuildLine 이 node.OverrideBlipUid 를 DialogueLine.OverrideBlipUid 로 넘긴다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 카탈로그 token 을 없앴다.
+ *
+ * =============================================================================
  * @Jason - PKH 2026.08.07 (수정) :: Hub 경로 엣지 부재 방어 + Switch 반환 키 검증 추가
  *
  * # 변경
@@ -601,10 +608,10 @@ namespace HDialogue {
  * - 케이스리포트 HDialogue 미검증 목록 재확인. Hub 경로만 방어가 빠져 있어 그래프 조작 시
  *   경고 없이 대화가 멎었다. Switch 는 미검증 반환값이 `_ResolveNextNode` 의 범용 진단으로
  *   흘러가 "허브 엣지 없음"으로만 보이고 "변수 값이 어떤 포트와도 안 맞음"이라는 진짜 원인이
- *   가려졌다 — ChoiceNode.FallbackChoiceKey 가 이미 쓰던 `_HasHubEdge` 재사용으로 해소.
+ *   가려졌다 - ChoiceNode.FallbackChoiceKey 가 이미 쓰던 `_HasHubEdge` 재사용으로 해소.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.19 (수정) :: Auto/Skip 모드 — autoAdvanceOverride + isSkipping 추가
+ * @Jason - PKH 2026.05.19 (수정) :: Auto/Skip 모드 - autoAdvanceOverride + isSkipping 추가
  *
  * # 변경
  * - `float autoAdvanceOverride = -1f` / `bool isSkipping` 필드 추가.
@@ -615,12 +622,12 @@ namespace HDialogue {
  *   Advance 분기: `autoAdvanceOverride >= 0` 또는 Cutscene이면 delay 자동 진행, 아니면 기존 TCS 대기.
  *
  * # 이유
- * - HCUP-2.4.0 Phase 2 — Auto/Skip 모드 구현.
+ * - HCUP-2.4.0 Phase 2 - Auto/Skip 모드 구현.
  * - autoAdvanceOverride(-1=비활성): 런타임 플레이어 설정으로 전체 대화 자동 진행 제어.
  * - isSkipping: 카탈로그 단위 즉시 스킵. PlayCatalog 진입 시 리셋 (Stop→새카탈로그 케이스 포함).
  *
  * =============================================================================
- * @Jason - PKH 2026.05.19 (수정) :: _BuildLine blipToken — AudioClips 시도 후 string 토큰 롤백
+ * @Jason - PKH 2026.05.19 (수정) :: _BuildLine blipToken - AudioClips 시도 후 string 토큰 롤백
  *
  * # 변경
  * - _BuildLine: `AudioClips blipToken = node.OverrideBlipToken` → `string blipToken = node.OverrideBlipToken`.
@@ -629,7 +636,7 @@ namespace HDialogue {
  * - AudioClips enum은 레거시 SoundManager 전용; 새 AudioManager는 string 토큰만 수락.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.17 (수정) :: _BuildLine — DefaultSpeakerKey/BlipToken 카탈로그 폴백 제거 + 로컬리제이션 연동
+ * @Jason - PKH 2026.05.17 (수정) :: _BuildLine - DefaultSpeakerKey/BlipToken 카탈로그 폴백 제거 + 로컬리제이션 연동
  *
  * # 변경
  * - _BuildLine: speakerKey / blipToken 폴백에서 currentCatalog.DefaultSpeakerKey / DefaultBlipToken 참조 제거.
@@ -644,7 +651,7 @@ namespace HDialogue {
  * - 라인 텍스트는 로컬리제이션 UID로 관리, 런타임에 HTextLocalizer 경유 해석.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.19 (수정) :: _ProcessCinematicNode — WaitForInput true 시 Next 대기 분기 추가
+ * @Jason - PKH 2026.05.19 (수정) :: _ProcessCinematicNode - WaitForInput true 시 Next 대기 분기 추가
  *
  * # 변경
  * - `if (node.WaitForInput)` 블록 추가.
@@ -684,18 +691,18 @@ namespace HDialogue {
  * - Stop과 PlayCatalog 재호출의 취소 계약 불일치.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.17 (수정) :: Warning 보강 — Stop OnCatalogExit·OnChoicePresent validChoices·WaitForTransition
+ * @Jason - PKH 2026.05.17 (수정) :: Warning 보강 - Stop OnCatalogExit·OnChoicePresent validChoices·WaitForTransition
  *
  * # 변경
  * - Stop(): state != Idle && currentCatalog != null 조건에서 OnCatalogExit("") 발행.
  *   OnCatalogStart와 대칭. UI 숨김·스테이지 클리어 구독자가 강제 중단을 감지 가능.
  * - OnChoicePresent 시그니처: Action<DialogueChoiceNode> → Action<DialogueChoiceNode, IReadOnlyList<ChoiceData>>.
- *   조건 필터링된 validChoices를 구독자에 전달 — UI 측이 전체 choices 대신 유효 목록만 수신.
+ *   조건 필터링된 validChoices를 구독자에 전달 - UI 측이 전체 choices 대신 유효 목록만 수신.
  * - _ProcessCinematicNode WaitForTransition: NextFrame 1회 대기 → stageDirector.WaitForActiveTransitionsAsync().
  *   IsTransitioning 루프로 트랜지션 완료까지 정확히 대기.
  *
  * =============================================================================
- * @Jason - PKH 2026.05.18 (수정) :: _ProcessEntryNode / _ProcessExitNode — UniTask.NextFrame 제거, 동기 반환
+ * @Jason - PKH 2026.05.18 (수정) :: _ProcessEntryNode / _ProcessExitNode - UniTask.NextFrame 제거, 동기 반환
  *
  * # 변경
  * - _ProcessEntryNode: async + await UniTask.NextFrame → UniTask _ProcessEntryNode() { return UniTask.CompletedTask; }
@@ -708,19 +715,19 @@ namespace HDialogue {
  *   게임 루프가 전진하지 못함. frameCount=1 / time=0.000 으로 확인.
  * - EntryNode의 NextFrame은 "초기화 완료 후 한 프레임 지연" 목적이었으나
  *   DialogueManager.Awake()에서 Bind가 이미 완료되므로 불필요.
- * - ExitNode의 NextFrame도 실용적 목적 없음 — OnCatalogExit·state=Finished는 모두 await 전에 동기 처리.
+ * - ExitNode의 NextFrame도 실용적 목적 없음 - OnCatalogExit·state=Finished는 모두 await 전에 동기 처리.
  * - CompletedTask 반환: 힙 할당·스케줄링 없이 동기 완료를 표현하는 UniTask 관용구.
  *
  * =============================================================================
  * @Jason - PKH 2026.05.15 DialogueDirector 베이스 코드 생성
  *
  * # 목적
- * - 대화 그래프 순회 런타임 — HCUP-2.3.0 Phase 2
+ * - 대화 그래프 순회 런타임 - HCUP-2.3.0 Phase 2
  * - TextController / StageDirector 단방향 통합 (역 참조 없음)
  *
  * # 설계 결정
  * - _ProcessNode UniTask<string> 반환: 단순 노드=null, HubNode=선택 포트 키.
- *   메인 루프가 동일 시그니처로 모든 노드 타입 처리 — 타입 switch 한 곳에만 존재.
+ *   메인 루프가 동일 시그니처로 모든 노드 타입 처리 - 타입 switch 한 곳에만 존재.
  * - AttachExternalCancellation + try/finally: Stop() 호출 시 이벤트 리스너 누수 없이 정리.
  *   OperationCanceledException → _PlayCatalogAsync catch로 깨끗하게 탈출.
  * - OneShot 구독 패턴: PlayLine 직전 OnLineComplete 등록 → 완료 후 즉시 해제.
@@ -728,7 +735,7 @@ namespace HDialogue {
  * - hasWarnedNullController: textController null 경고는 카탈로그 전체에서 1회만.
  *   그래프 흐름 검증 시 콘솔 스팸 방지.
  * - autoAdvanceDelay SerializeField: Cutscene 모드 자동 진행 간격, Inspector 조정 가능.
- * - stageDirector SerializeField: null 허용 — Phase 4 완성 전까지 null로 운용.
+ * - stageDirector SerializeField: null 허용 - Phase 4 완성 전까지 null로 운용.
  *
  * # 사용 흐름
  * 1. Awake/Start: director.Bind(textController, variableContext)
