@@ -52,16 +52,22 @@ namespace HAudio.Sample.Sound {
             AudioManager.Instance.ReleaseCatalog(testCatalog);
         }
 
+        // 입력 칸에는 uid (AudioClips enum 값) 를 적는다. 카탈로그는 이름 문자열을 갖지 않는다.
         private void _OnClickPlay() {
-            string token = play.Input.text;
-            if (string.IsNullOrWhiteSpace(token)) return;
-            AudioManager.Instance.Play(token);
+            if (!_TryReadUid(play.Input, out int uid)) return;
+            AudioManager.Instance.Play(uid);
         }
 
         private void _OnClickPlayBGM() {
-            string token = play.Input.text;
-            if (string.IsNullOrWhiteSpace(token)) return;
-            AudioManager.Instance.PlayBGM(token);
+            if (!_TryReadUid(play.Input, out int uid)) return;
+            AudioManager.Instance.PlayBGM(uid);
+        }
+
+        private static bool _TryReadUid(TMP_InputField input, out int uid) {
+            if (int.TryParse(input.text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out uid)) return true;
+
+            Debug.LogError($"[AudioSampleManager] Input is not a uid. text={input.text}. Type the AudioClips value (int).");
+            return false;
         }
 
         private void _OnClickStop() {
