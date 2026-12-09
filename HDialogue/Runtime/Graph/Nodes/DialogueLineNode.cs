@@ -4,20 +4,21 @@
  * -- 대사 출력 노드. 화자 정보 + 텍스트 + 포트레이트 확장 필드 보유.
  *
  * 특징 / 지원기능 ::
- * + speakerKey / localizationUID / speedMultiplier / overrideBlipToken — 텍스트 핸들링
- * + speakerPoseKey / speakerSlotOverride+speakerSlot / speakerFacing / autoHighlight — 포트레이트
+ * + speakerKey / localizationUID / speedMultiplier / overrideBlipUid - 텍스트 핸들링
+ * + speakerPoseKey / speakerSlotOverride+speakerSlot / speakerFacing / autoHighlight - 포트레이트
  * + 각 필드가 빈 문자열이면 DialogueDirector._BuildLine 폴백 우선순위 적용
  *
  * 주의사항 ::
  * rawText는 로컬라이제이션 완료 후 번역된 결과이어야 함 (직접 입력 시).
- * overrideBlipToken은 AudioClip 아님 — IBlipSfxService DI 토큰.
- * localizationUID — HTextLocalizer.GetText(uid)로 해석. 에디터 미리보기는 catalog.editorLocalizationSO 경유.
+ * overrideBlipUid 는 HAudio 카탈로그 uid (0 = 기본 블립). IBlipSfxService 로 넘긴다.
+ * localizationUID - HTextLocalizer.GetText(uid)로 해석. 에디터 미리보기는 catalog.editorLocalizationSO 경유.
  * =========================================================
  */
 #endif
 
 using HInspector;
 using HWindows.NodeWindow;
+using HAudio.Core;
 using UnityEngine;
 
 namespace HDialogue {
@@ -30,8 +31,9 @@ namespace HDialogue {
         string localizationUID;
         [SerializeField]
         float speedMultiplier = 1f;
+        [HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]
         [SerializeField]
-        string overrideBlipToken;
+        int overrideBlipUid;
 
         [HTitle("Portrait")]
         [SerializeField]
@@ -50,7 +52,7 @@ namespace HDialogue {
         public string SpeakerKey => speakerKey;
         public string LocalizationUID => localizationUID;
         public float SpeedMultiplier => speedMultiplier;
-        public string OverrideBlipToken => overrideBlipToken;
+        public int OverrideBlipUid => overrideBlipUid;
 
         public string SpeakerPoseKey => speakerPoseKey;
         public StageSlot? SpeakerSlot => speakerSlotOverride ? speakerSlot : (StageSlot?)null;
@@ -75,7 +77,19 @@ namespace HDialogue {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
- * @Jason - PKH 2026.05.19 (수정) :: overrideBlipToken — AudioClips 시도 후 string 토큰 롤백
+ * @Jason - PKH 2026.12.10 (수정) :: overrideBlipToken → overrideBlipUid
+ *
+ * # 변경
+ * - string overrideBlipToken 을 int overrideBlipUid ([HDropdown] HAudio uid 선택) 로 바꿨다. 0 은 기본 블립.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 카탈로그 token 을 없앴다.
+ *
+ * # 주의
+ * - 옛 overrideBlipToken 값은 옮겨지지 않는다 (2026-12-10 기준 대화 카탈로그 에셋 0개).
+ *
+ * =============================================================================
+ * @Jason - PKH 2026.05.19 (수정) :: overrideBlipToken - AudioClips 시도 후 string 토큰 롤백
  *
  * # 변경
  * - using HAudio 제거.
@@ -124,7 +138,7 @@ namespace HDialogue {
  * @Jason - PKH 2026.05.15 DialogueLineNode 베이스 코드 생성
  *
  * # 목적
- * - 대사 출력 노드 — HCUP-2.3.0 Phase 1
+ * - 대사 출력 노드 - HCUP-2.3.0 Phase 1
  *
  * # 설계 결정
  * - speedMultiplier 기본값 1f: Inspector 미설정 시 정상 속도 보장 (0이면 타이핑 멈춤)
