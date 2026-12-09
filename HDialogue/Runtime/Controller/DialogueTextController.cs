@@ -15,8 +15,8 @@
  * + DialogueBlipSfxAgent   : 글자별 블립 재생 / silent 억제 / voice 교체 (Phase 4)
  *
  * 주의사항 ::
- * tmpText 필수 연결 — Awake Debug.Assert 로 검증.
- * EffectPush/Pop → TextEffectHandler 위임. Sfx 미구현(no-op) — Validator 경고로 명시.
+ * tmpText 필수 연결 - Awake Debug.Assert 로 검증.
+ * EffectPush/Pop → TextEffectHandler 위임. Sfx 미구현(no-op) - Validator 경고로 명시.
  * Instant 모드에서는 Pause 지연이 0. Event 태그는 모드 무관 항상 발화.
  * PlayLine 직후 INPUT_GUARD_DURATION(50ms) 동안 SkipToEnd 무시.
  * =========================================================
@@ -29,8 +29,10 @@ using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using TMPro;
+using System.Globalization;
 using UnityEngine;
 using HInspector;
+using HDiagnosis.Logger;
 
 namespace HDialogue {
     public sealed class DialogueTextController : MonoBehaviour {
@@ -94,7 +96,7 @@ namespace HDialogue {
             textEffectHandler?.SetEffectRanges(_BuildEffectRanges(currentTokens));
             inlineSpeedMultiplier = 1f;
             isSilent = false;
-            blipAgent?.ResetVoice(line.OverrideBlipToken);
+            blipAgent?.ResetVoice(line.OverrideBlipUid);
             playStartTime = Time.unscaledTime;
 
             _SetState(TextDisplayState.Typing);
@@ -156,7 +158,7 @@ namespace HDialogue {
         }
         #endregion
 
-        #region Private — 타이프라이터
+        #region Private - 타이프라이터
         private async UniTaskVoid _PlayLineAsync(CancellationToken token) {
             if (string.IsNullOrEmpty(currentLine.RawText)) {
                 await UniTask.NextFrame(cancellationToken: token);
@@ -206,7 +208,7 @@ namespace HDialogue {
 
                 case DialogueTokenType.SpeedSet:
                     // <speed=0> 이하 값은 _GetBaseInterval 의 분모가 되어 Infinity/NaN 지연을
-                    // 만든다 — 하한 clamp로 작가 실수(오타 태그)가 대화를 영구 정지시키지 않게 한다.
+                    // 만든다 - 하한 clamp로 작가 실수(오타 태그)가 대화를 영구 정지시키지 않게 한다.
                     inlineSpeedMultiplier = Mathf.Max(t.NumericArg, TextSpeedConstants.MIN_INLINE_SPEED_MULTIPLIER);
                     break;
 
@@ -227,7 +229,7 @@ namespace HDialogue {
                     break;
 
                 case DialogueTokenType.VoiceSet:
-                    blipAgent?.SetVoice(t.StringArg);
+                    _SetVoiceFromTag(t.StringArg);
                     break;
 
                 // _BuildEffectRanges / _BuildDisplayText 에서 사전 처리됨
@@ -236,7 +238,7 @@ namespace HDialogue {
                 case DialogueTokenType.PassThrough:
                     break;
 
-                // 미구현 — Phase 5+ 구현 예정. Validator에서 no-op 경고 발행.
+                // 미구현 - Phase 5+ 구현 예정. Validator에서 no-op 경고 발행.
                 case DialogueTokenType.Sfx:
                     break;
             }
@@ -310,6 +312,16 @@ namespace HDialogue {
             state = newState;
         }
 
+        // <voice=값> 의 값은 HAudio uid (AudioClips enum 의 정수 값) 다.
+        private void _SetVoiceFromTag(string arg) {
+            if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int uid)) {
+                blipAgent?.SetVoice(uid);
+                return;
+            }
+
+            HLogger.Error($"[DialogueTextController] <voice> argument is not a uid. arg={arg}. Write the HAudio uid (AudioClips value) as an integer.");
+        }
+
         private void _CancelPlay() {
             playCts?.Cancel();
             playCts?.Dispose();
@@ -326,6 +338,16 @@ namespace HDialogue {
 /* =============================================================================
  *  Dev Log
  * =============================================================================
+ * @Jason - PKH 2026.12.10 (수정) :: 블립 voice 를 uid 로
+ *
+ * # 변경
+ * - ResetVoice 에 line.OverrideBlipUid 를 넘긴다.
+ * - <voice=값> 태그 인자를 정수 uid 로 읽어 SetVoice(int) 를 부른다. 정수가 아니면 오류를 남기고 바꾸지 않는다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): HAudio 카탈로그 token 을 없앴다. 텍스트 태그는 선택기를 쓸 수 없어 uid 숫자를 적는다.
+ *
+ * =============================================================================
  * @Jason - PKH 2026.08.07 (수정) :: SpeedSet 하한 clamp + Char 블립 재생 최소 간격 방어
  *
  * # 변경
@@ -338,16 +360,16 @@ namespace HDialogue {
  *   에 별도로 추가했다(Fast + 홀드 가속 시 초당 130회 이상 호출 방지).
  *
  * =============================================================================
- * @Jason - PKH 2026.05.17 (수정) :: Sfx 토큰 case 분리 — 미구현 의도 명확화
+ * @Jason - PKH 2026.05.17 (수정) :: Sfx 토큰 case 분리 - 미구현 의도 명확화
  *
  * # 변경
  * - _ProcessTokenAsync: `EffectPush/EffectPop/Sfx/PassThrough` 합산 case 분리.
  *   EffectPush/EffectPop/PassThrough: "_BuildEffectRanges/_BuildDisplayText에서 사전 처리됨" 주석.
- *   Sfx: 별도 case + "미구현 — Phase 5+ 구현 예정. Validator에서 no-op 경고 발행" 주석.
+ *   Sfx: 별도 case + "미구현 - Phase 5+ 구현 예정. Validator에서 no-op 경고 발행" 주석.
  *
  * # 이유
  * - AgentReview Warning #9 (2026-05-17 19:13:03).
- * - 셋은 "다른 경로에서 이미 처리됨"이고 Sfx는 "아무 곳에서도 처리 안 됨" — 의미가 다름.
+ * - 셋은 "다른 경로에서 이미 처리됨"이고 Sfx는 "아무 곳에서도 처리 안 됨" - 의미가 다름.
  *   같은 case에 묶으면 "Sfx도 처리됐다"는 오독 가능성.
  *
  * =============================================================================
@@ -383,7 +405,7 @@ namespace HDialogue {
  * # 변경
  * - AudioClip currentBlipClip 필드 제거 (clip 직접 참조 폐기)
  * - PlayLine(): blipAgent?.ResetVoice(line.OverrideBlipToken) 으로 변경
- * - Char 토큰: blipAgent?.PlayBlip() (인자 없음 — token은 agent 내부 관리)
+ * - Char 토큰: blipAgent?.PlayBlip() (인자 없음 - token은 agent 내부 관리)
  * - VoiceSet 토큰: blipAgent?.SetVoice(t.StringArg) 으로 변경
  *
  * =============================================================================
