@@ -1,4 +1,4 @@
-# Nodes — 노드 타입
+# Nodes - 노드 타입
 
 > 대상: `Runtime/Graph/Nodes/*.cs` (12 파일 = 노드 9종 + 열거형 3종, 774 행)
 > 상위: [`Runtime/README.md`](../Runtime/README.md)
@@ -19,8 +19,8 @@ HDialogue 는 **노드 9종**을 정의한다. 전부 `HCUP.HWindows.NodeWindow`
 
 1. **노드는 로직을 갖지 않는다.** 전부 `[SerializeField]` + 읽기 전용 프로퍼티다.
    해석은 전적으로 `DialogueDirector._ProcessNode` 의 몫이다.
-2. **에셋 직접 참조를 하지 않는다.** 스프라이트·오디오클립은 전부 문자열 키
-   (`SpriteKey` / `overrideBlipToken` / `bgmKey`)로만 지목한다. SO 저장 용량과 로드
+2. **에셋 직접 참조를 하지 않는다.** 스프라이트는 문자열 키 (`SpriteKey`), 오디오클립은 HAudio uid
+   (`overrideBlipUid` / `bgmUid`, int)로만 지목한다. SO 저장 용량과 로드
    타이밍을 분리하기 위한 규칙이다.
 
 ---
@@ -70,7 +70,7 @@ classDiagram
         -string speakerKey
         -string localizationUID
         -float speedMultiplier
-        -string overrideBlipToken
+        -int overrideBlipUid
         -string speakerPoseKey
         -bool speakerSlotOverride
         -StageSlot speakerSlot
@@ -132,7 +132,7 @@ classDiagram
 ### DialogueEntryNode
 
 도메인 필드가 없다 (`DialogueEntryNode.cs:20-22`). 카탈로그당 정확히 1개, `RootUID` 와
-일치해야 한다 — 검증기 E001 / E002 가 강제한다
+일치해야 한다 - 검증기 E001 / E002 가 강제한다
 (`DialogueCatalogValidator.cs:80-95`).
 
 디렉터는 아무 일도 하지 않고 통과시킨다.
@@ -157,7 +157,7 @@ private UniTask _ProcessEntryNode(DialogueEntryNode node, CancellationToken ct) 
 string speakerKey;          // 화자 키. 레지스트리 조회 + 무대 배치의 기준
 string localizationUID;     // 실제 텍스트가 아니라 로컬라이제이션 UID
 float speedMultiplier = 1f; // 라인 전체 속도 배수
-string overrideBlipToken;   // 블립 토큰. AudioClip 아님
+int overrideBlipUid;        // 블립 HAudio uid ([HDropdown]). 0 = 기본 블립. AudioClip 아님
 
 [HTitle("Portrait")]
 string speakerPoseKey;                       // 빈 문자열이면 포즈 유지
@@ -180,7 +180,7 @@ public StageSlot? SpeakerSlot => speakerSlotOverride ? speakerSlot : (StageSlot?
 flowchart LR
     N["DialogueLineNode"] --> BL["_BuildLine :517-529"]
     N --> BS["_BuildLineStageContext :531-541"]
-    BL --> DL["DialogueLine<br/>SpeakerKey / RawText /<br/>SpeedMultiplier / OverrideBlipToken"]
+    BL --> DL["DialogueLine<br/>SpeakerKey / RawText /<br/>SpeedMultiplier / OverrideBlipUid"]
     BS --> LS["LineStageContext<br/>SpeakerKey / SpeakerPoseKey /<br/>SpeakerSlot / SpeakerFacing /<br/>AutoHighlightSpeaker"]
     DL --> TC["DialogueTextController"]
     LS --> SD["CharacterStageDirector"]
@@ -213,7 +213,7 @@ string fallbackChoiceKey;       // 유효 선택지 0개일 때 자동 선택
 #if UNITY_EDITOR
 private void OnValidate() {
     if (choices.Count != PortCount) {
-        HLogger.Warning($"[DialogueChoiceNode] '{Title}' — choices.Count({choices.Count}) != PortCount({PortCount}). " +
+        HLogger.Warning($"[DialogueChoiceNode] '{Title}' - choices.Count({choices.Count}) != PortCount({PortCount}). " +
             "HubNode entries sync required via HDialogue.Editor bridge (Phase 5).");
     }
 }
@@ -250,12 +250,12 @@ flowchart TD
 | `Switch` | `TryGetString` | 값 문자열 그대로 | `alice`, `bob` |
 
 검증기가 셋 다 강제한다: E006(Boolean 키), E008/E009(IntRange 형식·중첩), E010(Switch
-빈 키·중복) — `DialogueCatalogValidator.cs:149-233`.
+빈 키·중복) - `DialogueCatalogValidator.cs:149-233`.
 
 `IntRange` 파싱은 런타임과 검증기가 **각자 구현한다.** 런타임은 `Split('_')` 후
 `parts.Length == 2` 검사(`DialogueDirector.cs:403-407`), 검증기는 첫 `_` 위치 기준
 `Substring`(`DialogueCatalogValidator.cs:236-243`). `"1_2_3"` 같은 키에서 두 구현의
-결론이 갈린다 — 런타임은 매칭 실패, 검증기는 `int.TryParse("2_3")` 실패로 E008.
+결론이 갈린다 - 런타임은 매칭 실패, 검증기는 `int.TryParse("2_3")` 실패로 E008.
 결과적으로 둘 다 거부하지만 경로가 다르다.
 
 ### DialogueEventNode
@@ -277,7 +277,7 @@ private async UniTask _ProcessEventNode(DialogueEventNode node, CancellationToke
 ```
 
 **이 노드가 `DialogueDirector.OnEventFired` 의 유일한 발행처다.** 인라인
-`<event=...>` 태그는 `DialogueTextController.OnEventTagFired` 로 나가 다른 경로를 탄다 —
+`<event=...>` 태그는 `DialogueTextController.OnEventTagFired` 로 나가 다른 경로를 탄다 -
 [`Audio.md`](Audio.md) 참조.
 
 ### DialogueVariableNode
@@ -295,7 +295,7 @@ switch (node.Op) {
 }
 ```
 
-`variables == null` 이면 워닝 후 그냥 통과한다 (`:459-463`) — 실패 종료가 아니다.
+`variables == null` 이면 워닝 후 그냥 통과한다 (`:459-463`) - 실패 종료가 아니다.
 
 ### DialogueWaitNode
 
@@ -336,8 +336,8 @@ Condition WaitNode 가 둘 이상이면 서로 구분할 수단이 없다.
 
 ```csharp
 // Graph/Nodes/DialogueCinematicNode.cs:26-32
-bool waitForInput;                // 기본 false — 자동 진행
-bool waitForTransition = true;    // 기본 true — 트랜지션 완료 대기
+bool waitForInput;                // 기본 false - 자동 진행
+bool waitForTransition = true;    // 기본 true - 트랜지션 완료 대기
 List<CinematicInstruction> instructions = new();
 ```
 
@@ -367,7 +367,7 @@ sequenceDiagram
 `NextFrame` 하나로 대체되고 곧바로 입력 대기로 들어간다 (`:439-443`).
 
 `CinematicInstruction` 의 `arg` 는 **단일 문자열이다** (`CinematicInstruction.cs:28-29`).
-`ToEventInstruction()` 이 이를 길이 0 또는 1 의 배열로 감싼다 (`:35-40`) — 인라인
+`ToEventInstruction()` 이 이를 길이 0 또는 1 의 배열로 감싼다 (`:35-40`) - 인라인
 `portrait.*` 태그가 쉼표로 다중 인자를 넘길 수 있는 것과 대비된다. 따라서
 `Show` 동사의 슬롯·포즈·방향 3인자 조합은 Cinematic 노드로는 표현할 수 없다.
 
@@ -387,7 +387,7 @@ private UniTask _ProcessExitNode(DialogueExitNode node, CancellationToken ct) {
 `_ResolveNextNode` 가 오류로 처리하지 않는 유일한 노드다** (`:271-273`).
 
 `ClearAll()` 은 `PortraitTransition.Fade(0.2f)` 로 실행되며(`CharacterStageDirector.cs:208`),
-디렉터는 완료를 기다리지 않는다 — 카탈로그가 끝난 뒤에도 페이드가 남아 진행된다.
+디렉터는 완료를 기다리지 않는다 - 카탈로그가 끝난 뒤에도 페이드가 남아 진행된다.
 
 ---
 
@@ -417,12 +417,12 @@ private UniTask _ProcessExitNode(DialogueExitNode node, CancellationToken ct) {
 ### 계약
 
 1. **`ChoiceNode.choices[i].Key` 는 허브 포트 키와 1:1 이어야 한다.** 런타임은
-   동기화를 검증하지 않는다 — 검증기 E005 를 저작 단계에서 돌려야 한다.
+   동기화를 검증하지 않는다 - 검증기 E005 를 저작 단계에서 돌려야 한다.
 2. **`LineNode.localizationUID` 는 텍스트가 아니다.** 로컬라이저 미초기화 시 UID 문자열이
    그대로 화면에 나온다 (`DialogueDirector.cs:520`). 이것이 정상 동작이며, 빈 UID 는
    검증기 W003 이 잡는다 (`DialogueCatalogValidator.cs:325-332`).
-3. **에셋 직접 참조 금지가 노드 전반의 규칙이다.** `overrideBlipToken` / `SpriteKey` /
-   `ClipKey` / `bgmKey` 전부 문자열이다.
+3. **에셋 직접 참조 금지가 노드 전반의 규칙이다.** `SpriteKey` / `ClipKey` 는 문자열,
+   `overrideBlipUid` / `bgmUid` 는 HAudio uid (int) 다.
 4. **`ExitNode` 를 제외한 모든 노드는 출구 엣지가 필수다.** 없으면 런타임은
    `_FinishWithError`(`DialogueDirector.cs:272`), 검증기는 E003 이다.
 
@@ -433,11 +433,11 @@ private UniTask _ProcessExitNode(DialogueExitNode node, CancellationToken ct) {
    `NotifyWaitConditionMet(string key)` 오버로드와 키 비교가 필요하고, 지우려면
    `HGraphDialogueWaitNode.cs:32` 의 표시도 함께 지워야 한다.
 6. **`DialogueChoiceNode.OnValidate` 는 경고만 낸다** (`:59-66`). 주석이 가리키는
-   "Phase 5 HDialogue.Editor 브리지"는 현재 코드에 없다 — 실제 동기화 강제는 검증기
+   "Phase 5 HDialogue.Editor 브리지"는 현재 코드에 없다 - 실제 동기화 강제는 검증기
    E005 를 수동 실행할 때만 일어난다.
 7. **`CinematicInstruction.arg` 가 단일 문자열이라 `Show` 동사의 다중 인자를 표현할 수
    없다** (`CinematicInstruction.cs:29`, `:35-40`). 같은 동사를 인라인 태그로 쓰면
-   `left,neutral,right` 3인자가 가능하다 (`PortraitEventParser.cs:54-56`) — 두 저작
+   `left,neutral,right` 3인자가 가능하다 (`PortraitEventParser.cs:54-56`) - 두 저작
    경로의 표현력이 비대칭이다.
 8. **`DialogueCatalogTag` 4종 중 분기에 쓰이는 것은 `Cutscene` 뿐이다**
    (`DialogueDirector.cs:329`). `Tutorial` / `SystemMessage` 는 코드상 `Normal` 과 동일하다.
