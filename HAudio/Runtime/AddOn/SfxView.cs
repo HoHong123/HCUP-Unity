@@ -35,7 +35,7 @@ namespace HAudio.AddOn {
             previews.Clear();
 
             if (catalogs == null || catalogs.Count < 1) return;
-            HashSet<string> usedTokens = new(System.StringComparer.Ordinal);
+            HashSet<int> usedUids = new();
 
             for (int k = 0; k < catalogs.Count; k++) {
                 var catalog = catalogs[k];
@@ -51,11 +51,11 @@ namespace HAudio.AddOn {
                     if (entry == null)
                         continue;
 
-                    string token = entry.Token;
-                    if (string.IsNullOrWhiteSpace(token)) continue;
-                    if (!usedTokens.Add(token)) continue;
+                    // 표시 이름은 클립 참조가 가리키는 파일 이름이다. 같은 uid 는 한 번만 보인다.
+                    if (!usedUids.Add(entry.Uid)) continue;
 
-                    previews.Add(token);
+                    string clipName = entry.EditorClipName;
+                    previews.Add(string.IsNullOrEmpty(clipName) ? $"(empty reference) uid {entry.Uid}" : clipName);
                 }
             }
 
