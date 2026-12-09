@@ -180,7 +180,7 @@ namespace HAudio.Editor {
         private void _DrawSnapshot(AudioClipManagerSnapshot snap) {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox)) {
                 EditorGUILayout.LabelField($"Manager: {snap.ManagerName}");
-                EditorGUILayout.LabelField($"Tokens: {snap.TokenCount}");
+                EditorGUILayout.LabelField($"Uids: {snap.UidCount}");
                 EditorGUILayout.LabelField($"Loaded: {snap.LoadedCount}");
                 EditorGUILayout.LabelField($"Entries: {snap.EntryCount}");
                 if (!string.IsNullOrEmpty(selectedCatalog))
@@ -267,8 +267,8 @@ namespace HAudio.Editor {
                 var target = search.Trim();
 
                 view = view.Where(v => {
-                    if (!string.IsNullOrEmpty(v.Token) &&
-                        v.Token.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (!string.IsNullOrEmpty(v.Name) &&
+                        v.Name.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)
                         return true;
 
                     if (!string.IsNullOrEmpty(v.ClipName) &&
@@ -286,7 +286,7 @@ namespace HAudio.Editor {
 
             view = view
                 .OrderByDescending(v => v.IsLoaded)
-                .ThenBy(v => v.Token);
+                .ThenBy(v => v.Name);
 
             foreach (var entry in view) {
                 using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox)) {
@@ -307,7 +307,7 @@ namespace HAudio.Editor {
                             EditorGUIUtility.PingObject(entry.Clip);
                     }
 
-                    EditorGUILayout.SelectableLabel(entry.Token ?? string.Empty, GUILayout.Height(18));
+                    EditorGUILayout.SelectableLabel($"{entry.Name} ({entry.Uid})", GUILayout.Height(18));
                 }
             }
 
@@ -318,6 +318,15 @@ namespace HAudio.Editor {
 
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 token 표시를 이름 · uid 로
+ *
+ * # 변경
+ * - 스냅샷의 Token · TokenCount 대신 Name (클립 참조 파일 이름) · Uid · UidCount 를 보이고 검색한다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 문자열을 없앴다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.05.24 AudioManager 기반으로 리팩토링
  *
