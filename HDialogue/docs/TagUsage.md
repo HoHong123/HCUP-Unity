@@ -43,7 +43,7 @@ flowchart LR
 |---|---|---|---|---|
 | `pause` | `<pause=N>` | 없음 | `N`: 초(float) | N초 대기. Instant 모드에서는 스킵됨 |
 | `speed` | `<speed=N>` | `<speed_end>` or `</speed_end>` | `N`: 배율(float) | 구간 내 타이핑 속도 배율. 1.0 = 기본 |
-| `speed_end` | `<speed_end>` | — | 없음 | 속도를 1.0으로 복원 |
+| `speed_end` | `<speed_end>` | - | 없음 | 속도를 1.0으로 복원 |
 | `silent` | `<silent>` | `</silent>` | 없음 | 구간 내 블립 SFX 억제 |
 | `voice` | `<voice=token>` | 없음 | `token`: 오디오 토큰 문자열 | 이 줄 이후 블립 음색 변경 |
 | `shake` | `<shake>` | `</shake>` | 없음 | 텍스트 흔들기 이펙트 구간 |
@@ -59,7 +59,7 @@ flowchart LR
 
 ## 3. 텍스트 제어 태그
 
-### 3-1. 일시 정지 — `<pause>`
+### 3-1. 일시 정지 - `<pause>`
 
 ```
 <pause=N>
@@ -67,14 +67,14 @@ flowchart LR
 
 - 타이프라이터가 N초 멈춘 뒤 다음 글자부터 재개합니다.
 - **TextSpeedMode.Instant** 일 때는 pause 토큰이 스킵됩니다.
-- 인자는 **소수점 구분자 `.`** (영미권 포맷) 사용 — 로케일 무관하게 파싱합니다.
+- 인자는 **소수점 구분자 `.`** (영미권 포맷) 사용 - 로케일 무관하게 파싱합니다.
 
 ```
 "잠깐...<pause=1.5>계속할게."
 → "잠깐..." 출력 후 1.5초 대기 → "계속할게." 출력
 ```
 
-### 3-2. 속도 제어 — `<speed>` / `<speed_end>`
+### 3-2. 속도 제어 - `<speed>` / `<speed_end>`
 
 ```
 <speed=N>   ... 텍스트 ...   <speed_end>
@@ -99,7 +99,7 @@ flowchart LR
 
 ## 4. 블립 SFX 제어 태그
 
-### 4-1. 무음 구간 — `<silent>`
+### 4-1. 무음 구간 - `<silent>`
 
 ```
 <silent>   ...텍스트...   </silent>
@@ -113,7 +113,7 @@ flowchart LR
 "[나레이션]<silent>이 텍스트는 소리 없이 나옵니다</silent>"
 ```
 
-### 4-2. 음색 변경 — `<voice>`
+### 4-2. 음색 변경 - `<voice>`
 
 ```
 <voice=token>
@@ -121,7 +121,7 @@ flowchart LR
 
 - 이후 줄의 블립 SFX를 `token` 오디오로 변경합니다.
 - `token` 은 `AudioManager` 에 등록된 오디오 토큰 문자열입니다.
-- 닫기 태그 없음 — 이후 다음 `<voice=...>` 가 나올 때까지 유지됩니다.
+- 닫기 태그 없음 - 이후 다음 `<voice=...>` 가 나올 때까지 유지됩니다.
 
 ```
 "<voice=sfx_blip_child>아이: 안녕하세요!"
@@ -146,11 +146,11 @@ flowchart LR
 | `wave` | 상하 사인파 |
 | `rainbow` | 컬러 사이클 |
 
-> **중첩 순서 주의**: `<shake><wave>...</wave></shake>` — 열기/닫기 순서가 역전되면 콘솔에 mismatch 경고가 발생하지만 동작은 유지됩니다.
+> **중첩 순서 주의**: `<shake><wave>...</wave></shake>` - 열기/닫기 순서가 역전되면 콘솔에 mismatch 경고가 발생하지만 동작은 유지됩니다.
 
 ---
 
-## 6. 이벤트 태그 — `<event>`
+## 6. 이벤트 태그 - `<event>`
 
 ```
 <event=key>
@@ -165,7 +165,7 @@ flowchart TD
     TextCtrl["DialogueTextController\nOnEventTagFired(key)"]
     Director["DialogueDirector\nOnEventFired(key, arg)"]
     Portrait["CharacterStageDirector\nApplyInstruction()"]
-    Audio["DialogueAudioController\nAudioManager.Play(arg)"]
+    Audio["DialogueAudioController\nAudioManager.Play(uid)"]
 
     TextCtrl -->|"key 원문 전달"| Director
     Director -->|"portrait. 접두어"| Portrait
@@ -183,7 +183,7 @@ flowchart TD
 
 ---
 
-## 7. Portrait 이벤트 — `portrait.*`
+## 7. Portrait 이벤트 - `portrait.*`
 
 ### 형식
 
@@ -205,10 +205,10 @@ portrait.<verb>[@<characterKey>][:<arg1>[,<arg2>...]]
 | `Pose` | 필수 | 포즈 Addressables 키 | `portrait.pose@alice:happy` |
 | `Face` | 필수 | 방향 (`left` / `right` / `center`) | `portrait.face@alice:right` |
 | `Slot` | 필수 | 슬롯 키 | `portrait.slot@alice:slot_left` |
-| `Show` | 없음 | — | `portrait.show@alice:left,center` (*) |
-| `Hide` | 없음 | — | `portrait.hide@alice:` |
-| `Shake` | 없음 | — | `portrait.shake@alice:` |
-| `Bounce` | 없음 | — | `portrait.bounce@alice:` |
+| `Show` | 없음 | - | `portrait.show@alice:left,center` (*) |
+| `Hide` | 없음 | - | `portrait.hide@alice:` |
+| `Shake` | 없음 | - | `portrait.shake@alice:` |
+| `Bounce` | 없음 | - | `portrait.bounce@alice:` |
 
 > (*) `Show` 의 경우 위치 인자(`left,center`)를 추가로 전달할 수 있습니다. 처리는 `CharacterStageDirector._Apply()` 에 위임됩니다.
 
@@ -242,21 +242,21 @@ flowchart LR
 
 ---
 
-## 8. SFX 이벤트 — `sfx.*`
+## 8. SFX 이벤트 - `sfx.*`
 
 ```
 <event=sfx.<token>>
 ```
 
-- `DialogueAudioController` 가 `sfx.` 접두어를 감지하면 `AudioManager.Play(token)` 을 호출합니다.
-- `token` 은 `AudioManager` 에 등록된 효과음 토큰입니다.
+- `DialogueAudioController` 가 `sfx.` 접두어를 감지하면 이벤트 인자를 정수 uid 로 읽어 `AudioManager.Play(uid)` 를 호출합니다.
+- uid 는 HAudio 카탈로그 uid (게임 `AudioClips` 의 정수 값) 입니다. 정수가 아니면 오류 로그만 남깁니다.
 
 ```
 "<event=sfx.sword_slash>검을 뽑았다."
 → "sword_slash" SFX 재생 후 텍스트 출력
 ```
 
-> `DialogueAudioController.SFX_PREFIX = "sfx."` — 상수로 정의되어 있습니다.
+> `DialogueAudioController.SFX_PREFIX = "sfx."` - 상수로 정의되어 있습니다.
 
 ---
 
@@ -290,7 +290,7 @@ flowchart LR
 
 ---
 
-## 11. 유효성 검증 — Validator 경고 코드
+## 11. 유효성 검증 - Validator 경고 코드
 
 `DialogueCatalogValidator` 가 Inspector 검증 시 발생시키는 태그 관련 경고입니다.
 
@@ -306,16 +306,16 @@ flowchart LR
 
 ---
 
-## 12. 실전 예시 — 복합 태그 조합
+## 12. 실전 예시 - 복합 태그 조합
 
 ### 예시 1: 감정 강조 + 포트레이트 변경
 
 ```
-"<event=portrait.pose@alice:shocked><shake>뭐—?!</shake><pause=0.5>그게 정말이야?"
+"<event=portrait.pose@alice:shocked><shake>뭐-?!</shake><pause=0.5>그게 정말이야?"
 ```
 
 1. `portrait.pose@alice:shocked` → alice 표정 변경
-2. `<shake>뭐—?!</shake>` → "뭐—?!" 텍스트 흔들림
+2. `<shake>뭐-?!</shake>` → "뭐-?!" 텍스트 흔들림
 3. `<pause=0.5>` → 0.5초 정지
 4. `"그게 정말이야?"` 정상 출력
 
