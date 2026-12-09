@@ -3,6 +3,7 @@
     "rootNamespace": "HAudio",
     "references": [
         "UniTask",
+        "Unity.Addressables",
         "HCUP.HUtil",
         "HCUP.HUI",
         "HCUP.HCore",
