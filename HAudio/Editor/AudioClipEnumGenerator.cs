@@ -10,7 +10,7 @@ using HUtil.Editor.EnumGenerator;
  * 오디오 열거형 생성의 오디오 규칙입니다. 공통 규칙은 HUtil.Editor 의 EnumGeneratorCore 가 맡습니다.
  *
  * 주요 기능 ::
- * CollectSources(catalog, sources) - 카탈로그 엔트리에서 (token, uid, 경로, 카탈로그 이름 region) 원본을 만든다.
+ * CollectSources(catalog, sources) - 카탈로그 엔트리에서 (이름, uid, 경로, 카탈로그 이름 region) 원본을 만든다. 이름은 클립 참조가 가리키는 파일 이름이다.
  * BuildAudioPlay(ns, enumTypeName, typeName, headerLines) - AudioManager.Instance 호출을 한곳에 모은 정적 재생 클래스 파일.
  *
  * 사용법 ::
@@ -32,14 +32,17 @@ namespace HAudio.Editor {
         #endregion
 
         #region Public - Collect
-        /// <summary> 카탈로그 엔트리마다 원본 하나. 그룹 (#region) 은 카탈로그 이름, 값은 엔트리 uid (token 해시), summary 는 "경로 | guid=". </summary>
+        /// <summary>
+        /// 카탈로그 엔트리마다 원본 하나. 이름은 참조가 가리키는 파일 이름 (생성 시점에 읽음), 값은 그 이름의 해시,
+        /// 그룹 (#region) 은 카탈로그 이름, summary 는 "경로 | guid=". 참조가 빈 엔트리는 패널이 먼저 막는다.
+        /// </summary>
         public static void CollectSources(AudioCatalogSO catalog, List<EnumGeneratorMember> sources) {
             foreach (AudioCatalogSO.Entry entry in catalog.Entries) {
                 if (entry == null) continue;
 
-                string assetPath = entry.EditorClip ? AssetDatabase.GetAssetPath(entry.EditorClip) : entry.Token;
-                string source = AudioClipsMerge.FormatSource(assetPath, AssetDatabase.AssetPathToGUID(assetPath));
-                sources.Add(new EnumGeneratorMember(entry.Token, AudioCatalogSearch.ToUid(entry.Token), source, catalog.name));
+                string name = entry.EditorClipName;
+                string source = AudioClipsMerge.FormatSource(entry.EditorClipAssetPath, entry.EditorClipGuid);
+                sources.Add(new EnumGeneratorMember(name, AudioCatalogSearch.ToUid(name), source, catalog.name));
             }
         }
         #endregion
@@ -93,6 +96,16 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 이름을 클립 참조의 파일 이름에서
+ *
+ * # 변경
+ * - 멤버 이름을 entry.Token 대신 참조가 가리키는 파일 이름 (EditorClipName) 에서 생성 시점에 읽는다. 값은 그대로 ToUid(이름) 다.
+ * - summary 의 경로 · GUID 를 참조 GUID 에서 얻는다 (클립 로드 없음).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 필드를 없앴다. 이름과 uid 규칙은 바꾸지 않아 생성된 AudioClips 값이 같다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.04 값은 이름 해시로 계산
  *
