@@ -18,10 +18,10 @@ using Sirenix.OdinInspector;
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * token-first 런타임 매니저 스크립트입니다.
+ * uid (AudioClips enum 값) 기준 런타임 매니저 스크립트입니다.
  *
  * 주의사항 ::
- * 1. 재생 전에 token 또는 catalog를 prewarm한 뒤 사용해야 합니다.
+ * 1. 재생 전에 uid 또는 catalog를 prewarm한 뒤 사용해야 합니다.
  * 2. AssetProvider 가 이 매니저를 소유자로 지문 발급하고, 파괴 시 자동 회수합니다.
  * 3. 볼륨 · 음소거의 정본은 이 매니저가 로컬에 저장한 값입니다 (Audio.* 키, 없으면 볼륨 1 · 음소거 꺼짐). Get 은 적용 중인 값을 돌려줍니다.
  * 4. 음소거(SetMute)는 마스터 믹서만 최저로 내립니다. 음소거 중 SetMasterVolume 은 값만 기억했다가 해제할 때 적용합니다.
@@ -74,7 +74,7 @@ namespace HAudio {
         [HTitle("Data Load")]
         [SerializeField]
         AssetLoadMode loadMode = AssetLoadMode.Resources;
-        // Resources 모드에서 카탈로그 경로 앞에 붙는 루트 폴더. 예: "06_Audio" -> 06_Audio/{path}/{token}
+        // Resources 모드에서 카탈로그 경로 앞에 붙일 루트 폴더. 예: "06_Audio" -> 06_Audio/{path}. 아직 로드 키에 쓰지 않는다.
         [HShowIf(nameof(loadMode), AssetLoadMode.Resources)]
         [SerializeField]
         string resourcesRoot = string.Empty;
@@ -247,17 +247,11 @@ namespace HAudio {
         #region Public - Prewarm
         public UniTask PrewarmToken(int uid) {
             if (_RejectPrewarmIfDestroyed(nameof(PrewarmToken))) return UniTask.CompletedTask;
-            return _TrackPrewarmAsync(clipRepository.PrewarmTokenAsync(uid));
-        }
 
-        public UniTask PrewarmToken(string token) {
-            if (_RejectPrewarmIfDestroyed(nameof(PrewarmToken))) return UniTask.CompletedTask;
-
-            string normalizedToken = _NormalizeToken(token);
 #if UNITY_EDITOR
-            _TrackPreviewToken(normalizedToken);
+            _TrackPreviewUid(uid);
 #endif
-            return _TrackPrewarmAsync(clipRepository.PrewarmTokenAsync(normalizedToken));
+            return _TrackPrewarmAsync(clipRepository.PrewarmTokenAsync(uid));
         }
 
         public async UniTask PrewarmSfxView(SfxView view) {
@@ -275,14 +269,6 @@ namespace HAudio {
             return _TrackPrewarmAsync(clipRepository.PrewarmCatalogAsync(catalog));
         }
 
-        public async UniTask PrewarmTokens(IEnumerable<string> tokens) {
-            List<UniTask> tasks = new List<UniTask>();
-            foreach (var token in tokens) {
-                tasks.Add(PrewarmToken(token));
-            }
-            await UniTask.WhenAll(tasks);
-        }
-
         public async UniTask PrewarmCatalogs(IEnumerable<AudioCatalogSO> catalogs) {
             List<UniTask> tasks = new List<UniTask>();
             foreach (var catalog in catalogs) {
@@ -296,16 +282,6 @@ namespace HAudio {
         public bool ReleaseToken(int uid) {
             if (_RejectReleaseIfDisposed(nameof(ReleaseToken))) return false;
             return clipRepository.Release(uid);
-        }
-
-        public bool ReleaseToken(string token) {
-            if (_RejectReleaseIfDisposed(nameof(ReleaseToken))) return false;
-
-            string normalizedToken = _NormalizeToken(token);
-#if UNITY_EDITOR
-            _TrackPreviewToken(normalizedToken);
-#endif
-            return clipRepository.Release(normalizedToken);
         }
 
         public void ReleaseSfxView(SfxView view) {
@@ -387,40 +363,10 @@ namespace HAudio {
         }
         #endregion
 
-        #region Public - Play (token)
+        #region Public - Play Control
         public void PlayClick() {
             if (privateDefaultClickUid == 0) return;
             PlayUI(privateDefaultClickUid);
-        }
-
-        public void PlayUI(string token) {
-            if (!IsOneShotAudible(uiVolume01)) return;
-            if (!TryGetLoadedClip(token, out var clip)) return;
-            uiAudio.PlayOneShot(clip);
-        }
-
-        public void Play(string token) {
-            if (!IsOneShotAudible(sfxVolume01)) return;
-            if (!TryGetLoadedClip(token, out var clip)) return;
-            sfxAudio.PlayOneShot(clip);
-        }
-
-        public void Play3D(string token, Transform parent) {
-            if (!IsOneShotAudible(sfxVolume01)) return;
-            if (!TryGetLoadedClip(token, out var clip)) return;
-            spatialPool.PlayAt(clip, parent, sfxAudio.volume);
-        }
-
-        public void Play3D(string token, Vector3 worldPos) {
-            if (!IsOneShotAudible(sfxVolume01)) return;
-            if (!TryGetLoadedClip(token, out var clip)) return;
-            spatialPool.PlayAt(clip, worldPos, sfxAudio.volume);
-        }
-
-        public void PlayBGM(string token, bool ignoreSameClip = true) {
-            if (string.IsNullOrWhiteSpace(token)) return;
-            if (!TryGetLoadedClip(token, out var clip)) return;
-            _RequestBgm(clip, ignoreSameClip);
         }
 
         /// <summary> BGM 을 페이드아웃(Inspector 의 bgmStopFadeSeconds)으로 정지한다. 이미 정지 중이면 경고를 남기고 예약된 다음 곡만 취소한다. </summary>
@@ -519,25 +465,6 @@ namespace HAudio {
             clip = null;
             return false;
         }
-
-        protected bool TryGetLoadedClip(string token, out AudioClip clip) {
-            if (clipRepository == null) {
-                HLogger.Error("[AudioManager] clipRepository is null.");
-                clip = null;
-                return false;
-            }
-            string normalizedToken = _NormalizeToken(token);
-#if UNITY_EDITOR
-            _TrackPreviewToken(normalizedToken);
-#endif
-            if (clipRepository.TryGet(normalizedToken, out clip) && clip) return true;
-#if UNITY_EDITOR
-            HDebug.StackTraceError($"[AudioManager] Clip not loaded yet. Prewarm required. token={normalizedToken}", 10);
-#endif
-
-            clip = null;
-            return false;
-        }
         #endregion
 
         #region Public - Volume Control
@@ -626,13 +553,6 @@ namespace HAudio {
             return Mathf.Clamp(db, MIN_DB, MAX_DB);
         }
         #endregion
-
-        #region Private - Token
-        static string _NormalizeToken(string token) {
-            if (string.IsNullOrWhiteSpace(token)) return string.Empty;
-            return token.Trim();
-        }
-        #endregion
     }
 }
 
@@ -640,9 +560,9 @@ namespace HAudio {
 /* =========================================================
  * @Jason - PKH
  * 주요 기능 ::
- * 1. token과 catalog 단위의 preload와 release를 제공합니다.
+ * 1. uid와 catalog 단위의 preload와 release를 제공합니다.
  * 2. SFX, UI, 3D, BGM 재생 경로를 분리해 제공합니다.
- * 3. 오디오 믹서 볼륨과 기본 클릭 토큰을 관리합니다.
+ * 3. 오디오 믹서 볼륨과 기본 클릭 uid를 관리합니다.
  *
  * 사용법 ::
  * 1. 인스펙터에서 Mixer와 AudioSource 참조를 먼저 연결합니다.
@@ -656,7 +576,7 @@ namespace HAudio {
  * 3. 폐기 이후의 prewarm/release 요청은 경고와 함께 무시됩니다.
  *
  * 기타 ::
- * 1. 기준 키는 string token 단일 체계입니다. int/enum 진입점은 없습니다.
+ * 1. 기준 키는 int uid (AudioClips enum 값) 입니다. string token 진입점은 없습니다.
  * 2. 에디터 preview 기능은 별도 partial에서만 동작합니다.
  * =========================================================
  */
@@ -665,6 +585,20 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 string token 진입점 제거
+ *
+ * # 변경
+ * - PrewarmToken(string) · PrewarmTokens · ReleaseToken(string) · PlayUI / Play / Play3D x2 / PlayBGM 의 string 오버로드, TryGetLoadedClip(string), _NormalizeToken 을 지웠다.
+ * - PrewarmToken(int) 가 에디터 preview 에 uid 를 기록한다. 영역 이름 "Public - Play (token)" 을 "Public - Play Control" 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-10): 카탈로그 token 문자열을 없앤다. 재생 · 프리웜 · 해제는 uid 하나로 한다.
+ *
+ * # 주의
+ * - PrewarmToken(int) · ReleaseToken(int) 는 이름만 옛 표기다. 생성 코드 AudioPlay 가 이 이름을 부른다.
+ * - 이름 (Addressables 주소) 로드는 IAudioClipRepository 의 주소 진입점에만 남았다. 이 매니저에는 주소 재생 API 가 없다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.02 BGM 정지 페이드 시간을 Inspector 로
  *
