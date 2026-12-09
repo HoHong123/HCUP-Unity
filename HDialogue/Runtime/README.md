@@ -206,7 +206,7 @@ flowchart TD
 // Graph/DialogueCatalogSO.cs:30-64 (요약)
 public sealed class DialogueCatalogSO : NodeCatalogSO {
     [SerializeField] DialogueCatalogTag catalogTag = DialogueCatalogTag.Normal; // Cutscene 이면 자동 진행
-    [SerializeField] string bgmKey;              // DialogueAudioController 가 소비
+    [SerializeField] int bgmUid;                 // HAudio uid. DialogueAudioController 가 소비 (0 = BGM 없음)
     [SerializeField] CharacterRegistrySO registry; // null 이면 DialogueManager 씬 기본값
     [SerializeField] StageLayoutSO layout;         // null 이면 DialogueManager 씬 기본값
 #if UNITY_EDITOR
@@ -315,7 +315,7 @@ sequenceDiagram
     TC->>P: Parse(line.RawText)
     P-->>TC: IReadOnlyList<DialogueToken>
     TC->>FX: SetEffectRanges(_BuildEffectRanges)
-    TC->>B: ResetVoice(line.OverrideBlipToken)
+    TC->>B: ResetVoice(line.OverrideBlipUid)
     TC->>TMP: text = _BuildDisplayText, maxVisibleCharacters = 0
     loop 토큰마다
         alt Char
@@ -369,7 +369,7 @@ DialogueManager.Instance.Director.NotifyWaitConditionMet();
 3. **인라인 `<event=...>` 와 `DialogueEventNode` 는 다른 채널이다.** 전자는
    `CharacterStageDirector` 만 받고, 후자는 `DialogueDirector.OnEventFired` 로만 나간다.
    인라인 태그로 SFX 를 울릴 수는 없다 - [`Audio.md`](../docs/Audio.md) 참조.
-4. **`Play` 계열 오디오는 prewarm 을 요구한다.** HDialogue 는 토큰만 넘기고 로드하지
+4. **`Play` 계열 오디오는 prewarm 을 요구한다.** HDialogue 는 HAudio uid (int) 만 넘기고 로드하지
    않는다. `AudioManager.PrewarmCatalog` 는 게임 코드 책임이다.
 5. **스프라이트는 `CharacterStageDirector` 가 소유한다.** `Awake` 에서 `AssetProviderFactory.CreateAddressable<Sprite>()` 로 provider 를 만들고 `OnDestroy` 에서 `Dispose` 한다 (`CharacterStageDirector.cs:75`, `:87`). `Dispose` 가 `ReleaseAll` 을 먼저 수행한다. 개별 포트레이트는 `BindProvider` 로 같은 provider 를 받지만 소유자가 아니므로 반납하지 않는다.
 
