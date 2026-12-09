@@ -1,14 +1,14 @@
 # HCUP.HAudio
 
 > 어셈블리: `HCUP.HAudio` (`Runtime/HCUP.HAudio.asmdef`, rootNamespace `HAudio`)
-> 의존: `UniTask`, `HCUP.HResource`, `HCUP.HCore`, `HCUP.HUtil`, `HCUP.HUI`, `HCUP.HInspector`, `HCUP.HDiagnosis`, `HCUP.HCollection`
+> 의존: `UniTask`, `Unity.Addressables`, `HCUP.HResource`, `HCUP.HCore`, `HCUP.HUtil`, `HCUP.HUI`, `HCUP.HInspector`, `HCUP.HDiagnosis`, `HCUP.HCollection`
 > 동반 어셈블리: `HCUP.HAudio.Editor`(카탈로그 편집·생성·진단. 열거형 생성기 골조는 `HCUP.HUtil.Editor`)
 
 ---
 
 ## 요약
 
-HAudio 는 **`string token` 하나로 오디오를 지목하는 재생 계층**이다. 토큰이 실제 에셋 경로로
+HAudio 는 **`int uid` (생성된 `AudioClips` enum 값) 하나로 오디오를 지목하는 재생 계층**이다. uid 가 카탈로그 엔트리를 거쳐 로드 키로
 번역되는 과정과, 그 에셋의 수명을 누가 붙잡고 있는지를 추적하는 일은 전부 이 어셈블리 안에서
 끝나고, **실제 로드·캐시·해제는 `HCUP.HResource` 의 `AssetProvider<string, AudioClip>` 에 위임**한다.
 
@@ -17,7 +17,7 @@ HAudio 는 **`string token` 하나로 오디오를 지목하는 재생 계층**�
 1. **재생은 로드하지 않는다.** `Play*` 계열은 이미 메모리에 있는 클립만 재생한다. 없으면 조용히
    실패하고(에디터에서는 스택 트레이스 경고) 로드를 시작하지 않는다. 로드는 `Prewarm*` 의 몫이다.
 2. **해제는 소유자(owner) 단위다.** `AudioClipRepository` 는 생성자에서 `AudioManager` 컴포넌트를 소유자로 한 번 받아 모든 점유를 그 이름으로 잡고, `AudioManager.OnDestroy` 에서 그 소유자의 점유를 한 번에 반납한다.
-3. **식별자는 `string token` 과 `int uid` 두 축이다.** 두 축 모두 `AudioManager` 에 오버로드가 있고 레지스트리에 인덱스가 따로 있다. `AudioMajorCategory` 는 카탈로그를 읽을 때의 분류 라벨일 뿐 로드에 관여하지 않는다.
+3. **식별자는 `int uid` 하나다.** 카탈로그는 이름 문자열을 저장하지 않고, 엔트리마다 클립 참조 (`AssetReferenceAudioClip`) 와 Resources 경로를 가진다. 카탈로그와 무관한 이름 (Addressables 주소) 로드는 `IAudioClipRepository` 의 주소 진입점에만 있다. `AudioMajorCategory` 는 분류 라벨일 뿐 로드에 관여하지 않는다.
 
 ---
 
@@ -29,13 +29,13 @@ HAudio 는 **`string token` 하나로 오디오를 지목하는 재생 계층**�
 | `AudioManager.Preview.cs` | 에디터 진단용 스냅샷 생성 + preview 추적 상태 (partial) |
 | `AudioClipManagerSnapshot.cs` | 진단 창·Odin 인스펙터에 넘길 DTO |
 | `Repository/IAudioClipRepository.cs` | 조회·로드·prewarm·release 계약 |
-| `Repository/AudioClipRepository.cs` | **token → load key 번역** + `AssetProvider` 위임 |
-| `Catalog/AudioCatalogRegistry.cs` | 활성 카탈로그 집합과 **토큰→Entry 인덱스**, 참조 카운트 |
-| `Core/AudioCatalogSO.cs` | 데이터 원본. `Entry` 정의 + load key 빌더 |
+| `Repository/AudioClipRepository.cs` | **uid → load key 번역** (uid 캐시) + `AssetProvider` 위임 |
+| `Catalog/AudioCatalogRegistry.cs` | 활성 카탈로그 집합과 **uid→Entry 인덱스**, 참조 카운트 |
+| `Core/AudioCatalogSO.cs` | 데이터 원본. `Entry` 정의 (uid · path · 클립 참조) |
 | `Core/AudioCatalogPolicySO.cs` | 폴더 → 카테고리 매핑 규칙 (에디터 생성기용) |
 | `Enum/AudioMajorCategory.cs` | BGM / SFX / UI / Voice - 카탈로그 분류 라벨 |
 | `AddOn/AudioSpatialPool.cs` | 3D 원샷 재생용 `AudioSource` 풀 |
-| `AddOn/SfxView.cs` | 카탈로그 묶음 직렬화 컨테이너 + 에디터 토큰 미리보기 |
+| `AddOn/SfxView.cs` | 카탈로그 묶음 직렬화 컨테이너 + 에디터 이름 미리보기 (참조 파일 이름) |
 | `AddOn/SfxAgent.cs` | 오브젝트 수명에 맞춘 prewarm/release + 재생 프록시 |
 | `AddOn/BaseSfxAddon.cs` | 클릭 사운드 공통 필드 (`overrideClickUid`, 0 이면 오버라이드 없음) + 추상 `_HandleClick` |
 | `AddOn/ButtonSfxAddon.cs` | `DelegateButton.OnPointUp` 배선. 오버라이드 uid 가 있으면 `PlayUI(uid)`, 없으면 `PlayClick()` |
@@ -67,9 +67,9 @@ flowchart TD
     K["AudioMixer"]
     end
 
-    A -->|"token"| B
+    A -->|"uid"| B
     B -->|"prewarm / release / 조회"| C
-    C -->|"token → Entry"| D
+    C -->|"uid → Entry"| D
     D -->|"등록·참조카운트"| E
     C -->|"load key"| G
     G --> H
@@ -79,7 +79,7 @@ flowchart TD
     B -->|"dB"| K
 ```
 
-**책임 경계가 갈리는 지점은 `AudioClipRepository` 하나다.** 위쪽(AudioManager)은 토큰만 알고,
+**책임 경계가 갈리는 지점은 `AudioClipRepository` 하나다.** 위쪽(AudioManager)은 uid 만 알고,
 아래쪽(AssetProvider)은 load key 만 안다. 그 사이의 번역이 리포지토리의 존재 이유다.
 
 ---
@@ -92,54 +92,43 @@ flowchart TD
 // Core/AudioCatalogSO.cs - Entry
 [Serializable]
 public sealed class Entry {
-    [SerializeField] AudioMajorCategory major;   // 분류 라벨. 읽기 편하라고 있는 것이지 키가 아니다
-    [SerializeField] int uid;                    // 런타임 신원. token 접두 "{uid}_" 와 같은 값
-    [SerializeField] string token;               // 카탈로그 키. 파일명에서 온다
-    [SerializeField] string path;                // Resources 모드에서 폴더 경로
-#if UNITY_EDITOR
-    [SerializeField] AudioClip editorClip;       // 편집·미리보기 전용. 빌드에는 없다
-#endif
+    [SerializeField] AudioMajorCategory major;           // 분류 라벨. 키가 아니다
+    [SerializeField] int uid;                            // 런타임 신원. 파일 이름의 FNV 해시 = AudioClips enum 값
+    [SerializeField] string path;                        // Resources 모드 전용 전체 로드 경로 (확장자 없음)
+    [SerializeField] AssetReferenceAudioClip clipReference;  // Addressable 모드 로드 참조. 키는 GUID
 }
 ```
 
-**카탈로그 안의 키는 `token` 이다.** `AudioCatalogSO.BuildCache` 는 token 으로 인덱싱하고 중복을 그 기준으로 잡는다. `uid` 는 `EditorAddEntry` 가 token 의 `{uid}_{이름}` 접두에서 뽑아 채우는 값이고, 레지스트리의 uid 인덱스와 재생 경로의 `int` 오버로드가 이 값을 쓴다 (`AudioCatalogSO.TryParseUid`). `major` 는 정렬·검색·폴더 추론에만 쓰인다.
+**카탈로그는 이름 문자열을 저장하지 않는다.** 에디터에서 보이는 이름은 참조가 가리키는 파일 이름이다 (`Entry.EditorClipName`, 저장 안 함). `uid` 는 카탈로그 Search 가 그 파일 이름의 해시로 채운다. 클립 참조 타입은 `HResource.Provider.AssetReferenceAudioClip` 이다. `major` 는 정렬·검색·폴더 추론에만 쓰인다.
 
 ### load key 로의 번역
 
-`token` 은 그 자체로 에셋을 찾지 못한다. 모드에 따라 두 갈래로 번역된다.
-
-```csharp
-// Core/AudioCatalogSO.cs:168-172
-public static string BuildResourcesLoadKey(string path, string token) {
-    if (string.IsNullOrWhiteSpace(token)) return string.Empty;
-    if (string.IsNullOrWhiteSpace(path)) return token;
-    return $"{path.Trim('/')}/{token}";     // 예: "Audio/UI" + "Click" → "Audio/UI/Click"
-}
-```
+uid 는 레지스트리에서 엔트리를 찾고, 모드에 따라 키가 정해진다. 분기는 이것 하나다.
 
 ```mermaid
 flowchart TD
-    T["token 입력"] --> N["_NormalizeToken - Trim"]
-    N --> Q{"비어 있나"}
-    Q -->|예| X["실패 - false"]
-    Q -->|아니오| R{"registry 에 Entry 가 있나"}
+    U["uid 입력"] --> C{"loadKeyByUid 캐시"}
+    C -->|히트| K["캐시된 키 (빈 키면 실패)"]
+    C -->|미스| R{"registry 에 Entry 가 있나"}
+    R -->|없음| X["실패 - false"]
     R -->|있음| M{"LoadMode"}
-    M -->|Resources| RK["path + '/' + token"]
-    M -->|Addressable| AK["token 그대로"]
-    R -->|"없음"| F{"LoadMode 가 Addressable 인가"}
-    F -->|예| AK2["token 을 load key 로 직접 사용"]
-    F -->|"아니오 - Resources"| X2["실패 - path 를 알 수 없다"]
+    M -->|Resources| RK["entry.Path 그대로"]
+    M -->|Addressable| AK["clipReference.ToAssetKey() = GUID"]
+    RK --> S["캐시에 저장 (실패면 오류 1회 + 빈 키 저장)"]
+    AK --> S
 ```
 
-**Resources 모드에서는 카탈로그에 등록되지 않은 토큰이 절대 로드되지 않는다.** `path` 를 알
-방법이 없기 때문이다(`AudioClipRepository.cs:213-226`). Addressable 모드에만 "토큰 = 주소"
-폴백이 있다.
+**참조 검사는 uid 당 한 번이다.** `RuntimeKeyIsValid` 가 호출마다 GUID 를 파싱하므로, 첫 해석 때만 부르고 결과를 `loadKeyByUid` 에 둔다. 참조가 비었거나 GUID 가 잘못되면 그때 한 번 오류를 남기고 빈 키를 캐시한다 (`AudioClipRepository._ResolveReferenceLoadKey`). 카탈로그 프리웜 · 해제도 같은 캐시로 키를 얻어 uid 재생 경로와 점유 키가 같다.
+
+**Addressables 그룹은 GUID 를 카탈로그에 넣어야 한다** (Include GUIDs in Catalog). 주소는 무엇이든 된다. 카탈로그 Search 가 GUID 미포함 그룹을 에러로 막는다.
+
+**주소 진입점** (`TryGetByAddress` · `GetOrLoadByAddressAsync` · `PrewarmAddressAsync` · `ReleaseByAddress`) 은 카탈로그를 보지 않고 받은 문자열을 그대로 키로 쓴다. 같은 클립을 uid 와 주소로 각각 부르면 서로 다른 키로 점유된다.
 
 ### Resources 루트 (`resourcesRoot`)
 
 `AudioManager` 에 `resourcesRoot` 직렬화 필드가 있다 (`AudioManager.cs:68`, 공개 속성 `ResourcesRoot` 는 `:100`). `[HShowIf(nameof(loadMode), AssetLoadMode.Resources)]` 라 Load Mode 가 Resources 일 때만 인스펙터에 보인다.
 
-**아직 위 번역에 쓰이지 않는다.** 예정된 규칙은 `{resourcesRoot}/{path}/{token}` 이고, 카탈로그 생성기가 `path` 를 "루트 아래 디렉토리" 로 채우도록 바뀔 때 함께 연결한다. 지금 연결하면 기존 카탈로그의 `path`(Resources 기준 전체 폴더)에 루트가 두 번 붙는다.
+**아직 위 번역에 쓰이지 않는다.** 엔트리 `path` 는 Resources 기준 전체 로드 경로라, 지금 루트를 붙이면 두 번 붙는다.
 
 ---
 
@@ -163,7 +152,7 @@ sequenceDiagram
     REPO->>F: CreateResources / CreateAddressable - provider 주입이 없을 때만
     F-->>REPO: IAssetSource
     U->>AM: Start
-    AM->>AM: _CheckPlayerPrefs - 볼륨 4종 + 기본 클릭 토큰 복원
+    AM->>AM: _CheckPlayerPrefs - 볼륨 + 기본 클릭 uid 복원
 ```
 
 `_BuildRepository` 의 null 검사는 `Assert` 가 아니라 `HLogger.Error` 다. Assert 는 릴리즈
@@ -191,9 +180,9 @@ sequenceDiagram
     AM->>AM: _TrackPrewarmAsync - 진행 중 건수 +1
     AM->>REPO: PrewarmCatalogAsync(catalog)
     REPO->>REG: RegisterCatalog(catalog)
-    REG->>REG: BuildCache + Entry 전량 인덱싱, refCount = 1
+    REG->>REG: Entry 를 uid 로 인덱싱, refCount = 1
     loop catalog.Entries
-        REPO->>REPO: GetOrLoadAsync(entry.Token, ownerId)
+        REPO->>REPO: _GetOrCacheLoadKey(entry) - uid 캐시 (참조 GUID / path)
         REPO->>AP: GetAsync(owner, loadKey, LoadMode, fetchMode)
     end
     AP-->>REPO: AudioClip - 캐시 등록 + owner 점유
@@ -201,9 +190,9 @@ sequenceDiagram
 
     rect rgb(255, 250, 240)
     Note over C,SRC: ② Play - 동기, 조회만 한다
-    C->>AM: Play(token)
-    AM->>REPO: TryGet(token, out clip)
-    REPO->>REG: TryGetEntry → load key
+    C->>AM: Play(uid)
+    AM->>REPO: TryGet(uid, out clip)
+    REPO->>REPO: loadKeyByUid 캐시 (미스면 REG.TryGetEntry 후 저장)
     REPO->>AP: TryGet(loadKey)
     alt 캐시 히트
         AP-->>AM: clip
@@ -218,16 +207,13 @@ sequenceDiagram
 "소리가 한 박자 늦게 나는" 문제를 구조적으로 없애는 대신, 호출자에게 prewarm 책임을 지운다.
 
 ```csharp
-// AudioManager.cs:409-426 - 조회 실패는 조용하다. 에디터에서만 시끄럽다.
-private bool _TryGetLoadedClip(string token, out AudioClip clip) {
-    if (clipRepository == null) { HLogger.Error("[AudioManager] clipRepository is null."); clip = null; return false; }
-    string normalizedToken = _NormalizeToken(token);
+// AudioManager.TryGetLoadedClip(int) - 조회 실패는 조용하다. 에디터에서만 시끄럽다.
+protected bool TryGetLoadedClip(int uid, out AudioClip clip) {
+    clip = null;
+    if (clipRepository == null) { HLogger.Error("[AudioManager] clipRepository is null."); return false; }
+    if (clipRepository.TryGet(uid, out clip) && clip) return true;
 #if UNITY_EDITOR
-    _TrackPreviewToken(normalizedToken);
-#endif
-    if (clipRepository.TryGet(normalizedToken, out clip) && clip) return true;
-#if UNITY_EDITOR
-    HDebug.StackTraceError($"[AudioManager] Clip not loaded yet. Prewarm required. token={normalizedToken}", 10);
+    HDebug.StackTraceError($"[AudioManager] Clip not loaded yet. Prewarm required. uid={uid}", 10);
 #endif
     clip = null;
     return false;
@@ -250,15 +236,15 @@ flowchart TD
     D -->|"1 → 0"| F["catalogRefTable 에서 제거"]
     F --> G["Entry 별 EntrySlot.Release"]
     G --> H{"EntrySlot refCount 가 0 인가"}
-    H -->|"아니오 - 다른 카탈로그가 같은 토큰을 공유"| I["인덱스 유지"]
+    H -->|"아니오 - 다른 카탈로그가 같은 uid 를 공유"| I["인덱스 유지"]
     H -->|예| J["removedEntries 에 수집"]
-    J --> K["각 Entry → load key 변환"]
+    J --> K["각 Entry → uid 캐시의 load key (프리웜과 같은 키)"]
     K --> L["AssetProvider.Release(owner, loadKey)"]
     L --> M["HResource owner 점유 감소 → 0 이면 실제 언로드"]
 ```
 
-**같은 토큰을 두 카탈로그가 공유하는 경우**를 `EntrySlot` 이 처리한다. 카탈로그 A 를 내려도
-카탈로그 B 가 그 토큰을 붙잡고 있으면 인덱스도 에셋도 살아남는다.
+**같은 uid 를 두 카탈로그가 공유하는 경우**를 `EntrySlot` 이 처리한다. 카탈로그 A 를 내려도
+카탈로그 B 가 그 uid 를 붙잡고 있으면 인덱스도 에셋도 살아남는다. 공유하는 두 엔트리는 uid · path · 참조 GUID 가 같아야 한다 (`_AssertEquivalentEntry`).
 
 ```csharp
 // Catalog/AudioCatalogRegistry.cs:22-39
@@ -340,16 +326,17 @@ private async UniTaskVoid _ReleaseViewsAfterPrewarm() {
 
 ## 재생 채널
 
-모든 재생 API 는 `string token` 과 `int uid` 오버로드를 함께 갖는다 (`StopBGM` / `PlayClick` 제외).
+재생 API 는 `int uid` 만 받는다 (`StopBGM` / `PlayClick` 제외). 게임 코드는 생성된 `AudioPlay.PlayUI(AudioClips.X)` 로 부른다.
 
 | API | 출력 | 비고 |
 |---|---|---|
-| `Play(token)` | `sfxAudio.PlayOneShot` | 2D 효과음 |
-| `PlayUI(token)` | `uiAudio.PlayOneShot` | UI 효과음 |
-| `PlayClick()` | `PlayUI(기본 클릭 uid)` | 토큰이 아니라 uid 다. `SetGlobalClickUid` 로 지정하고 0 이면 무동작 |
-| `Play3D(token, Transform)` | `AudioSpatialPool.PlayAt` | 부모를 바꾸지 않고 매 프레임 타깃 위치를 따라간다. 타깃이 파괴되면 마지막 위치에서 끝까지 재생 |
-| `Play3D(token, Vector3)` | `AudioSpatialPool.PlayAt` | 월드 좌표 고정 |
-| `PlayBGM(token, ignoreSameClip)` | `bgmAudio.clip` 교체 후 `Play` | 같은 클립 재생 중이면 기본 무시 |
+| `Play(uid)` | `sfxAudio.PlayOneShot` | 2D 효과음 |
+| `PlayUI(uid)` | `uiAudio.PlayOneShot` | UI 효과음 |
+| `PlayVoice(uid)` | `voiceAudio` 교체 재생 | 재생 중인 대사를 멈추고 새 대사 |
+| `PlayClick()` | `PlayUI(기본 클릭 uid)` | `SetGlobalClickUid` 로 지정하고 0 이면 무동작 |
+| `Play3D(uid, Transform)` | `AudioSpatialPool.PlayAt` | 부모를 바꾸지 않고 매 프레임 타깃 위치를 따라간다. 타깃이 파괴되면 마지막 위치에서 끝까지 재생 |
+| `Play3D(uid, Vector3)` | `AudioSpatialPool.PlayAt` | 월드 좌표 고정 |
+| `PlayBGM(uid, ignoreSameClip)` | `bgmAudio.clip` 교체 후 `Play` | 같은 클립 재생 중이면 기본 무시 |
 | `StopBGM(fadeOut)` | 볼륨 램프 후 `Stop` | `Time.unscaledDeltaTime` 기준 |
 
 `AudioSpatialPool` 은 `ComponentPool<AudioSource>` 위에 얹은 원샷 풀이다. 반납 시점을 타이머가 아니라 **`isPlaying` 감시**로 잡기 때문에, 외부에서 `Stop` 하거나 씬이 바뀌어도 소스가 새지 않는다. 풀이 파괴되면 취소 토큰이 감시를 끊고, 외부에서 파괴된 소스는 `_Release` 가 반납 대신 장부에서만 지운다.
@@ -391,19 +378,21 @@ flowchart LR
 
 ## 식별자 체계
 
-키는 **`string token` 과 `int uid` 두 축**이다. `AudioManager` 의 `int` 오버로드, `AudioClipRepository._TryBuildLoadKey(int)`, `AudioCatalogRegistry` 의 uid 인덱스가 uid 축이다. uid 축 조회는 `loadKeyByUid` 캐시에 히트하면 문자열을 만지지 않는다 (`AudioClipRepository.cs:195-211`). uid 는 `Entry.Uid` 필드에서 오고, 그 값이 0 이면 token 앞머리에서 파싱한다(경고 로그). 둘이 어긋나거나 token 이 `{uid}_{이름}` 규약을 따르지 않으면 오류를 남기고 **uid 인덱스에만 등록되지 않는다** - token 축은 이미 등록돼 있어 토큰 조회는 정상 동작한다 (`AudioCatalogRegistry._TryResolveUid`). `AudioClips` enum 은 이 모듈에 없다. Enum Generator 가 사용처 어셈블리에 생성하고 원소 값이 곧 uid 라, 생성된 `Play(this AudioManager, AudioClips)` 확장은 `manager.Play((int)id)` 로 이어진다.
+키는 **`int uid` 하나**다. `AudioManager` 의 재생 API, `AudioClipRepository._TryBuildLoadKey(int)`, `AudioCatalogRegistry` 의 uid 인덱스가 이 축이다. 조회는 `loadKeyByUid` 캐시에 히트하면 문자열을 만지지 않는다. uid 는 `Entry.Uid` 필드에서 오고, 0 이면 레지스트리가 오류를 남기고 등록하지 않는다. `AudioClips` enum 은 이 모듈에 없다. Enum Generator 가 사용처 어셈블리에 생성하고 (멤버 이름 = 참조 파일 이름, 값 = 그 이름의 해시), 생성된 `AudioPlay.Play(AudioClips)` 는 `AudioManager.Instance.Play((int)id)` 로 이어진다.
 
 ```mermaid
 flowchart LR
     subgraph 저작["카탈로그 저작 - 에디터"]
     F["AudioClip 에셋"] --> G["AudioCatalogGeneratorPanel"]
-    G -->|"파일명"| T["token"]
+    G -->|"파일 이름 해시"| T["uid"]
+    G -->|"GUID"| A["clipReference"]
     G -->|"폴더 추론"| M["AudioMajorCategory"]
-    G -->|"폴더 경로"| P2["path"]
+    G -->|"Resources 경로"| P2["path"]
     end
     subgraph 런타임
     T --> R["AudioClipRepository"]
-    P2 --> R
+    A -->|"Addressable"| R
+    P2 -->|"Resources"| R
     R --> L["load key"]
     M -.->|"관여하지 않는다"| L
     end
@@ -417,18 +406,18 @@ flowchart LR
 | 창 | 메뉴 | 용도 |
 |---|---|---|
 | `SoundToolsWindow` | HCUP/Audio/Sound Catalog Editor · Generator · Sound Clip Enum Generator | 아래 3개 패널을 탭으로 묶은 호스트 창 |
-| ├ `AudioCatalogEditorPanel` | (Sound Catalogs 탭) | 기존 카탈로그 Entry 표시. 직접 편집은 `clip` 뿐이고 token/path 는 버튼으로 역산, major 는 읽기 전용, uid 는 미노출. **생성은 못 한다** |
-| ├ `AudioCatalogGeneratorPanel` | (Catalog Generator 탭) | Catalog 칸 (비면 새로 만듦, 넣으면 고침) + Source Folders + Extra Clips 로 Search. uid = 파일 이름의 해시 |
+| ├ `AudioCatalogEditorPanel` | (Sound Catalogs 탭) | 기존 카탈로그 Entry 표시. 직접 편집은 클립 참조 뿐이고 path 는 버튼으로 역산, 이름은 참조 파일 이름, major 는 읽기 전용, uid 는 미노출. **생성은 못 한다** |
+| ├ `AudioCatalogGeneratorPanel` | (Catalog Generator 탭) | Catalog 칸 (비면 새로 만듦, 넣으면 고침) + Source Folders + Extra Clips 로 Search. uid = 파일 이름의 해시, 참조 = 클립 GUID, path = Resources 경로. Addressables 그룹의 GUID 포함 여부를 검사한다 |
 | └ `AudioClipEnumPanel` | (Enum Generator 탭) | 고른 카탈로그로 AudioClips enum (카탈로그마다 #region, 덧붙이기) + 정적 재생 클래스 `AudioPlay` 생성 (`AudioPlay.PlayUI(AudioClips.X)`). 출력 위치 · 네임스페이스는 기존 `AudioClips.g.cs` 에서 읽는다 |
-| `AudioClipDiagnosticsWindow` | HCUP/Audio/Sound Data Diagnostics | **Play Mode 전용.** 토큰별 로드 여부 실시간 확인 |
+| `AudioClipDiagnosticsWindow` | HCUP/Audio/Sound Data Diagnostics | **Play Mode 전용.** uid 별 로드 여부 실시간 확인 (이름은 참조 파일 이름) |
 | `EditorAudioPreview` | (내부) | `UnityEditor.AudioUtil` 리플렉션 래퍼 - 에디터 미리듣기 |
-| `AudioClipEnumGenerator` | (내부) | 오디오 규칙만 맡는다. 카탈로그에서 `(token, 이름 해시, 경로와 guid, 카탈로그 이름 region)` 원본을 수집하고 `AudioPlay.g.cs` 본문을 만든다. 검증·충돌 판정·enum 본문·BOM 저장은 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` |
-| `AudioClipDropdownSource` | (내부) | `[HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]` 항목 공급자. 라벨은 `{Major}/{token}`, 값은 uid |
+| `AudioClipEnumGenerator` | (내부) | 오디오 규칙만 맡는다. 카탈로그에서 `(참조 파일 이름, 이름 해시, 경로와 guid, 카탈로그 이름 region)` 원본을 수집하고 `AudioPlay.g.cs` 본문을 만든다. 검증·충돌 판정·enum 본문·BOM 저장은 `HCUP.HUtil.Editor` 의 `EnumGeneratorCore` |
+| `AudioClipDropdownSource` | (내부) | `[HDropdown(AudioCatalogSO.DROPDOWN_SOURCE_ID)]` 항목 공급자. 라벨은 생성된 `AudioClips` 이름 (`{첫 '_' 앞}/{이름}`), 값은 uid |
 
 진단 창은 `AudioManager.CreateSnapshot()`(`AudioManager.Preview.cs`)이 만든
-`AudioClipManagerSnapshot` 을 표시한다. 토큰을 올리는 경로는 `string` 오버로드와 카탈로그 단위
-API(`_TrackPreviewCatalog` 가 Entry 토큰을 전부 등록) 두 갈래다. `int uid` 오버로드는 아무것도
-남기지 않으므로 `PlayClick()` 과 생성된 enum 확장은 목록에 나타나지 않는다.
+`AudioClipManagerSnapshot` 을 표시한다. uid 를 올리는 경로는 `PrewarmToken(uid)` 와 카탈로그 단위
+API(`_TrackPreviewCatalog` 가 Entry uid 를 전부 등록) 두 갈래다. 재생 API 는 아무것도
+남기지 않으므로 프리웜하지 않은 `PlayClick()` uid 는 목록에 나타나지 않는다. 로드 여부는 재생과 같은 `TryGet(uid)` 로 본다.
 
 ---
 
@@ -439,9 +428,9 @@ API(`_TrackPreviewCatalog` 가 Entry 토큰을 전부 등록) 두 갈래다. `in
 await AudioManager.Instance.PrewarmCatalog(uiCatalog);
 
 // 2) 재생 - 조회만 한다. prewarm 이 끝나 있어야 한다
-AudioManager.Instance.PlayUI("Click");
-AudioManager.Instance.Play3D("Explosion", transform);
-AudioManager.Instance.PlayBGM("Dungeon");
+AudioPlay.PlayUI(AudioClips.Click);              // 생성 코드. AudioManager.Instance.PlayUI((int)id)
+AudioPlay.Play3D(AudioClips.Explosion, transform);
+AudioPlay.PlayBGM(AudioClips.Dungeon);
 
 // 3) 씬 이탈 시 - 카탈로그 반납 (생략해도 매니저 파괴 시 회수된다)
 AudioManager.Instance.ReleaseCatalog(uiCatalog);
@@ -460,12 +449,9 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 
 1. **`Play*` 는 로드하지 않는다.** prewarm 없이 호출하면 무음이고, 릴리즈 빌드에서는 로그조차
    남지 않는다 (`AudioManager._TryGetLoadedClip` 의 진단이 `#if UNITY_EDITOR`).
-2. **Resources 모드는 카탈로그 등록이 필수다.** 미등록 토큰은 레지스트리 조회에 실패하고, 그 뒤를
-   받아 줄 폴백이 없어 그대로 끝난다 (`AudioClipRepository._TryBuildLoadKey(string)`).
-   Addressable 모드에만 토큰 직접 사용 폴백이 있다. `path` 가 비어도 등록만 되어 있으면 키는 만들어진다.
-3. **`Release(token)` 은 레지스트리에 Entry 가 남아 있어야 동작한다.** 카탈로그를 먼저 내리면
-   토큰→load key 번역이 실패해 `false` 를 반환한다 (`AudioClipRepository.Release(string)`).
-   Addressable 모드는 토큰 폴백이 있어 카탈로그를 내린 뒤에도 성공한다.
+2. **uid 재생은 카탈로그 등록이 필수다.** 미등록 uid 는 레지스트리 조회에 실패해 `false` 로 끝난다 (`AudioClipRepository._TryBuildLoadKey(int)`).
+   Resources 모드는 엔트리 `path` 가 비면, Addressable 모드는 클립 참조가 비거나 GUID 가 잘못되면 오류를 한 번 남기고 그 uid 를 빈 키로 캐시한다.
+3. **`Release(uid)` 는 캐시나 레지스트리에 키가 있어야 동작한다.** 카탈로그를 내리면 그 uid 의 캐시도 지워지므로 이후 `Release(uid)` 는 `false` 다.
 4. **`GetXVolume01()` 은 믹서가 아니라 PlayerPrefs 를 읽는다** (`AudioManager._GetLocalMixerVolume01`).
    `SetXVolume(v, save: false)` 로 바꾸면 게터와 실제 믹서 상태가 어긋난다. 시작 시
    `_CheckPlayerPrefs` 가 prefs 값으로 믹서를 맞추므로 초기 상태는 일치한다.
@@ -473,21 +459,19 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 ### 정리 대상
 
 5. **`bgmAltAudio` 는 직렬화만 되고 이 패키지 코드는 그 필드를 읽지 않는다** (`AudioManager.cs:91`). private 필드라 외부에서도 쓸 수 없다. 크로스페이드용으로 예약된 슬롯으로 보이나(추론) 그 경로가 없다.
-6. **`AudioClipRepository` 는 `AudioCatalogSO.BuildAddressableLoadKey` 를 쓰지 않는다.** `_ResolveAddressableLoadKey` 가 같은 로직을 자체 구현한다(이쪽은 Trim 을 더한다) - 둘 중 하나로 모아야 한다.
+6. **`PrewarmToken(int)` · `ReleaseToken(int)` 는 이름만 옛 표기다.** 생성 코드 `AudioPlay` 가 이 이름을 부르므로 유지한다.
 7. **`resourcesRoot` 는 직렬화·표시만 되고 load key 번역에 쓰이지 않는다** (`AudioManager.cs:68`). 위 "Resources 루트" 절 참조.
 
 ### 진단이 릴리즈에서 사라지는 지점
 
 8. `AudioCatalogRegistry` 는 `UnityEngine.Assertions.Assert` 를 광범위하게 쓴다.
    Assert 는 릴리즈에서 제거되므로, 그 뒤의 런타임 가드
-   (`if (!catalog) return 0;`)가 실제 방어선이다. 다만 **`_RegisterEntry` 의 "빈 토큰" 검사에는
-   런타임 가드가 없어**, 토큰이 비어 있으면 빈 문자열 키로 인덱스에 들어간다.
-   조회 측(`TryGetEntry`)이 빈 토큰을 거르므로 실피해는 없고 쓰레기 항목만 남는다.
+   (`if (!catalog) return 0;`, uid 0 오류 로그)가 실제 방어선이다. 같은 uid 의 동등성 검사 (`_AssertEquivalentEntry`) 는 Assert 라 릴리즈에서 빠진다.
 
 ### 저작
 
-9. **생성기는 루트 아래 모든 `AudioClip` 을 발굴하지만 uid 는 파일명 규약에서만 나온다.** token 은 파일명에서 확장자를 뗀 값이고, `EditorAddEntry` 가 그 token 의 `{uid}_{이름}` 접두를 파싱해 `Entry.Uid` 를 채운다. 규약을 어긴 파일명은 오류 로그를 남기고 uid 가 0 으로 남아, 그 Entry 는 token 축으로만 조회된다 (`AudioCatalogSO.EditorAddEntry`).
-10. **카탈로그 창의 Update(clip 에서 token/path 역산)는 uid 를 다시 채우지 않는다** (`AudioCatalogSO.EditorUpdateTokenAndPathFromClips`). 파일명의 uid 접두가 바뀐 클립에 적용하면 필드와 token 이 어긋나, 레지스트리가 등록 시 오류를 남기고 uid 인덱스에서 뺀다. 카탈로그를 생성기로 다시 만들면 맞춰진다.
+9. **파일 이름을 바꾸면 uid 가 달라진다.** 참조는 GUID 를 따라가므로 에디터 이름은 새 이름이 되지만 저장된 uid 는 옛 이름의 해시다. Search 는 그런 엔트리를 제거 확인 창에 uid 로 보이고, Enum Generate 는 다시 Search 하라는 에러를 낸다.
+10. **카탈로그 창의 Update(참조에서 path 역산)는 uid 를 다시 채우지 않는다** (`AudioCatalogSO.EditorUpdatePathsFromClips`). uid 를 맞추려면 카탈로그를 생성기로 다시 Search 한다.
 11. **enum 생성 출력 폴더가 HCUP 패키지 안이면 생성이 실패한다** (`EnumGeneratorCore.TryValidateOutput`, `HCUP.HUtil.Editor`). 생성물은 프로젝트별 산출물이라 게임 코드 폴더에 둔다.
 
 ---
@@ -506,6 +490,12 @@ AudioManager.Instance.ReleaseCatalog(uiCatalog);
 ---
 
 ## 히스토리
+
+### 2026-12-10 :: token 제거, 클립 참조 (AssetReference) 로 로드
+
+- 이전: 엔트리는 `token` (파일 이름) 과 에디터 전용 `editorClip` 을 가졌다. Addressable 키는 token (주소 = 파일 이름 강제), Resources 키는 `{path}/{token}` 이었다. `AudioManager` 와 저장소에 string token 재생 · 프리웜 · 해제 API 와 레지스트리 token 인덱스가 있었다.
+- 현재: 엔트리는 uid · path (Resources 전체 경로) · `AssetReferenceAudioClip` 을 가진다. Addressable 키는 참조 GUID, Resources 키는 path 다. token API 와 token 인덱스는 없고, 카탈로그와 무관한 주소 진입점만 저장소에 남았다. 에디터 이름은 참조 파일 이름이다.
+- 기존 카탈로그 에셋은 Catalog Generator 에서 다시 Search 해야 참조와 path 가 채워진다.
 
 ### 2026-10-03 :: 열거형 생성기 슈퍼클래스 파생 전환, `resourcesRoot` 추가
 
