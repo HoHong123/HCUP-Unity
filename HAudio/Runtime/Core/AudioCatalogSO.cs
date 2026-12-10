@@ -50,9 +50,11 @@ namespace HAudio.Core {
         [Serializable]
         public sealed class Entry {
             #region Private - Serialized Fields
-            // 분류용 enum. 개발자가 카탈로그를 읽을 때의 라벨이며 로드 키가 아니다.
+#if UNITY_EDITOR
+            // 에디터 표시 전용 분류 라벨 (정렬 · 검색). 로드 · 재생에 쓰이지 않아 빌드에서 빠진다.
             [SerializeField]
             AudioMajorCategory major;
+#endif
 
             // 런타임 신원. 파일 이름의 해시이며 카탈로그 Search 가 채운다. 이 값이 게임 쪽 AudioClips enum 의 원소 값이 된다.
             [HTitle("Identity")]
@@ -70,11 +72,13 @@ namespace HAudio.Core {
             #endregion
 
             #region Public - Properties
-            public AudioMajorCategory Major => major;
             public int Uid => uid;
             public string Path => path;
             public AssetReferenceAudioClip ClipReference => clipReference;
 #if UNITY_EDITOR
+            /// <summary> 에디터 표시 전용 분류 라벨. 빌드에는 없다. </summary>
+            public AudioMajorCategory EditorMajor => major;
+
             /// <summary> 참조의 GUID. 참조가 비어 있으면 빈 문자열. </summary>
             public string EditorClipGuid => clipReference != null && clipReference.AssetGUID != null ? clipReference.AssetGUID : string.Empty;
 
@@ -260,6 +264,19 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 major 를 에디터 전용으로
+ *
+ * # 변경
+ * - Entry.major 필드를 #if UNITY_EDITOR 안으로 옮기고 속성 Major 를 에디터 전용 EditorMajor 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 지시 (2026-12-10): major 는 에디터 카탈로그 화면의 표시 · 정렬 · 검색에만 쓰이고 런타임 참조가 0 이다 (코드 확인).
+ *
+ * # 주의
+ * - Entry 는 에디터 전용 필드와 AssetReferenceAudioClip (제네릭 AssetReferenceT 파생) 을 함께 가진다. Unity 2022~2023 에 이 조합의
+ *   IL2CPP 빌드 직렬화 오류 보고가 있다 (issuetracker 21719). 플레이어 빌드에서 카탈로그 로드를 한 번 확인해야 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.10 token 제거, 클립 참조 (AssetReference) 로 로드
  *
