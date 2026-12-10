@@ -9,12 +9,13 @@
 
 ## 요약
 
-에디터 전용 도구 네 갈래를 담는다.
+에디터 전용 도구 다섯 갈래를 담는다.
 
 1. **Address Composer** - Addressables 엔트리 주소 · 레이블을 그룹별 규칙으로 맞추는 창. 미리보기에서 충돌을 막고 Apply 한다.
 2. **열거형 생성기 슈퍼클래스** - 카탈로그 SO 목록에서 C# 열거형 파일을 생성하는 패널 골조와 공통 규칙. 파생은 원소 수집과 부가 파일만 구현한다.
 3. **`EditorAssetFinder`** - 프로젝트에 1개만 두는 설정 에셋 찾기. 열거형 생성기 설정과 Composer 설정이 같이 쓴다.
 4. **`StableHash`** - 실행 환경과 무관하게 같은 값을 내는 문자열 해시 (FNV-1a 32). 에디터 어셈블리에 있어 런타임 코드에서 부를 수 없다.
+5. **AddressKeys 생성기** - Addressables 그룹의 주소 · 레이블을 `const string` 클래스 파일로 생성한다. Address Composer 창 버튼 또는 메뉴로 실행한다.
 
 **Addressables 도구는 `HCUP_ADDRESSABLES` 안에서만 존재한다.** 심볼은 asmdef 의 `versionDefines` (`com.unity.addressables` 2.0.0 이상) 가 정의한다. Addressables 가 없는 프로젝트에서도 나머지 도구는 컴파일된다.
 
@@ -28,6 +29,8 @@
 | `Inspector/Addressables/AddressComposerPlanner.cs` | 363 | 미리보기 계획 생성, 규칙 예시 한 줄 (읽기 전용) |
 | `Inspector/Addressables/AddressComposerRowSelection.cs` | 180 | Preview 행 선택 규칙 (클릭 · Shift · Ctrl · 방향키 · 전체 · 해제) |
 | `Inspector/Addressables/AddressComposerLabelPopup.cs` | 115 | Labels 칸 드롭다운 (레이블 체크 목록) |
+| `Inspector/Addressables/AddressKeyGenerator.cs` | 622 | 메뉴 `HCUP/Addressables/Generate AddressKeys`. 그룹 정보 -> `{클래스 이름}.g.cs`, 변경 보고 |
+| `Inspector/Addressables/AddressKeyNaming.cs` | 179 | 주소 -> 멤버 이름, 식별자 변환, 리터럴 이스케이프 (순수 함수) |
 | `Inspector/Addressables/AddressComposerApplier.cs` | 124 | 계획 반영 |
 | `Inspector/Addressables/AddressComposerPlan.cs` 외 6개 | 34~111 | 계획 데이터 (`EntryRow`, `Collision`, `LabelState`, `IssueType`, `ApplyResult`), 그룹 정렬 `GroupSortType` |
 | `Util/EditorAssetFinder.cs` | 56 | `FindFirst<T>(logTag)` |
@@ -37,6 +40,31 @@
 | `EnumGenerator/EnumGeneratorMember.cs` | 54 | 원소 원본 `(RawName, long Value, Source)` |
 | `EnumGenerator/EnumGeneratorFile.cs` | 39 | 생성 파일 `(FileStem, Content)` |
 | `Hash/StableHash.cs` | 62 | `Fnv1a32(string)` |
+
+---
+
+## AddressKeys 생성기
+
+### 사용법
+
+1. Address Composer 창의 **AddressKeys** 섹션 (설정 에셋 아래) 에서 **Output Folder** (프로젝트 폴더, HCUP 패키지 밖), **Namespace** (비우면 네임스페이스 없는 최상위 클래스), **Class Name** (기본 `AddressKeys`) 을 정한다. 값은 설정 에셋 (`AddressComposerSettingsSO`) 에 저장된다.
+2. **Generate AddressKeys** 버튼 또는 메뉴 `HCUP/Addressables/Generate AddressKeys` 를 누른다. 자동 실행은 없다.
+3. `{Output Folder}/{Class Name}.g.cs` 가 생긴다. 내용이 기존 파일과 같으면 쓰지 않는다.
+
+### 생성 규칙
+
+| 항목 | 규칙 |
+|---|---|
+| 입력 | Addressables 설정의 그룹 · 엔트리 · 레이블 (읽기만). 프로젝트 폴더나 코드는 읽지 않는다 |
+| 제외 | 읽기 전용 그룹, `Localization-*` 그룹, 서브 에셋 엔트리 |
+| 폴더 엔트리 | 하위 파일마다 멤버 하나 (파생 주소 사용) |
+| 클래스 | 그룹 하나 = 내부 static class 하나 (그룹 이름의 Pascal). 레이블은 내부 `Label` 클래스 |
+| 멤버 이름 | 그룹 공통 폴더 마디를 뺀 주소 마디를 Pascal 로 잇는다. 마지막 마디의 짧은 확장자는 뗀다. 숫자로 시작하면 앞에 `_` |
+| 이름 겹침 | 겹친 항목 전체에 `_` + GUID 접두를 붙이고 경고로 보고한다 (실행마다 이름이 바뀌지 않는다) |
+| 정렬 | 클래스 · 멤버 모두 이름 순 (재생성 diff 최소화) |
+| 변경 보고 | 이전 생성 파일의 `guid=` 주석과 GUID 로 비교: 신규 / 삭제 / 주소 변경 / 이름 변경 / 이동 / 레이블 추가 · 삭제. 코드 사용처는 검색하지 않는다 |
+
+멤버 요약 주석 (`/// <summary> 경로 | 타입 | guid=... </summary>`) 은 다음 생성의 변경 비교에 쓰이므로 지우지 않는다.
 
 ---
 
@@ -192,6 +220,11 @@ sequenceDiagram
 ---
 
 ## 히스토리
+
+### 2026-12-10 :: AddressKeys 생성기 추가
+
+- Addressables 그룹의 주소 · 레이블을 `const string` 클래스 파일로 생성한다 (`AddressKeyGenerator`, `AddressKeyNaming`).
+- 출력 폴더 · 네임스페이스 · 클래스 이름은 `AddressComposerSettingsSO` 의 새 필드이고, Address Composer 창 AddressKeys 섹션과 메뉴 `HCUP/Addressables/Generate AddressKeys` 로 실행한다. 자동 실행은 없다.
 
 ### 2026-12-07 :: Address Composer 레이블 기본값을 현재 레이블로, Group Labels 제거
 
