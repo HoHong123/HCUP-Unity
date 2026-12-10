@@ -12,6 +12,7 @@
  * + Apply 직전에 계획을 다시 만들고, 확인 대화상자를 거칩니다. Addressables 설정은 Undo 되지 않습니다.
  * + 레이블은 프로젝트에 이미 있는 Addressables 레이블 중에서 고릅니다. 이 창은 레이블을 만들지 않습니다.
  * + Preview 맨 앞 토글을 끈 엔트리는 Apply 에서 빠집니다. 설정 에셋에 저장되어 다음 Apply 에서도 빠집니다.
+ * + AddressKeys 섹션(설정 에셋 아래, 접기): 출력 폴더 · 네임스페이스 · 클래스 이름과 Generate AddressKeys 버튼. 생성은 버튼 또는 메뉴로만 합니다 (AddressKeyGenerator).
  * + Preview 행 선택은 탐색기와 같습니다 (AddressComposerRowSelection). Preview 가 키보드 포커스를 잃거나 빈 곳을 누르면 선택이 풀립니다.
  *
  * 사용법 ::
@@ -58,6 +59,12 @@ namespace HUtil.Editor.Addressables {
         const string PREFIX_CAPTION =
             "Prefix Label: 파일 이름이 이 레이블로 시작하는지 검사합니다 (예: Eliza_Attack.wav). " +
             "다르면 미리보기에 prefix 경고만 띄우고 Apply 는 막지 않습니다. 레이블을 붙이지는 않습니다.";
+        const string ADDRESS_KEYS_FOLDOUT = "AddressKeys (const string generator)";
+        const string ADDRESS_KEYS_CAPTION =
+            "Addressables 그룹의 주소 · 레이블을 const string 클래스 파일로 생성합니다. 출력 파일 = {Output Folder}/{Class Name}.g.cs. " +
+            "Namespace 를 비우면 네임스페이스 없는 최상위 클래스로 생성합니다. 버튼을 눌렀을 때만 생성합니다.";
+        const string ADDRESS_KEYS_BUTTON = "Generate AddressKeys";
+        const float ADDRESS_KEYS_BUTTON_HEIGHT = 24f;
         const string UNDO_WARNING = "Addressables settings are not undoable. Commit or stash your changes before Apply.";
         const string GROUPS_HINT = "Click a name to edit. Checked groups are applied.";
         const string EMPTY_GROUP_HINT = "has no entries. Add assets to it in Window > Asset Management > Addressables > Groups, then come back.";
@@ -142,6 +149,8 @@ namespace HUtil.Editor.Addressables {
         bool showHowToUse = true;
         [SerializeField]
         bool showGroups = true;
+        [SerializeField]
+        bool showAddressKeys = true;
         [SerializeField]
         AddressComposerGroupSortType groupSort = AddressComposerGroupSortType.Order;
         [SerializeField]
@@ -252,6 +261,8 @@ namespace HUtil.Editor.Addressables {
             _DrawHowToUse();
             if (!_DrawSettingsSlot()) return;
 
+            _DrawAddressKeys();
+
             _RefreshPlanOnLayout(settings);
             EditorGUILayout.HelpBox(UNDO_WARNING, MessageType.None);
 
@@ -289,6 +300,32 @@ namespace HUtil.Editor.Addressables {
             EditorGUILayout.HelpBox("First run: create the settings asset that stores the group rules (one per project).", MessageType.Warning);
             if (GUILayout.Button("Create Settings Asset...", GUILayout.Height(CREATE_BUTTON_HEIGHT))) _CreateSettings();
             return false;
+        }
+
+        /// <summary> AddressKeys 생성 설정과 생성 버튼. 설정은 설정 에셋의 필드를 직접 편집한다. </summary>
+        void _DrawAddressKeys() {
+            showAddressKeys = EditorGUILayout.Foldout(showAddressKeys, ADDRESS_KEYS_FOLDOUT, true);
+            if (!showAddressKeys) return;
+
+            SerializedObject target = _GetSerializedSettings();
+            target.Update();
+            using (new EditorGUI.IndentLevelScope()) {
+                EditorGUILayout.HelpBox(ADDRESS_KEYS_CAPTION, MessageType.None);
+                EditorGUILayout.PropertyField(target.FindProperty(AddressComposerSettingsSO.ADDRESS_KEY_OUTPUT_FOLDER_FIELD), new GUIContent("Output Folder"));
+                EditorGUILayout.PropertyField(target.FindProperty(AddressComposerSettingsSO.ADDRESS_KEY_NAMESPACE_FIELD), new GUIContent("Namespace", "Empty = top-level class without a namespace."));
+                EditorGUILayout.PropertyField(target.FindProperty(AddressComposerSettingsSO.ADDRESS_KEY_CLASS_NAME_FIELD), new GUIContent("Class Name"));
+            }
+
+            target.ApplyModifiedProperties();
+
+            if (GUILayout.Button(ADDRESS_KEYS_BUTTON, GUILayout.Height(ADDRESS_KEYS_BUTTON_HEIGHT))) _GenerateAddressKeys();
+            EditorGUILayout.Space(SECTION_SPACE);
+        }
+
+        void _GenerateAddressKeys() {
+            bool succeeded = AddressKeyGenerator.TryGenerate(composerSettings, out string summary);
+            _AddLog($"{(succeeded ? "AddressKeys" : "AddressKeys failed")} :: {summary}");
+            GUIUtility.ExitGUI();
         }
 
         void _CreateSettings() {
@@ -1227,6 +1264,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 AddressKeys 생성 섹션 추가
+ *
+ * # 변경
+ * - 설정 에셋 슬롯 아래에 접는 AddressKeys 섹션을 넣었다. 출력 폴더 · 네임스페이스 · 클래스 이름 필드(설정 에셋)와 Generate AddressKeys 버튼. 결과 요약은 창 로그에 쌓인다.
+ *
+ * # 이유
+ * - 주소를 정하는 곳(Composer)에서 주소 키 코드도 만든다 (사용자 결정 2026-12-10). 생성은 버튼 또는 메뉴로만 하고 자동 실행은 없다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 레이블 기본값을 현재 레이블로, Group Labels 제거, 선택 행 일괄 레이블
  *
