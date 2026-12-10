@@ -17,7 +17,7 @@ HAudio 는 **`int uid` (생성된 `AudioClips` enum 값) 하나로 오디오를 
 1. **재생은 로드하지 않는다.** `Play*` 계열은 이미 메모리에 있는 클립만 재생한다. 없으면 조용히
    실패하고(에디터에서는 스택 트레이스 경고) 로드를 시작하지 않는다. 로드는 `Prewarm*` 의 몫이다.
 2. **해제는 소유자(owner) 단위다.** `AudioClipRepository` 는 생성자에서 `AudioManager` 컴포넌트를 소유자로 한 번 받아 모든 점유를 그 이름으로 잡고, `AudioManager.OnDestroy` 에서 그 소유자의 점유를 한 번에 반납한다.
-3. **식별자는 `int uid` 하나다.** 카탈로그는 이름 문자열을 저장하지 않고, 엔트리마다 클립 참조 (`AssetReferenceAudioClip`) 와 Resources 경로를 가진다. 카탈로그와 무관한 이름 (Addressables 주소) 로드는 `IAudioClipRepository` 의 주소 진입점에만 있다. `AudioMajorCategory` 는 분류 라벨일 뿐 로드에 관여하지 않는다.
+3. **식별자는 `int uid` 하나다.** 카탈로그는 이름 문자열을 저장하지 않고, 엔트리마다 클립 참조 (`AssetReferenceAudioClip`) 와 Resources 경로를 가진다. 카탈로그와 무관한 이름 (Addressables 주소) 로드는 `IAudioClipRepository` 의 주소 진입점에만 있다. `AudioMajorCategory` 는 에디터 전용 분류 라벨이라 빌드에 들어가지 않고 로드에 관여하지 않는다.
 
 ---
 
@@ -92,14 +92,14 @@ flowchart TD
 // Core/AudioCatalogSO.cs - Entry
 [Serializable]
 public sealed class Entry {
-    [SerializeField] AudioMajorCategory major;           // 분류 라벨. 키가 아니다
+    [SerializeField] AudioMajorCategory major;           // 에디터 전용 (#if UNITY_EDITOR) 분류 라벨. 키가 아니다
     [SerializeField] int uid;                            // 런타임 신원. 파일 이름의 FNV 해시 = AudioClips enum 값
     [SerializeField] string path;                        // Resources 모드 전용 전체 로드 경로 (확장자 없음)
     [SerializeField] AssetReferenceAudioClip clipReference;  // Addressable 모드 로드 참조. 키는 GUID
 }
 ```
 
-**카탈로그는 이름 문자열을 저장하지 않는다.** 에디터에서 보이는 이름은 참조가 가리키는 파일 이름이다 (`Entry.EditorClipName`, 저장 안 함). `uid` 는 카탈로그 Search 가 그 파일 이름의 해시로 채운다. 클립 참조 타입은 `HResource.Provider.AssetReferenceAudioClip` 이다. `major` 는 정렬·검색·폴더 추론에만 쓰인다.
+**카탈로그는 이름 문자열을 저장하지 않는다.** 에디터에서 보이는 이름은 참조가 가리키는 파일 이름이다 (`Entry.EditorClipName`, 저장 안 함). `uid` 는 카탈로그 Search 가 그 파일 이름의 해시로 채운다. 클립 참조 타입은 `HResource.Provider.AssetReferenceAudioClip` 이다. `major` 는 에디터 전용이며 정렬·검색·폴더 추론에만 쓰인다.
 
 ### load key 로의 번역
 
