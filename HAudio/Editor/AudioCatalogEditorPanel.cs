@@ -375,7 +375,7 @@ namespace HAudio.Editor {
                     var row = new Row {
                         Catalog = catalog,
                         Index = j,
-                        Major = e.Major,
+                        Major = e.EditorMajor,
                         Name = e.EditorClipName,
                         Path = e.Path,
                         Clip = e.EditorClip
