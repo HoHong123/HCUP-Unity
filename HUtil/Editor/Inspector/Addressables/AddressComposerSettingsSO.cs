@@ -5,6 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 그룹 GUID 로 규칙을 찾고, 없으면 기본값 규칙을 만듭니다.
+ * + AddressKeys 생성 설정(출력 폴더 · 네임스페이스 · 클래스 이름)을 함께 보관합니다.
  *
  * 주의사항 ::
  * + 프로젝트당 1개만 둡니다. 2개 이상이면 첫 번째를 쓰고 경고합니다.
@@ -19,6 +20,7 @@
 #if HCUP_ADDRESSABLES
 using System;
 using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 using HUtil.Editor.Util;
 
@@ -27,6 +29,10 @@ namespace HUtil.Editor.Addressables {
     public sealed class AddressComposerSettingsSO : ScriptableObject {
         #region Const
         public const string GROUP_RULES_FIELD = nameof(groupRules);
+        public const string ADDRESS_KEY_OUTPUT_FOLDER_FIELD = nameof(addressKeyOutputFolder);
+        public const string ADDRESS_KEY_NAMESPACE_FIELD = nameof(addressKeyNamespace);
+        public const string ADDRESS_KEY_CLASS_NAME_FIELD = nameof(addressKeyClassName);
+        public const string ADDRESS_KEY_DEFAULT_CLASS_NAME = "AddressKeys";
         public const int NOT_FOUND = -1;
         const string LOG_TAG = "AddressComposerSettingsSO";
         #endregion
@@ -34,10 +40,22 @@ namespace HUtil.Editor.Addressables {
         #region Serialized
         [SerializeField]
         List<AddressComposerGroupRule> groupRules = new();
+
+        // AddressKeys 생성 설정. 출력 파일은 {폴더}/{클래스 이름}.g.cs 입니다.
+        [SerializeField]
+        DefaultAsset addressKeyOutputFolder;
+        [SerializeField]
+        string addressKeyNamespace = string.Empty;
+        [SerializeField]
+        string addressKeyClassName = ADDRESS_KEY_DEFAULT_CLASS_NAME;
         #endregion
 
         #region Properties
         public IReadOnlyList<AddressComposerGroupRule> GroupRules => groupRules;
+        public string AddressKeyOutputFolderPath => addressKeyOutputFolder ? AssetDatabase.GetAssetPath(addressKeyOutputFolder) : string.Empty;
+        /// <summary> 비어 있으면 네임스페이스 없이 최상위 클래스로 생성한다. </summary>
+        public string AddressKeyNamespace => addressKeyNamespace ?? string.Empty;
+        public string AddressKeyClassName => addressKeyClassName ?? string.Empty;
         #endregion
 
         #region Public - Lookup
@@ -75,6 +93,16 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.10 AddressKeys 생성 설정 필드 추가
+ *
+ * # 변경
+ * - addressKeyOutputFolder (DefaultAsset), addressKeyNamespace, addressKeyClassName (기본 "AddressKeys") 와 읽기 속성, 창이 쓰는 필드 이름 상수를 추가했다.
+ *
+ * # 이유
+ * - AddressKeys 생성기 (AddressKeyGenerator) 의 출력 위치 · 네임스페이스 · 클래스 이름을 프로젝트별로 정한다. 새 설정 타입을 만들지 않고 Composer 설정에 둔다 (사용자 결정 2026-12-10).
+ * - 기존 에셋에는 이 필드가 없지만 Unity 가 필드 초기값을 쓰므로 데이터가 깨지지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 규칙 생성 시 시작 레이블 제거
  *
