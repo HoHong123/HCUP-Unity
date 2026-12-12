@@ -27,7 +27,10 @@ using Sirenix.OdinInspector;
  * 4. 음소거(SetMute)는 마스터 믹서만 최저로 내립니다. 음소거 중 SetMasterVolume 은 값만 기억했다가 해제할 때 적용합니다.
  * 5. 한 번 재생(UI · SFX · 3D · 대사)은 음소거 · 마스터 0 · 채널 0 이면 재생하지 않습니다. BGM 은 재생하고 믹서가 끕니다.
  * 6. 상속할 수 있습니다. 파생 클래스는 protected 소스 · 클립 조회로 같은 경로를 씁니다.
- * 7. BGM 정지는 StopBGM() 하나입니다. Inspector 의 BGM 정지 페이드 시간(기본 0.6초) 동안 BGM 믹서를 내린 뒤 멈춥니다. 정지 중 PlayBGM 은 0.2초 안에 내리고 그 곡을 재생합니다.
+ * 7. BGM 정지는 StopBGM() (Inspector 페이드 시간, 기본 0.6초) 또는 StopBGM(초) 입니다. 정지 중 PlayBGM 은 0.2초 안에 내리고 그 곡을 재생합니다.
+ * 8. BGM 믹서 = 설정 볼륨 x 페이드 (재생 · 정지) x 덕킹 (FadeBgmVolume). 세 값은 서로 덮어쓰지 않습니다.
+ * 9. 루프 (PlayLoop) 는 uid 마다 전용 AudioSource 를 쓰고 출력은 SFX 믹서 그룹입니다. 같은 uid 는 한 번만 재생합니다.
+ * 10. PlayVoice 는 기본으로 이전 대사 위에 겹쳐 재생합니다 (PlayOneShot). stopPrevious 가 true 면 이전 대사를 멈춥니다.
  * =========================================================
  */
 #endif
@@ -100,6 +103,14 @@ namespace HAudio {
         // BGM 정지 페이드 상태. 정지 중 들어온 PlayBGM 의 곡은 페이드가 끝난 뒤 재생한다.
         bool isBgmStopping;
         AudioClip pendingBgmClip;
+        float pendingBgmFadeInSeconds;
+
+        // BGM 믹서에 곱하는 배율. 페이드는 재생 · 정지 페이드가, 덕킹은 FadeBgmVolume 이 움직인다.
+        float bgmFade01 = 1f;
+        float bgmDuck01 = 1f;
+        // 진행 중인 페이드를 새 요청이 끊도록 요청마다 올리는 번호.
+        int bgmFadeVersion;
+        int bgmDuckVersion;
 
         [HTitle("Audio Mixer")]
         [SerializeField]
@@ -325,7 +336,8 @@ namespace HAudio {
             sfxAudio.PlayOneShot(clip);
         }
 
-        public void PlayVoice(int uid) {
+        /// <summary> 대사 재생. stopPrevious 가 false (기본) 면 PlayOneShot 처럼 이전 대사 위에 겹친다. true 면 이전 대사를 멈추고 재생한다. </summary>
+        public void PlayVoice(int uid, bool stopPrevious = false) {
             if (voiceAudio == null) {
                 HLogger.Error(
                     $"[AudioManager] voiceAudio on '{name}' is not assigned, so voice uid {uid} was not played. " +
@@ -335,6 +347,10 @@ namespace HAudio {
 
             if (!IsOneShotAudible(voiceVolume01)) return;
             if (!TryGetLoadedClip(uid, out var clip)) return;
+            if (!stopPrevious) {
+                voiceAudio.PlayOneShot(clip);
+                return;
+            }
 
             voiceAudio.Stop();
             voiceAudio.clip = clip;
@@ -357,9 +373,12 @@ namespace HAudio {
             spatialPool.PlayAt(clip, worldPos, sfxAudio.volume);
         }
 
-        public void PlayBGM(int uid, bool ignoreSameClip = true) {
+        public void PlayBGM(int uid, bool ignoreSameClip = true) => PlayBGM(uid, 0f, ignoreSameClip);
+
+        /// <summary> fadeInSeconds 동안 BGM 을 0 에서 올리며 재생한다. 0 이하면 바로 재생한다. 재생 중인 다른 곡은 바로 바뀐다. </summary>
+        public void PlayBGM(int uid, float fadeInSeconds, bool ignoreSameClip = true) {
             if (!TryGetLoadedClip(uid, out var clip)) return;
-            _RequestBgm(clip, ignoreSameClip);
+            _RequestBgm(clip, Mathf.Max(0f, fadeInSeconds), ignoreSameClip);
         }
         #endregion
 
@@ -370,7 +389,10 @@ namespace HAudio {
         }
 
         /// <summary> BGM 을 페이드아웃(Inspector 의 bgmStopFadeSeconds)으로 정지한다. 이미 정지 중이면 경고를 남기고 예약된 다음 곡만 취소한다. </summary>
-        public void StopBGM() {
+        public void StopBGM() => StopBGM(bgmStopFadeSeconds);
+
+        /// <summary> BGM 을 fadeOutSeconds 동안 내린 뒤 정지한다. 최소값보다 짧으면 최소값을 쓴다. </summary>
+        public void StopBGM(float fadeOutSeconds) {
             if (isBgmStopping) {
                 string cancelNote = pendingBgmClip != null ? " The queued next BGM was cancelled." : string.Empty;
                 pendingBgmClip = null;
@@ -381,7 +403,20 @@ namespace HAudio {
             if (!bgmAudio.isPlaying) return;
 
             isBgmStopping = true;
-            _FadeOutBgmAsync().Forget();
+            _FadeOutBgmAsync(Mathf.Max(MIN_BGM_STOP_FADE_SECONDS, fadeOutSeconds)).Forget();
+        }
+
+        /// <summary> BGM 을 설정 볼륨의 target01 배율로 seconds 동안 옮긴다 (영상 덕킹 등). 1 이면 원래 크기, 0 이하 시간은 바로 적용. </summary>
+        public void FadeBgmVolume(float target01, float seconds) {
+            float target = Mathf.Clamp01(target01);
+            int version = ++bgmDuckVersion;
+            if (seconds <= 0f) {
+                bgmDuck01 = target;
+                _ApplyBgmMixer();
+                return;
+            }
+
+            _FadeBgmDuckAsync(target, seconds, version).Forget();
         }
         #endregion
 
@@ -398,55 +433,97 @@ namespace HAudio {
 
         #region Private - BGM
         // 정지 중이면 곡을 맡겨 두고 페이드가 끝난 뒤 재생한다. 아니면 바로 재생한다.
-        private void _RequestBgm(AudioClip clip, bool ignoreSameClip) {
+        private void _RequestBgm(AudioClip clip, float fadeInSeconds, bool ignoreSameClip) {
             if (isBgmStopping) {
                 pendingBgmClip = clip;
+                pendingBgmFadeInSeconds = fadeInSeconds;
                 return;
             }
 
             if (ignoreSameClip && bgmAudio.isPlaying && bgmAudio.clip == clip) return;
-            _StartBgm(clip);
+            _StartBgm(clip, fadeInSeconds);
         }
 
-        private void _StartBgm(AudioClip clip) {
+        private void _StartBgm(AudioClip clip, float fadeInSeconds) {
             bgmAudio.clip = clip;
             bgmAudio.Play();
+            if (fadeInSeconds <= 0f) {
+                bgmFadeVersion++;
+                _SetBgmFade(1f);
+                return;
+            }
+
+            _SetBgmFade(0f);
+            _FadeInBgmAsync(fadeInSeconds).Forget();
         }
 
-        // BGM 볼륨을 복사한 지역 값을 0 까지 내려 BGM 믹서에 적용한다.
+        // 페이드 배율을 1 까지 올린다. 정지 · 다른 페이드가 시작되면 멈춘다.
+        private async UniTaskVoid _FadeInBgmAsync(float seconds) {
+            int version = ++bgmFadeVersion;
+            float fadeRate = 1f / seconds;
+
+            while (bgmFade01 < 1f) {
+                bool isCanceled = await UniTask.Yield(PlayerLoopTiming.Update, destroyCancellationToken).SuppressCancellationThrow();
+                if (isCanceled || version != bgmFadeVersion) return;
+
+                _SetBgmFade(Mathf.Min(1f, bgmFade01 + fadeRate * Time.unscaledDeltaTime));
+            }
+        }
+
+        // 페이드 배율을 지금 값에서 0 까지 내린다 (재생 중 페이드인이었으면 그 값에서 시작).
         // 다음 곡 요청이 들어오면 남은 시간이 BGM_SWITCH_FADE_SECONDS 보다 길 때만 그 안에 끝나도록 빠르게 내린다.
-        private async UniTaskVoid _FadeOutBgmAsync() {
-            float fadeVolume01 = bgmVolume01;
-            float fadeRate = fadeVolume01 / bgmStopFadeSeconds;
+        private async UniTaskVoid _FadeOutBgmAsync(float seconds) {
+            int version = ++bgmFadeVersion;
+            float fadeRate = bgmFade01 / seconds;
             bool isSwitchRateApplied = false;
 
-            while (fadeVolume01 > 0f) {
+            while (bgmFade01 > 0f) {
                 if (!isSwitchRateApplied && pendingBgmClip != null) {
-                    fadeRate = Mathf.Max(fadeRate, fadeVolume01 / BGM_SWITCH_FADE_SECONDS);
+                    fadeRate = Mathf.Max(fadeRate, bgmFade01 / BGM_SWITCH_FADE_SECONDS);
                     isSwitchRateApplied = true;
                 }
 
-                fadeVolume01 = Mathf.Max(0f, fadeVolume01 - fadeRate * Time.unscaledDeltaTime);
-                _SetMixerVolume(MIXER_BGM, fadeVolume01);
+                _SetBgmFade(Mathf.Max(0f, bgmFade01 - fadeRate * Time.unscaledDeltaTime));
 
                 bool isCanceled = await UniTask.Yield(PlayerLoopTiming.Update, destroyCancellationToken).SuppressCancellationThrow();
-                if (isCanceled) return;
+                if (isCanceled || version != bgmFadeVersion) return;
             }
 
             _FinishBgmStop();
         }
 
-        // 곡을 멈추고 BGM 믹서를 BGM 볼륨으로 되돌린다. 맡겨 둔 곡이 있으면 이어서 재생한다.
+        // 곡을 멈추고 페이드 배율을 1 로 되돌린다. 맡겨 둔 곡이 있으면 이어서 재생한다.
         private void _FinishBgmStop() {
             bgmAudio.Stop();
-            _SetMixerVolume(MIXER_BGM, bgmVolume01);
+            _SetBgmFade(1f);
             isBgmStopping = false;
             if (pendingBgmClip == null) return;
 
             AudioClip nextClip = pendingBgmClip;
             pendingBgmClip = null;
-            _StartBgm(nextClip);
+            _StartBgm(nextClip, pendingBgmFadeInSeconds);
         }
+
+        // 덕킹 배율을 target 까지 옮긴다. 새 FadeBgmVolume 이 오면 멈춘다.
+        private async UniTaskVoid _FadeBgmDuckAsync(float target, float seconds, int version) {
+            float fadeRate = Mathf.Abs(target - bgmDuck01) / seconds;
+
+            // 페이드인과 같이 한 프레임 기다린 뒤 진행한다. 먼저 진행하면 호출 직전 프레임의 deltaTime 으로 한 번에 뛸 수 있다.
+            while (!Mathf.Approximately(bgmDuck01, target)) {
+                bool isCanceled = await UniTask.Yield(PlayerLoopTiming.Update, destroyCancellationToken).SuppressCancellationThrow();
+                if (isCanceled || version != bgmDuckVersion) return;
+
+                bgmDuck01 = Mathf.MoveTowards(bgmDuck01, target, fadeRate * Time.unscaledDeltaTime);
+                _ApplyBgmMixer();
+            }
+        }
+
+        private void _SetBgmFade(float fade01) {
+            bgmFade01 = fade01;
+            _ApplyBgmMixer();
+        }
+
+        private void _ApplyBgmMixer() => _SetMixerVolume(MIXER_BGM, bgmVolume01 * bgmFade01 * bgmDuck01);
         #endregion
 
         #region Protected - Clip
@@ -501,7 +578,7 @@ namespace HAudio {
 
         public void SetBgmVolume(float volume, bool save = true) {
             bgmVolume01 = Mathf.Clamp01(volume);
-            _SetMixerVolume(MIXER_BGM, bgmVolume01);
+            _ApplyBgmMixer();
             if (save) PlayerPrefsHandler.SetFloat(PREF_BGM, bgmVolume01);
         }
 
@@ -585,6 +662,22 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.12 BGM 페이드 인자 · 덕킹 · 루프 · 대사 중첩
+ *
+ * # 변경
+ * - PlayBGM(uid, fadeInSeconds, ignoreSameClip), StopBGM(fadeOutSeconds), FadeBgmVolume(target01, seconds) 를 추가했다. 기존 PlayBGM(uid, bool) · StopBGM() 은 그대로 동작한다.
+ * - BGM 믹서 값을 설정 볼륨 x 페이드 x 덕킹으로 계산한다 (_ApplyBgmMixer). 정지 페이드는 볼륨 사본 대신 페이드 배율을 내린다.
+ * - PlayVoice 에 stopPrevious (기본 false) 를 추가했다. false 면 PlayOneShot 으로 겹쳐 재생한다. 이전 동작은 true.
+ * - 루프 PlayLoop · StopLoop · StopAllLoops · IsLoopPlaying 을 AudioManager.Loop.cs 에 두었다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-11, 오디오 통합 설계 44 G1 · G2): AudioManager 는 로드 · 해제 · 재생 · 루프 · 페이드만 한다. 페이드 시간은 호출자가 정한다. 대사 기본은 PlayOneShot 과 같게.
+ *
+ * # 주의
+ * - 정지 페이드 중 SetBgmVolume 을 바꾸면 이제 바로 반영된다 (이전에는 페이드가 시작 때 볼륨 사본을 썼다).
+ * - 페이드인 중 다른 곡을 PlayBGM 하면 곡이 바로 바뀌고 새 페이드가 이어진다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.10 string token 진입점 제거
  *
