@@ -5,6 +5,7 @@
  *
  * 특징 / 지원기능 ::
  * + 주소 = 에셋 경로에서 앞쪽 Skip 마디를 버린 나머지. File Name Only 면 마지막 마디만.
+ * + 파일 이름 앞 대괄호 태그 제거 ('[View] Popup_X' -> 'Popup_X'). 그룹 규칙 Strip Name Tag.
  * + 대표 레이블 접두 검사, 구분 문자 검증.
  *
  * 주의사항 ::
@@ -27,6 +28,8 @@ namespace HUtil.Editor.Addressables {
         #region Const
         const char PATH_SEPARATOR = '/';
         const char NAME_PART_SEPARATOR = '_';
+        const char TAG_OPEN = '[';
+        const char TAG_CLOSE = ']';
         static readonly char[] FORBIDDEN_ADDRESS_SEPARATOR_CHARS = { '[', ']' };
         #endregion
 
@@ -41,6 +44,11 @@ namespace HUtil.Editor.Addressables {
                 parts[last] = Path.GetFileNameWithoutExtension(parts[last]);
             }
 
+            if (rule.StripNameTag) {
+                int last = parts.Count - 1;
+                parts[last] = StripNameTag(parts[last]);
+            }
+
             return _JoinFrom(parts, GetAddressSkip(rule, parts.Count), rule.AddressSeparator);
         }
 
@@ -53,6 +61,19 @@ namespace HUtil.Editor.Addressables {
         }
 
         /// <summary> 주소에서 실제로 버리는 앞 마디 수. File Name Only 면 마지막 하나만 남긴다. 파일 이름을 넘는 Skip 은 무시한다. </summary>
+        /// <summary> 앞쪽 대괄호 태그와 뒤 공백을 뗀다 ('[View] Popup_X' -> 'Popup_X'). 떼고 나면 빈 이름이 되는 경우는 원래 이름을 돌려준다. </summary>
+        public static string StripNameTag(string name) {
+            string rest = name;
+            while (rest.Length > 0 && rest[0] == TAG_OPEN) {
+                int close = rest.IndexOf(TAG_CLOSE);
+                if (close < 0) break;
+
+                rest = rest.Substring(close + 1).TrimStart();
+            }
+
+            return rest.Length > 0 ? rest : name;
+        }
+
         public static int GetAddressSkip(AddressComposerGroupRule rule, int segmentCount) =>
             rule.FileNameOnly ? Math.Max(0, segmentCount - 1) : ClampSkip(rule.SkipSegments, segmentCount);
 
@@ -126,6 +147,15 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.11 파일 이름 앞 태그 제거
+ *
+ * # 변경
+ * - StripNameTag 를 추가하고 BuildFileAddress 가 규칙의 Strip Name Tag 를 따르게 했다. 확장자 제거 뒤에 적용한다.
+ *
+ * # 이유
+ * - 씬 오브젝트 명명 ('[View] ') 을 따른 프리팹 이름이 주소에 그대로 들어가 Addressables 빌드가 실패했다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.04 Group Rename 제거
  *
