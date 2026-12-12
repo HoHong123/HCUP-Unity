@@ -14,6 +14,7 @@ namespace HAudio.AddOn {
         [Title("Catalogs")]
         [ListDrawerSettings]
 #endif
+        [AudioCatalogPreview]
         [SerializeField]
         List<AudioCatalogSO> catalogs = new();
 
