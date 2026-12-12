@@ -75,7 +75,7 @@ namespace HAudio.Editor {
 
             Method($"void Play({enumTypeName} id)", "Instance.Play((int)id)");
             Method($"void PlayUI({enumTypeName} id)", "Instance.PlayUI((int)id)");
-            Method($"void PlayVoice({enumTypeName} id, bool stopPrevious = false)", "Instance.PlayVoice((int)id, stopPrevious)");
+            Method($"void PlayVoice({enumTypeName} id, bool stopPrevious = true)", "Instance.PlayVoice((int)id, stopPrevious)");
             Method($"void Play3D({enumTypeName} id, Transform parent)", "Instance.Play3D((int)id, parent)");
             Method($"void Play3D({enumTypeName} id, Vector3 worldPos)", "Instance.Play3D((int)id, worldPos)");
             Method($"void PlayBGM({enumTypeName} id, bool ignoreSameClip = true)", "Instance.PlayBGM((int)id, ignoreSameClip)");
