@@ -34,6 +34,7 @@ namespace HUtil.Editor.Addressables {
         public const string FILE_NAME_ONLY_FIELD = nameof(fileNameOnly);
         public const string ADDRESS_SEPARATOR_FIELD = nameof(addressSeparator);
         public const string STRIP_EXTENSION_FIELD = nameof(stripExtension);
+        public const string STRIP_NAME_TAG_FIELD = nameof(stripNameTag);
         public const string REPRESENTATIVE_LABEL_FIELD = nameof(representativeLabel);
         #endregion
 
@@ -50,6 +51,9 @@ namespace HUtil.Editor.Addressables {
         string addressSeparator = DEFAULT_ADDRESS_SEPARATOR;
         [SerializeField]
         bool stripExtension = true;
+        // Addressables 빌드는 주소의 '[' ']' 를 거부한다. 파일 이름 앞 태그 ('[View] ') 를 주소에서만 뗀다.
+        [SerializeField]
+        bool stripNameTag = true;
 
         [SerializeField]
         string representativeLabel = string.Empty;
@@ -69,6 +73,7 @@ namespace HUtil.Editor.Addressables {
         public bool FileNameOnly => fileNameOnly;
         public string AddressSeparator => addressSeparator;
         public bool StripExtension => stripExtension;
+        public bool StripNameTag => stripNameTag;
         public string RepresentativeLabel => representativeLabel;
         #endregion
 
@@ -145,6 +150,18 @@ namespace HUtil.Editor.Addressables {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.11 파일 이름 앞 태그 제거 옵션
+ *
+ * # 변경
+ * - stripNameTag (기본 켜짐) 를 추가했다. 켜면 파일 이름 앞의 대괄호 태그 ('[View] Popup_X' 의 '[View] ') 를 주소에서 뗀다.
+ *
+ * # 이유
+ * - Addressables 콘텐츠 빌드는 주소에 '[' ']' 가 있으면 바로 실패한다 ("cannot contain '[ ]'"). 에디터 AssetDatabase 모드 로드는 되므로 Play 로는 드러나지 않는다.
+ *
+ * # 주의
+ * - 기존 설정 에셋에는 이 칸이 없다. 처음 읽을 때의 값은 인스펙터에서 확인한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.07 레이블 기본값을 현재 레이블로, 그룹 레이블 목록 제거
  *
