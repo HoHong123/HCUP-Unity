@@ -30,7 +30,7 @@ using Sirenix.OdinInspector;
  * 7. BGM 정지는 StopBGM() (Inspector 페이드 시간, 기본 0.6초) 또는 StopBGM(초) 입니다. 정지 중 PlayBGM 은 0.2초 안에 내리고 그 곡을 재생합니다.
  * 8. BGM 믹서 = 설정 볼륨 x 페이드 (재생 · 정지) x 덕킹 (FadeBgmVolume). 세 값은 서로 덮어쓰지 않습니다.
  * 9. 루프 (PlayLoop) 는 uid 마다 전용 AudioSource 를 쓰고 출력은 SFX 믹서 그룹입니다. 같은 uid 는 한 번만 재생합니다.
- * 10. PlayVoice 는 기본으로 이전 대사 위에 겹쳐 재생합니다 (PlayOneShot). stopPrevious 가 true 면 이전 대사를 멈춥니다.
+ * 10. PlayVoice 는 기본으로 이전 대사를 멈추고 재생합니다. stopPrevious 가 false 면 이전 대사 위에 겹쳐 재생합니다 (PlayOneShot).
  * =========================================================
  */
 #endif
@@ -336,8 +336,8 @@ namespace HAudio {
             sfxAudio.PlayOneShot(clip);
         }
 
-        /// <summary> 대사 재생. stopPrevious 가 false (기본) 면 PlayOneShot 처럼 이전 대사 위에 겹친다. true 면 이전 대사를 멈추고 재생한다. </summary>
-        public void PlayVoice(int uid, bool stopPrevious = false) {
+        /// <summary> 대사 재생. stopPrevious 가 true (기본) 면 이전 대사를 멈추고 재생한다. false 면 PlayOneShot 처럼 이전 대사 위에 겹친다. </summary>
+        public void PlayVoice(int uid, bool stopPrevious = true) {
             if (voiceAudio == null) {
                 HLogger.Error(
                     $"[AudioManager] voiceAudio on '{name}' is not assigned, so voice uid {uid} was not played. " +
@@ -668,7 +668,7 @@ namespace HAudio {
  * # 변경
  * - PlayBGM(uid, fadeInSeconds, ignoreSameClip), StopBGM(fadeOutSeconds), FadeBgmVolume(target01, seconds) 를 추가했다. 기존 PlayBGM(uid, bool) · StopBGM() 은 그대로 동작한다.
  * - BGM 믹서 값을 설정 볼륨 x 페이드 x 덕킹으로 계산한다 (_ApplyBgmMixer). 정지 페이드는 볼륨 사본 대신 페이드 배율을 내린다.
- * - PlayVoice 에 stopPrevious (기본 false) 를 추가했다. false 면 PlayOneShot 으로 겹쳐 재생한다. 이전 동작은 true.
+ * - PlayVoice 에 stopPrevious 를 추가했다. false 면 PlayOneShot 으로 겹쳐 재생한다. 기본값은 같은 날 사용자 결정으로 true (이전 동작과 같음).
  * - 루프 PlayLoop · StopLoop · StopAllLoops · IsLoopPlaying 을 AudioManager.Loop.cs 에 두었다.
  *
  * # 이유
