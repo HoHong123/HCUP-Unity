@@ -75,10 +75,18 @@ namespace HAudio.Editor {
 
             Method($"void Play({enumTypeName} id)", "Instance.Play((int)id)");
             Method($"void PlayUI({enumTypeName} id)", "Instance.PlayUI((int)id)");
-            Method($"void PlayVoice({enumTypeName} id)", "Instance.PlayVoice((int)id)");
+            Method($"void PlayVoice({enumTypeName} id, bool stopPrevious = false)", "Instance.PlayVoice((int)id, stopPrevious)");
             Method($"void Play3D({enumTypeName} id, Transform parent)", "Instance.Play3D((int)id, parent)");
             Method($"void Play3D({enumTypeName} id, Vector3 worldPos)", "Instance.Play3D((int)id, worldPos)");
             Method($"void PlayBGM({enumTypeName} id, bool ignoreSameClip = true)", "Instance.PlayBGM((int)id, ignoreSameClip)");
+            Method($"void PlayBGM({enumTypeName} id, float fadeInSeconds, bool ignoreSameClip = true)", "Instance.PlayBGM((int)id, fadeInSeconds, ignoreSameClip)");
+            Method("void StopBGM()", "Instance.StopBGM()");
+            Method("void StopBGM(float fadeOutSeconds)", "Instance.StopBGM(fadeOutSeconds)");
+            Method("void FadeBgmVolume(float target01, float seconds)", "Instance.FadeBgmVolume(target01, seconds)");
+            Method($"void PlayLoop({enumTypeName} id, float volumeScale = 1f)", "Instance.PlayLoop((int)id, volumeScale)");
+            Method($"void StopLoop({enumTypeName} id)", "Instance.StopLoop((int)id)");
+            Method("void StopAllLoops()", "Instance.StopAllLoops()");
+            Method($"bool IsLoopPlaying({enumTypeName} id)", "Instance.IsLoopPlaying((int)id)");
             Method($"UniTask PrewarmToken({enumTypeName} id)", "Instance.PrewarmToken((int)id)");
             Method($"bool ReleaseToken({enumTypeName} id)", "Instance.ReleaseToken((int)id)");
             // 전역 기본 클릭음도 uid 축이다. 여기에 없으면 게임 코드가 다시 숫자를 쓰게 된다.
@@ -96,6 +104,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.12 AudioPlay 에 페이드 · 덕킹 · 루프 · 대사 중첩 래퍼
+ *
+ * # 변경
+ * - PlayBGM(id, fadeInSeconds), StopBGM(), StopBGM(fadeOutSeconds), FadeBgmVolume, PlayLoop, StopLoop, StopAllLoops, IsLoopPlaying 을 생성하고 PlayVoice 에 stopPrevious 를 넘긴다.
+ *
+ * # 이유
+ * - AudioManager API 추가 (2026-12-12). 게임 코드는 열거형으로만 부른다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.10 이름을 클립 참조의 파일 이름에서
  *
