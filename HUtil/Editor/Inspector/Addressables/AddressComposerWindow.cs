@@ -541,6 +541,7 @@ namespace HUtil.Editor.Addressables {
             }
             _DrawField(rule, AddressComposerGroupRule.FILE_NAME_ONLY_FIELD, "File Name Only", "Use only the file (or folder) name. Skip and Separator are not used.");
             _DrawField(rule, AddressComposerGroupRule.STRIP_EXTENSION_FIELD, "Strip Extension", "Removes the file extension from file addresses.");
+            _DrawField(rule, AddressComposerGroupRule.STRIP_NAME_TAG_FIELD, "Strip Name Tag", "Removes leading bracket tags such as '[View] ' from file names. Addressables rejects '[' and ']' in addresses.");
             if (group != null) _DrawAddressSample(group, ruleObject);
 
             HTitleDrawer.Draw("Labels");
