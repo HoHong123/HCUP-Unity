@@ -9,6 +9,7 @@
  *
  * 주의사항 ::
  * + 적용부는 [Conditional] 로 빌드에서 제거됩니다. 클래스 정의는 런타임 어셈블리에 남습니다 (런타임 필드에 붙이기 위해).
+ * + Odin 환경의 AssetReference 필드는 [DrawWithUnity] 를 함께 붙여야 보입니다. Odin 의 AssetReference 드로어가 먼저 그리고 이 드로어를 부르지 않습니다.
  *
  * 사용 예 ::
  * + [AudioCatalogPreview] [SerializeField] AudioCatalogSO catalog;
@@ -27,6 +28,16 @@ namespace HAudio.Core {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.14 Odin AssetReference 필드 주의 추가
+ *
+ * # 변경
+ * - 헤더 주의사항에 Odin 환경 AssetReference 필드는 [DrawWithUnity] 가 필요하다는 줄을 넣었다.
+ *
+ * # 이유
+ * - 실측 (2026-12-14): Odin 드로어 체인에서 Odin AssetReferenceDrawer 가 이 속성의 Unity 드로어 래퍼보다 앞에 온다. [DrawWithUnity] 를 붙이면 그 자리를 DrawWithUnityAttributeDrawer 가 맡고, Unity 체인 (이 드로어 다음 AssetReferenceDrawer) 으로 그린다.
+ * - 오브젝트 참조 필드는 해당 없음 (Odin 에 앞서는 값 드로어가 없음).
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.12 AudioCatalogPreviewAttribute.cs 베이스 코드 생성
  *
