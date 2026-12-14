@@ -74,6 +74,8 @@ namespace HAudio.Editor {
             }
 
             Method($"void Play({enumTypeName} id)", "Instance.Play((int)id)");
+            Method($"void Play({enumTypeName} id, float maxSeconds)", "Instance.Play((int)id, maxSeconds)");
+            Method("void PlayClick()", "Instance.PlayClick()");
             Method($"void PlayUI({enumTypeName} id)", "Instance.PlayUI((int)id)");
             Method($"void PlayVoice({enumTypeName} id, bool stopPrevious = true)", "Instance.PlayVoice((int)id, stopPrevious)");
             Method($"void Play3D({enumTypeName} id, Transform parent)", "Instance.Play3D((int)id, parent)");
@@ -104,6 +106,15 @@ namespace HAudio.Editor {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.14 AudioPlay 에 Play(id, maxSeconds) · PlayClick 래퍼
+ *
+ * # 변경
+ * - AudioManager 의 앞부분 재생 오버로드와 기본 클릭음 재생을 감싸는 래퍼 2개를 생성한다.
+ *
+ * # 이유
+ * - 게임 코드가 AudioManager 를 직접 부르지 않고 AudioPlay 로 같은 기능을 쓴다. PlayClick 은 virtual 이라 파생 매니저의 고르기 방식을 탄다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.12 AudioPlay 에 페이드 · 덕킹 · 루프 · 대사 중첩 래퍼
  *
