@@ -104,6 +104,27 @@ namespace HCore.Scene.Transition {
         #region Public - Ready
         /// <summary> 씬 준비가 끝났음을 알립니다. waitReady 인 Reveal 은 이 신호 뒤에 시작합니다. </summary>
         public void MarkReady() => readySource.TrySetResult();
+
+        /// <summary> waitReady 면 MarkReady 를 readyTimeout 까지 기다립니다. waitReady 가 아니면 바로 끝납니다. 시간을 넘기면 오류를 남기고 끝납니다. </summary>
+        public async UniTask WaitReadyAsync(CancellationToken ct) {
+            if (!waitReady) return;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            int winner;
+            try {
+                UniTask timeout = UniTask.Delay(TimeSpan.FromSeconds(readyTimeout), DelayType.Realtime, PlayerLoopTiming.Update, timeoutCts.Token);
+                winner = await UniTask.WhenAny(readySource.Task, timeout);
+            }
+            finally {
+                timeoutCts.Cancel();
+            }
+
+            if (winner != READY_TIMEOUT_TASK_INDEX) return;
+
+            HLogger.Error(
+                $"[HSceneTransitionController] '{name}' ({sceneKey}) did not receive MarkReady within {readyTimeout:0.##}s. Continuing anyway. " +
+                $"Call MarkReady from the scene initialization flow, or turn off waitReady.");
+        }
         #endregion
 
         #region Public - Respond
@@ -197,7 +218,7 @@ namespace HCore.Scene.Transition {
         // Reveal 은 씬 로드 직후 시작된다. 로드 직후 몇 프레임은 Start / 첫 렌더가 몰려 길어지고, 그 사이 연출 시간이
         // 소비되어 화면에 그려지지 않는다. 준비 신호(선택)와 프레임 안정을 기다린 뒤 재생한다. 기다리는 동안 화면은 덮여 있다.
         private async UniTask _PlayRevealAsync(List<BaseHSceneTransition> transitions, CancellationToken ct) {
-            if (waitReady) await _WaitReadyAsync(ct);
+            await WaitReadyAsync(ct);
             await _WaitStableFramesAsync(ct);
             await _PlayAllAsync(transitions, ct);
         }
@@ -223,23 +244,6 @@ namespace HCore.Scene.Transition {
             return limit;
         }
 
-        private async UniTask _WaitReadyAsync(CancellationToken ct) {
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            int winner;
-            try {
-                UniTask timeout = UniTask.Delay(TimeSpan.FromSeconds(readyTimeout), DelayType.Realtime, PlayerLoopTiming.Update, timeoutCts.Token);
-                winner = await UniTask.WhenAny(readySource.Task, timeout);
-            }
-            finally {
-                timeoutCts.Cancel();
-            }
-
-            if (winner != READY_TIMEOUT_TASK_INDEX) return;
-
-            HLogger.Error(
-                $"[HSceneTransitionController] '{name}' ({sceneKey}) did not receive MarkReady within {readyTimeout:0.##}s. Revealing anyway. " +
-                $"Call MarkReady from the scene initialization flow, or turn off waitReady.");
-        }
         #endregion
 
         #region Private - Setup
@@ -288,6 +292,15 @@ namespace HCore.Scene.Transition {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.14 준비 대기 공개 (WaitReadyAsync)
+ *
+ * # 변경
+ * - private _WaitReadyAsync 를 public WaitReadyAsync 로 열었다. waitReady 가 꺼져 있으면 바로 끝나도록 확인을 함수 안으로 옮겼다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-14): 로더 씬을 목적 씬이 준비될 때까지 유지한다. 씬 매니저가 같은 준비 신호 (MarkReady) 를 기다린다. 준비 신호는 하나로 유지한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.02 Reveal 전 프레임 안정 대기 추가
  *
