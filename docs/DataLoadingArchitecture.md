@@ -1,5 +1,7 @@
 ﻿# Data Loading Architecture
 
+> 2026-12-14: 타입 이름을 현재 이름으로 바꿨다 (SoundManager -> AudioManager, SoundCatalogRegistry -> AudioCatalogRegistry, SoundCatalogSO -> AudioCatalogSO). 구조 설명은 작성 당시 그대로다.
+
 ## 목표
 
 이 문서는 현재 저장소의 데이터 로딩 구조를 정리하고, 리팩토링 전에 합의할 최소 아키텍처 목표를 정의한다.
@@ -85,7 +87,7 @@
 
 예시는 다음과 같다.
 
-- `SoundManager`가 `PlayerPrefsHandler`로 볼륨과 기본 클릭 사운드를 직접 저장한다.
+- `AudioManager`가 `PlayerPrefsHandler`로 볼륨과 기본 클릭 사운드를 직접 저장한다.
 - `DateChecker`가 `PlayerPrefsHandler`로 UTC 상태를 직접 저장한다.
 
 즉, 로컬 저장은 존재하지만 재사용 가능한 `Store` 경계로 아직 정리되어 있지 않다.
@@ -98,7 +100,7 @@
 
 ```mermaid
 flowchart TD
-    A["1. 요청 접수<br/>SoundManager 호출"] --> B["2. 진입 관리<br/>AudioClipProvider"]
+    A["1. 요청 접수<br/>AudioManager 호출"] --> B["2. 진입 관리<br/>AudioClipProvider"]
     B --> C["3. 도메인 해석<br/>Catalog ref count / tokenTable"]
     B --> D["4. 로드 진입<br/>DataEndpoint<int, AudioClip>"]
     D --> E["5. 메모리 확인<br/>AudioClipCache"]
@@ -110,7 +112,7 @@ flowchart TD
     J --> K["11. 소스 조회<br/>Resources 또는 Sound Addressable"]
     K --> L["12. 결과 생성<br/>AudioClip"]
     L --> M["13. 캐시 저장<br/>AudioClipCache 반영"]
-    M --> N["14. 반환 완료<br/>Provider -> SoundManager"]
+    M --> N["14. 반환 완료<br/>Provider -> AudioManager"]
 ```
 
 단계 요약:
@@ -134,7 +136,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["1. 상태 요청<br/>SoundManager / DateChecker"] --> B["2. 저장 유틸 호출<br/>PlayerPrefsHandler"]
+    A["1. 상태 요청<br/>AudioManager / DateChecker"] --> B["2. 저장 유틸 호출<br/>PlayerPrefsHandler"]
     B --> C["3. 값 가공<br/>인코딩 / 기본값 복구"]
     C --> D["4. 실제 저장소<br/>Unity PlayerPrefs"]
 ```
@@ -287,8 +289,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["1. 재생/프리웜 요청<br/>SoundManager"] --> B["2. 진입 인터페이스<br/>IAudioClipRepository"]
-    B --> C["3. 도메인 해석<br/>SoundCatalogRegistry"]
+    A["1. 재생/프리웜 요청<br/>AudioManager"] --> B["2. 진입 인터페이스<br/>IAudioClipRepository"]
+    B --> C["3. 도메인 해석<br/>AudioCatalogRegistry"]
     C --> D["4. key 준비<br/>uid -> token"]
     B --> E["5. 공용 로드 진입<br/>DataRepository<int, AudioClip>"]
     E --> F["6. 메모리 확인<br/>AudioClipCache"]
@@ -297,7 +299,7 @@ flowchart TD
     H --> I["9. 실제 조회<br/>Resources / Addressables"]
     I --> J["10. 결과 획득<br/>AudioClip"]
     J --> K["11. 캐시 반영<br/>AudioClipCache Save"]
-    K --> L["12. 결과 반환<br/>Repository -> SoundManager"]
+    K --> L["12. 결과 반환<br/>Repository -> AudioManager"]
 ```
 
 단계 요약:
@@ -319,7 +321,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["1. 상태 요청<br/>SoundManager / DateChecker"] --> B["2. 전용 Store 호출<br/>SettingsStore / StateStore"]
+    A["1. 상태 요청<br/>AudioManager / DateChecker"] --> B["2. 전용 Store 호출<br/>SettingsStore / StateStore"]
     B --> C["3. 로컬 저장 구현<br/>PlayerPrefs LocalStore"]
     C --> D["4. 실제 저장소 접근<br/>Unity PlayerPrefs"]
 ```
@@ -386,13 +388,13 @@ flowchart TD
 - label 의미 해석
 - 직접적인 도메인 규칙 보유
 
-### `SoundCatalogRegistry`
+### `AudioCatalogRegistry`
 
 사운드 도메인 매핑만 담당한다.
 
 담당해야 하는 일:
 
-- `SoundCatalogSO` 등록과 해제
+- `AudioCatalogSO` 등록과 해제
 - 카탈로그 ref count 관리
 - `uid -> token` 제공
 
@@ -408,7 +410,7 @@ flowchart TD
 - master / sfx / ui / bgm 값
 - 기본 클릭 사운드 uid
 
-이 구조로 가면 `SoundManager`는 `PlayerPrefsHandler`를 직접 호출하지 않게 된다.
+이 구조로 가면 `AudioManager`는 `PlayerPrefsHandler`를 직접 호출하지 않게 된다.
 
 ---
 
@@ -426,11 +428,11 @@ Feature
 
 현재 저장소에 맞춘 해석은 다음과 같다.
 
-- `SoundManager`
+- `AudioManager`
   -> `IAudioClipRepository`
   -> `IAudioSettingsStore`
 - `AudioClipRepository`
-  -> `SoundCatalogRegistry`
+  -> `AudioCatalogRegistry`
   -> `DataRepository<int, AudioClip>`
 - `DataRepository<int, AudioClip>`
   -> `SharedLoadGate<int, AudioClip>`
@@ -483,7 +485,7 @@ Feature
 
 ### Phase 3. Sound 도메인 책임 분리
 
-- `AudioClipProvider`에서 `SoundCatalogRegistry`를 분리한다.
+- `AudioClipProvider`에서 `AudioCatalogRegistry`를 분리한다.
 - 카탈로그 ref count와 `uid -> token` 해석 책임을 이동한다.
 
 ### Phase 4. Sound 로딩 오케스트레이션 이동
@@ -556,7 +558,7 @@ asset 수명 추적은 유용하지만 모든 데이터에 owner/dependency가 �
 
 - policy를 `AddressableLoadSequence<TData>` 내부로 넣지 않는다.
 - feature manager가 `PlayerPrefsHandler`를 직접 호출하지 않게 한다.
-- `SoundManager`가 구체 source 세부사항을 알지 않게 한다.
+- `AudioManager`가 구체 source 세부사항을 알지 않게 한다.
 - 동일 key dedupe는 repository fetch 경계에 둔다.
 - 프레임워크식 추상화보다 읽기 쉬운 코드를 우선한다.
 
