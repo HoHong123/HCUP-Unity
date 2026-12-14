@@ -127,7 +127,7 @@ namespace HCore.Scene {
         /// <summary>
         /// 활성 씬에서 to 로 전환합니다. 전환이 끝나면 출발 씬은 내려갑니다 (Single 은 Unity 가, Additive 는 이 매니저가).
         /// 라우터와 (활성 씬, to) 간선이 있으면 트랜지션 단계를 거치고, 없어도 같은 결과로 로드합니다.
-        /// 간선이 로더 씬을 쓰면 mode 와 무관하게 로더 씬 경로(Additive 약속)로 갑니다. 출발 씬을 남기는 로드는 LoadSceneAsync 를 씁니다.
+        /// _TryGetLoadingScene 이 로더 씬을 고르면 mode 와 무관하게 로더 씬 경로(Additive 약속)로 갑니다. 출발 씬을 남기는 로드는 LoadSceneAsync 를 씁니다.
         /// </summary>
         public virtual async UniTask<bool> TransitSceneAsync(SceneKey to, LoadSceneMode mode = LoadSceneMode.Single) {
             if (isTransiting) {
@@ -142,7 +142,7 @@ namespace HCore.Scene {
 
                 HSceneTransitionEdge edge = _FindTransitionEdge(to);
                 if (edge != null) transitionRouter.BeginPendingReveal(edge);
-                if (edge != null && edge.UseLoadingScene) return await _TransitViaLoadingSceneAsync(edge, destroyCancellationToken);
+                if (_TryGetLoadingScene(to, edge, out SceneKey loadingKey)) return await _TransitViaLoadingSceneAsync(to, edge, loadingKey, destroyCancellationToken);
                 if (mode == LoadSceneMode.Additive) return await _TransitAdditiveAsync(to, edge, destroyCancellationToken);
                 return await _TransitSingleAsync(to, edge, destroyCancellationToken);
             }
@@ -151,6 +151,17 @@ namespace HCore.Scene {
                 if (transitionRouter != null) transitionRouter.EndPendingReveal();
             }
         }
+        #endregion
+
+        #region Protected - Loading Scene Hook
+        /// <summary> 이 전환에 쓸 로더 씬을 고른다. false 면 로더 없이 전환한다. 기본: 간선의 useLoadingScene 과 전환 데이터의 전역 로더 키. </summary>
+        protected virtual bool _TryGetLoadingScene(SceneKey to, HSceneTransitionEdge edge, out SceneKey loadingKey) {
+            loadingKey = default;
+            return edge != null && edge.UseLoadingScene && transitionRouter.TryGetLoadingScene(out loadingKey);
+        }
+
+        /// <summary> 로더 경로에서 목적 씬을 활성화한 뒤, 로더 씬을 내리기 전에 기다린다. 기본: 기다리지 않는다. </summary>
+        protected virtual UniTask _WaitDestinationReadyAsync(SceneKey to, CancellationToken ct) => UniTask.CompletedTask;
         #endregion
 
         #region Private - Transit Route
@@ -170,26 +181,25 @@ namespace HCore.Scene {
             return await _LoadAdditiveAndRevealAsync(to, edge, departingScene, ct);
         }
 
-        private async UniTask<bool> _TransitViaLoadingSceneAsync(HSceneTransitionEdge edge, CancellationToken ct) {
+        private async UniTask<bool> _TransitViaLoadingSceneAsync(SceneKey to, HSceneTransitionEdge edge, SceneKey loadingKey, CancellationToken ct) {
             UnityScene departingScene = SceneManager.GetActiveScene();
             await _RunStageAsync(edge, HSceneTransitionStageType.CoverBeforeLoad, ct);
 
-            bool isLoadingSceneShown = transitionRouter.TryGetLoadingScene(out SceneKey loadingKey)
-                && await SceneLoader.LoadSceneAsync(loadingKey, LoadSceneMode.Additive);
-            if (!isLoadingSceneShown) {
+            if (!await SceneLoader.LoadSceneAsync(loadingKey, LoadSceneMode.Additive)) {
                 // 로더 씬 없이 출발 씬을 먼저 내리면 화면에 남는 씬이 없다. 직접 Additive 경로로 이어간다.
                 HLogger.Error(
-                    $"[SceneManager] Loading scene '{loadingKey}' could not be shown for ({edge.From} -> {edge.To}). " +
+                    $"[SceneManager] Loading scene '{loadingKey}' could not be shown for ({departingScene.name} -> {to}). " +
                     $"Falling back to a direct additive transit. Check the loading scene mapping in the catalog.");
-                return await _LoadAdditiveAndRevealAsync(edge.To, edge, departingScene, ct);
+                return await _LoadAdditiveAndRevealAsync(to, edge, departingScene, ct);
             }
 
             _ReportSkippedStage(edge, HSceneTransitionStageType.CoverAfterLoad, "the departing scene unloads before the destination loads on a loading scene route.");
             await SceneLoader.UnloadSceneAsync(departingScene.name);
             // 실패하면 로더 씬을 남긴다. 화면이 빈 채로 멈추는 것보다 원인 로그와 함께 로딩 화면에 머무는 편이 낫다.
-            if (!await SceneLoader.LoadSceneAsync(edge.To, LoadSceneMode.Additive)) return false;
+            if (!await SceneLoader.LoadSceneAsync(to, LoadSceneMode.Additive)) return false;
 
-            _ActivateScene(edge.To);
+            _ActivateScene(to);
+            await _WaitDestinationReadyAsync(to, ct);
             await SceneLoader.UnloadSceneAsync(loadingKey);
             await _RunStageAsync(edge, HSceneTransitionStageType.Reveal, ct);
             return true;
@@ -280,6 +290,19 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.14 로더 씬 훅 2개
+ *
+ * # 변경
+ * - protected virtual _TryGetLoadingScene (로더 씬 고르기) 와 _WaitDestinationReadyAsync (로더를 내리기 전 대기) 를 추가했다.
+ * - 로더 경로가 간선 없이도 돌도록 목적 씬 키를 인자로 받는다. 기본 동작은 이전과 같다 (간선의 useLoadingScene, 대기 없음).
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-14): 로딩 씬은 화면 전환 이펙트가 아니라 경로 문제다. 로더 선택과 대기는 파생 씬 매니저가 정한다. 전환 흐름 · 시작 검사 · IsTransiting 은 이 클래스 것을 그대로 쓴다.
+ *
+ * # 주의
+ * - 대기 중에도 IsTransiting 은 true 다. 목적 씬이 준비 신호를 못 보내면 파생 클래스의 대기 상한까지 로더가 남는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 전환 사전 검사를 SceneLoader.CanLoadSceneAsync 로 이관
  *
