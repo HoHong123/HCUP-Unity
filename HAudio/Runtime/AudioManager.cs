@@ -31,6 +31,8 @@ using Sirenix.OdinInspector;
  * 8. BGM 믹서 = 설정 볼륨 x 페이드 (재생 · 정지) x 덕킹 (FadeBgmVolume). 세 값은 서로 덮어쓰지 않습니다.
  * 9. 루프 (PlayLoop) 는 uid 마다 전용 AudioSource 를 쓰고 출력은 SFX 믹서 그룹입니다. 같은 uid 는 한 번만 재생합니다.
  * 10. PlayVoice 는 기본으로 이전 대사를 멈추고 재생합니다. stopPrevious 가 false 면 이전 대사 위에 겹쳐 재생합니다 (PlayOneShot).
+ * 11. Play(uid, maxSeconds) 는 긴 클립을 앞부분만 재생합니다. 전용 소스를 돌려 쓰고 출력은 SFX 믹서 그룹입니다.
+ * 12. PlayClick 은 virtual 입니다. 파생 클래스가 기본 클릭음 고르는 방식을 바꿀 수 있습니다.
  * =========================================================
  */
 #endif
@@ -111,6 +113,9 @@ namespace HAudio {
         // 진행 중인 페이드를 새 요청이 끊도록 요청마다 올리는 번호.
         int bgmFadeVersion;
         int bgmDuckVersion;
+
+        // Play(uid, maxSeconds) 가 쓰는 소스. 재생이 끝난 소스를 다음 요청이 다시 쓴다.
+        readonly List<AudioSource> timedSfxSources = new List<AudioSource>();
 
         [HTitle("Audio Mixer")]
         [SerializeField]
@@ -336,6 +341,22 @@ namespace HAudio {
             sfxAudio.PlayOneShot(clip);
         }
 
+        /// <summary> uid 를 SFX 로 재생하고 maxSeconds 뒤에 멈춘다. 클립이 더 짧으면 클립 끝에서 멈춘다. </summary>
+        public void Play(int uid, float maxSeconds) {
+            if (maxSeconds <= 0f) {
+                HLogger.Warning($"[AudioManager] Play(uid {uid}, maxSeconds {maxSeconds}) was skipped. Pass a positive maxSeconds or call Play(uid).");
+                return;
+            }
+            if (!IsOneShotAudible(sfxVolume01)) return;
+            if (!TryGetLoadedClip(uid, out var clip)) return;
+
+            AudioSource source = _RentTimedSfxSource();
+            double startTime = AudioSettings.dspTime;
+            source.clip = clip;
+            source.PlayScheduled(startTime);
+            source.SetScheduledEndTime(startTime + maxSeconds);
+        }
+
         /// <summary> 대사 재생. stopPrevious 가 true (기본) 면 이전 대사를 멈추고 재생한다. false 면 PlayOneShot 처럼 이전 대사 위에 겹친다. </summary>
         public void PlayVoice(int uid, bool stopPrevious = true) {
             if (voiceAudio == null) {
@@ -383,7 +404,8 @@ namespace HAudio {
         #endregion
 
         #region Public - Play Control
-        public void PlayClick() {
+        /// <summary> 기본 클릭음을 UI 로 재생한다. 파생 클래스가 고르는 방식을 바꿀 수 있다. </summary>
+        public virtual void PlayClick() {
             if (privateDefaultClickUid == 0) return;
             PlayUI(privateDefaultClickUid);
         }
@@ -429,6 +451,22 @@ namespace HAudio {
 
         // 한 번 재생 공통 규칙. 음소거 · 마스터 0 · 채널 0 이면 재생하지 않는다. BGM · 루프는 이 규칙을 쓰지 않는다.
         protected bool IsOneShotAudible(float channelVolume01) => !isMuted && masterVolume01 > 0f && channelVolume01 > 0f;
+        #endregion
+
+        #region Private - Timed SFX
+        // 재생이 끝난 소스를 먼저 쓰고, 모두 재생 중이면 새로 붙인다. 출력은 SFX 믹서 그룹.
+        private AudioSource _RentTimedSfxSource() {
+            foreach (AudioSource source in timedSfxSources) {
+                if (!source.isPlaying) return source;
+            }
+
+            AudioSource created = gameObject.AddComponent<AudioSource>();
+            created.playOnAwake = false;
+            created.loop = false;
+            created.outputAudioMixerGroup = sfxAudio.outputAudioMixerGroup;
+            timedSfxSources.Add(created);
+            return created;
+        }
         #endregion
 
         #region Private - BGM
@@ -662,6 +700,21 @@ namespace HAudio {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.14 앞부분 재생 Play(uid, maxSeconds), PlayClick virtual
+ *
+ * # 변경
+ * - Play(int uid, float maxSeconds) 오버로드. 전용 소스 목록에서 쉬는 소스를 빌려 PlayScheduled 로 재생하고 SetScheduledEndTime 으로 끝낸다.
+ * - PlayClick 을 virtual 로 바꿨다.
+ *
+ * # 이유
+ * - 사용자 결정 (2026-12-14): 긴 경보 클립을 짧게 끊어 반복하는 경고음을 게임 코드가 소스를 직접 만들지 않고 재생한다. 이름은 Play 그대로, 인자만 다른 오버로드.
+ * - 사용자 결정 (2026-12-14): 기본 클릭음을 여러 개 중 고르는 것은 파생 클래스가 맡는다. HCUP 변경은 virtual 하나로 한정.
+ *
+ * # 주의
+ * - 같은 클립을 쓰는 루프 (PlayLoop) 와 소스가 달라 서로 멈추지 않는다.
+ * - 끝 시각은 오디오 DSP 시계 기준이라 timeScale 의 영향을 받지 않는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.12 BGM 페이드 인자 · 덕킹 · 루프 · 대사 중첩
  *
