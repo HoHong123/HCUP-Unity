@@ -7,6 +7,7 @@
  * 2. 각 씬로드/언로드 시퀀스에 초기화/소멸 단계 액션처리를 제공
  * 3. 필요에 따라, 로딩씬 호출
  * 4. 카탈로그 항목이 Addressable 이면 어드레서블 주소로 로드 (빌드 제외 / 원격 콘텐츠). 이름 기반 API 도 카탈로그를 거쳐 같은 경로를 탑니다
+ *    카탈로그에 없는 씬 이름은 오류입니다. 빌드 목록으로 우회하지 않습니다
  *    Addressables 패키지가 있을 때만 컴파일됩니다 (HCUP_ADDRESSABLES). 없으면 Addressable 항목은 에러 로그 후 실패합니다
  * 5. 어드레서블 씬의 다운로드 크기 확인과 미리 받기 (GetDownloadSizeAsync / DownloadSceneAsync). 씬은 로드하지 않습니다
  * + 로딩씬 종료 여부는 목표 씬 호출 후, 해당 씬 초기화가 끝나는 시점을 개발자가 결정하여 종료해야 합니다.
@@ -298,19 +299,27 @@ namespace HCore.Scene {
         #endregion
 
         #region String API
-        /// <summary> 씬 이름으로 로드합니다. 카탈로그에 Addressable 로 등록된 이름이면 주소로, 아니면 빌드 목록에서 로드합니다. </summary>
+        /// <summary> 씬 이름으로 로드합니다. 카탈로그 항목의 위치(빌드 목록 / 어드레서블 주소)로 로드하고, 카탈로그에 없는 이름은 오류 후 false 입니다. </summary>
         public static UniTask<bool> LoadSceneAsync(
             string sceneName,
             LoadSceneMode mode = LoadSceneMode.Single,
             Action<float> onProgress = null,
             Action onComplete = null,
-            string loadingScene = null)
-            => _LoadSceneAsync(_LocateByName(sceneName), mode, onProgress, onComplete, _LocateLoadingByName(loadingScene));
+            string loadingScene = null) {
+            SceneLocation? target = _LocateByName(sceneName);
+            if (!target.HasValue) return UniTask.FromResult(false);
+            if (!_TryLocateLoadingByName(loadingScene, out SceneLocation? loading)) return UniTask.FromResult(false);
 
+            return _LoadSceneAsync(target.Value, mode, onProgress, onComplete, loading);
+        }
+
+        /// <summary> 씬 이름으로 언로드합니다. 카탈로그에 없는 이름은 오류 후 false 입니다. </summary>
         public static async UniTask<bool> UnloadSceneAsync(
             string sceneName,
             Action<float> onProgress = null,
             Action onComplete = null) {
+            if (!_LocateByName(sceneName).HasValue) return false;
+
             var success = await SceneLoaderCore.UnloadSceneAsync(sceneName, onProgress, onComplete);
             if (success) _InvokeSafely(OnSceneUnloaded, nameof(OnSceneUnloaded));
             return success;
@@ -319,8 +328,11 @@ namespace HCore.Scene {
         public static UniTask<bool> ReloadActiveSceneAsync(
             Action<float> onProgress = null,
             Action onComplete = null,
-            string loadingScene = null)
-            => _ReloadActiveSceneAsync(onProgress, onComplete, _LocateLoadingByName(loadingScene));
+            string loadingScene = null) {
+            if (!_TryLocateLoadingByName(loadingScene, out SceneLocation? loading)) return UniTask.FromResult(false);
+
+            return _ReloadActiveSceneAsync(onProgress, onComplete, loading);
+        }
         #endregion
 
         #region Scene Key Resolve
@@ -401,10 +413,12 @@ namespace HCore.Scene {
                 return UniTask.FromResult(false);
             }
 
+            SceneLocation? active = _LocateByName(SceneManager.GetActiveScene().name);
+            if (!active.HasValue) return UniTask.FromResult(false);
+
             // 종전에는 1 미만만 보정해 배속(>1) 상태가 새 씬으로 이월됐다. 재로드는 항상 등속에서 시작한다.
             Time.timeScale = 1f;
-            var active = SceneManager.GetActiveScene().name;
-            return _LoadSceneAsync(_LocateByName(active), LoadSceneMode.Single, onProgress, onComplete, loadingScene);
+            return _LoadSceneAsync(active.Value, LoadSceneMode.Single, onProgress, onComplete, loadingScene);
         }
 
         private static async UniTask<bool> _LoadSceneAsync(
@@ -457,9 +471,12 @@ namespace HCore.Scene {
             }
         }
 
-        // 카탈로그에 없는 이름은 종전처럼 빌드 목록 씬으로 본다.
-        private static SceneLocation _LocateByName(string sceneName) {
-            if (BaseCatalog == null) return SceneLocation.FromBuildSettings(sceneName);
+        // 카탈로그에 없는 이름은 오류다. 빌드 목록으로 우회하면 카탈로그 등록 누락이 조용히 숨는다.
+        private static SceneLocation? _LocateByName(string sceneName) {
+            if (BaseCatalog == null) {
+                HLogger.Error($"[SceneLoader] BaseCatalog must be assigned before using scene '{sceneName}'. Call SceneLoader.Initialize with the scene catalog first.");
+                return null;
+            }
 
             bool hasBase = BaseCatalog.TryResolveRefByName(sceneName, out SceneRef baseRef);
             if (OverrideCatalog != null && OverrideCatalog.TryResolveRefByName(sceneName, out SceneRef overrideRef)) {
@@ -467,11 +484,20 @@ namespace HCore.Scene {
                 if (hasBase) _ReportLocationConflict(sceneName, overrideLocation, SceneLocation.FromRef(baseRef));
                 return overrideLocation;
             }
-            return hasBase ? SceneLocation.FromRef(baseRef) : SceneLocation.FromBuildSettings(sceneName);
+            if (hasBase) return SceneLocation.FromRef(baseRef);
+
+            HLogger.Error($"[SceneLoader] Scene '{sceneName}' is not registered in the scene catalogs. Register it in the catalog before using it by name.");
+            return null;
         }
 
-        private static SceneLocation? _LocateLoadingByName(string loadingScene)
-            => string.IsNullOrEmpty(loadingScene) ? null : _LocateByName(loadingScene);
+        // 로딩씬 이름이 없으면 로딩씬 없이 진행한다. 이름이 있는데 카탈로그에 없으면 요청 전체를 실패시킨다.
+        private static bool _TryLocateLoadingByName(string loadingScene, out SceneLocation? location) {
+            location = null;
+            if (string.IsNullOrEmpty(loadingScene)) return true;
+
+            location = _LocateByName(loadingScene);
+            return location.HasValue;
+        }
 
         // 키 경로는 Override 에 키가 없으면 Base 를 쓰고, 이름 경로는 Override 에 이름이 있으면 Override 를 쓴다.
         // 두 카탈로그가 같은 씬을 다른 경로로 적으면 두 경로의 선택이 갈릴 수 있어 알린다.
@@ -627,6 +653,20 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 카탈로그 밖 씬 이름의 빌드 목록 우회 제거
+ *
+ * # 변경
+ * - _LocateByName 이 카탈로그가 없거나 이름이 카탈로그에 없으면 빌드 목록 씬으로 보던 두 분기를 오류 로그 + null 로 바꿨다.
+ * - 이름 기반 LoadSceneAsync · ReloadActiveSceneAsync · UnloadSceneAsync 가 카탈로그에 없는 이름에서 false 를 돌려준다. 로딩씬 이름도 같다.
+ * - 카탈로그에 빌드 목록 씬(BuildSettings)으로 등록된 항목은 그대로 빌드 목록에서 로드한다.
+ *
+ * # 이유
+ * - 카탈로그에 없는 씬에 접근하는 것 자체가 오류다. 자동으로 우회하면 등록 누락이 숨어 이후 개발자를 헷갈리게 한다.
+ *
+ * # 주의
+ * - 카탈로그에 없는 씬을 이름으로 다시 로드하거나 언로드하던 코드는 이제 실패한다. 오류 문구에 씬 이름이 남는다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 어드레서블 씬 미리 받기
  *
