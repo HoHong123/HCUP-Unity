@@ -6,7 +6,7 @@ using HInspector;
 using HGame.Sample.Module;
 
 namespace HGame.Flow.Sample {
-    // Add this module into 'InitManager.modules' list.
+    // Add this module into 'SceneFlowManager.modules' list.
     public class DemoPhaseModule : BaseInitModule {
         [HTitle("Demo Value")]
         [SerializeField]
