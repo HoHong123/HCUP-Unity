@@ -7,7 +7,7 @@ using TMPro;
 using Cysharp.Threading.Tasks;
 
 namespace HGame.Sample.Module {
-    public class DemoGameManager : InitManager<DemoGameManager> {
+    public class DemoGameManager : SceneFlowManager<DemoGameManager> {
         [HTitle("Log")]
         [SerializeField]
         TMP_Text logTxt;
