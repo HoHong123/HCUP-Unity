@@ -17,11 +17,11 @@ HGame 은 **게임 진행 계층의 조립 부품 모음**이다. 하나의 프�
 - `BaseEventPoint<T>` → `ICharacterCommand` (제약 조건)
 
 `InitModule` 은 어디에도 연결되어 있지 않다. **다른 시스템을 자동으로 초기화하지 않으며**,
-`InitManager` 의 modules 리스트에 무엇을 넣을지는 전적으로 프로젝트 코드의 몫이다.
+`SceneFlowManager` 의 modules 리스트에 무엇을 넣을지는 전적으로 프로젝트 코드의 몫이다.
 
 설계상 관통하는 규약은 두 가지다.
 
-1. **매니저는 `HCore.SingletonBehaviour<T>` 파생이다.** `InitManager<TSelf>`, `SkillManager`,
+1. **매니저는 `HCore.SingletonBehaviour<T>` 파생이다.** `SceneFlowManager<TSelf>`, `SkillManager`,
    `CameraManager`, `MapManager`, `WorldEventManager` 전부. `OnDestroy` 를 재정의할 때는
    반드시 `protected override` + `base.OnDestroy()` 여야 static 참조가 해제된다.
 2. **데이터는 `ScriptableObject`, 상태는 POCO/MonoBehaviour 다.** `PlayerConfig`/`BaseSkillSO`/
@@ -34,7 +34,7 @@ HGame 은 **게임 진행 계층의 조립 부품 모음**이다. 하나의 프�
 
 | 문서 | 범위 | 파일 수 |
 |---|---|---|
-| [`../docs/InitModule.md`](../docs/InitModule.md) | 게임 페이즈 상태머신 (`InitManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType`) | 5 |
+| [`../docs/InitModule.md`](../docs/InitModule.md) | 게임 페이즈 상태머신 (`SceneFlowManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType`) | 5 |
 | [`../docs/Player.md`](../docs/Player.md) | 캐릭터 기반 계약 + 플레이어 스탯/레벨/HP + SO 참조 중계 | 9 |
 | [`../docs/Skill.md`](../docs/Skill.md) | 레벨업 → 3택 제안 → 스택 적용 → 곱연산 스탯 | 8 |
 | [`../docs/Camera.md`](../docs/Camera.md) | 카메라 추종·경계 클램프 (2D / TopDown3D / Perspective) + 패럴랙스 | 7 |
@@ -47,7 +47,7 @@ HGame 은 **게임 진행 계층의 조립 부품 모음**이다. 하나의 프�
 
 | 경로 | 역할 | 시스템 |
 |---|---|---|
-| `HGame/InitModule/InitManager.cs` | 페이즈 상태머신 싱글톤 베이스. 재진입 깊이 상한 8, 전환 완료 이벤트 `PhaseEntered` | InitModule |
+| `HGame/InitModule/SceneFlowManager.cs` | 페이즈 상태머신 싱글톤 베이스. 재진입 깊이 상한 8, 전환 완료 이벤트 `PhaseEntered` | InitModule |
 | `HGame/InitModule/BaseInitModule.cs` | 페이즈 훅 7종 베이스 (`MonoBehaviour`) | InitModule |
 | `HGame/InitModule/IInitModule.cs` | 훅 계약 5종 (**전역 네임스페이스**) | InitModule |
 | `HGame/InitModule/InitContext.cs` | 훅 공유 컨텍스트 (`TimeScale` 1개) | InitModule |
@@ -108,7 +108,7 @@ flowchart TD
     end
 
     subgraph Flow["InitModule - HGame.Flow"]
-    IM["InitManager&lt;TSelf&gt;"]
+    IM["SceneFlowManager&lt;TSelf&gt;"]
     BIM["BaseInitModule"]
     IC["InitContext"]
     IM --> BIM
@@ -291,9 +291,9 @@ playerRef.Clear(status);
 3. **`PlayerRefSO` 는 선점식이다** (`PlayerRefSO.cs:18`). 이미 참조가 있으면 새 `Set` 은
    **조용히 무시된다.** 씬을 다시 열기 전에 반드시 `Clear(status)` 를 호출해야 한다 - SO 는
    플레이 모드 사이에도 값이 남기 때문이다.
-4. **`IInitModule` 계약에 Resume / Exit 훅이 없다** (`IInitModule.cs:16-23`). `InitManager` 는
-   `BaseInitModule` 타입으로 리스트를 들고 있어 (`InitManager.cs:35`) 실제로는 두 훅을 호출하지만
-   (`InitManager.cs:130, 132`), 인터페이스만 구현한 타입은 이 두 페이즈에서 호출되지 않는다.
+4. **`IInitModule` 계약에 Resume / Exit 훅이 없다** (`IInitModule.cs:16-23`). `SceneFlowManager` 는
+   `BaseInitModule` 타입으로 리스트를 들고 있어 (`SceneFlowManager.cs:35`) 실제로는 두 훅을 호출하지만
+   (`SceneFlowManager.cs:130, 132`), 인터페이스만 구현한 타입은 이 두 페이즈에서 호출되지 않는다.
 5. **`BaseCameraBoundry.SetPosition(Vector3)` 은 카메라가 아니라 추적 대상을 옮긴다**
    (`BaseCameraBoundry.cs:37-41`). 이름과 달리 카메라 좌표를 직접 지정하는 API 가 아니다.
 
@@ -311,7 +311,7 @@ playerRef.Clear(status);
 
 | 하고 싶은 것 | 손댈 곳 |
 |---|---|
-| 새 페이즈 추가 | `InitPhaseType` + `IInitModule`/`BaseInitModule` 훅 + `InitManager._IsSupportedPhase` + `enterPhase` switch |
+| 새 페이즈 추가 | `InitPhaseType` + `IInitModule`/`BaseInitModule` 훅 + `SceneFlowManager._IsSupportedPhase` + `enterPhase` switch |
 | 페이즈 훅에 데이터 전달 | `InitContext` 에 필드 추가 (현재 `TimeScale` 1개) |
 | 새 스킬 | `BaseSkillSO` 상속 → `ApplyWithRarity` 구현 → `SkillCatalogSO.skills` 등록 |
 | 스킬 선택 UI | `SkillManager.ChoiceSelector` 에 `Func<List<SkillOffer>, UniTask<int>>` 주입 |
@@ -347,7 +347,7 @@ playerRef.Clear(status);
 ### 2026-08-04 :: `GameModule/` 을 `InitModule/` 로 개칭
 
 - 이전: `GameManager<TSelf>` / `BaseGameModule` / `GameContext` / `GamePhaseType` 이었다.
-- 현재: `InitManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType` 이다. 페이즈 전환 API 이름(`GamePrepareAsync` 등)은 유지했다.
+- 현재: `SceneFlowManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType` 이다. 페이즈 전환 API 이름(`GamePrepareAsync` 등)은 유지했다.
 
 ### 2026-05-05 :: 동반 어셈블리 삭제 (v1.0.3)
 
