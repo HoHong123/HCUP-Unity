@@ -74,6 +74,14 @@
 
 ## 히스토리
 
+### 2026-12-22 :: 씬 전환 트랜지션 제거, 카탈로그 밖 씬 이름 거부
+
+- 이전: `Scene/Transition/` 에 라우터 · 간선 SO · 컨트롤러 · Cover/Reveal 단계 체계가 있었고, `BaseSceneManager` 가 라우터를 들고 로더 씬 경로까지 짰다. `SceneLoader` 의 이름 기반 API 는 카탈로그에 없는 씬 이름을 빌드 목록 씬으로 보고 로드했다.
+- 현재: `Scene/Transition/` 과 `HCUP.HCore.Transition.DOTween` 어셈블리를 지웠다. 트랜지션은 씬 통제가 아니라 부가 기능이라 새 체계로 다시 만든다.
+  - `BaseSceneManager` 는 로드 · 언로드 · 재로드 · `TransitSceneAsync`(Single / Additive) · `IsTransiting` 잠금 · 활성 씬 조회와 지정만 한다. 전환이 성공하면 `OnSceneTransited` 를 발행한다.
+  - 파생 매니저가 자기 전환 경로(로더 씬 등)를 짤 수 있게 `_TryBeginTransit` / `_EndTransit` / `_CanStartTransitAsync` / `_TryGetActiveSceneKey` / `_ActivateScene` / `_RaiseSceneTransited` 를 protected 로 연다.
+  - `SceneLoader` 의 이름 기반 로드 · 재로드 · 언로드는 카탈로그에 없는 이름이면 오류 로그 후 `false` 다. 카탈로그에 BuildSettings 로 등록된 씬은 그대로 빌드 목록에서 로드한다.
+
 ### 2026-10-03 :: 씬 카탈로그 어드레서블 항목 (선택 의존)
 
 - 이전: `SceneRef` 는 빌드 목록 씬 이름만 가졌고, 씬은 항상 Build Profile 씬 목록에 있어야 했다.
