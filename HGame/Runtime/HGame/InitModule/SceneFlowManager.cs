@@ -1,7 +1,7 @@
 ﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * InitModule 스택의 페이즈 상태머신 싱글톤 베이스 클래스입니다.
+ * 씬 흐름(초기화 · 진행 · 일시정지 · 종료) 페이즈 상태머신 싱글톤 베이스 클래스입니다. 페이즈마다 InitModule 을 순차 실행합니다.
  *
  * 특징 / 지원기능 ::
  * + modules 리스트를 Order 오름차순 정렬 후 페이즈 전환 시 순차 await.
@@ -9,7 +9,7 @@
  * + PhaseEntered 이벤트로 전환 완료 관측, 재진입 깊이 상한(8)으로 순환 재귀 차단.
  *
  * 사용법 ::
- * + 씬 매니저가 InitManager<TSelf> 를 상속하고 modules 에 BaseInitModule 들을 등록합니다.
+ * + 씬 흐름 매니저가 SceneFlowManager<TSelf> 를 상속하고 modules 에 BaseInitModule 들을 등록합니다.
  * =========================================================
  */
 #endif
@@ -22,9 +22,9 @@ using HDiagnosis.Logger;
 using HInspector;
 
 namespace HGame.Flow {
-    public class InitManager<TSelf>:
+    public class SceneFlowManager<TSelf>:
         HCore.SingletonBehaviour<TSelf>
-        where TSelf : InitManager<TSelf> {
+        where TSelf : SceneFlowManager<TSelf> {
         [HTitle("Flow")]
         [SerializeField]
         protected bool autoPrepareOnEnable = true;
@@ -54,7 +54,7 @@ namespace HGame.Flow {
             if (instance != this) return;
             int removed = modules.RemoveAll(m => m == null);
             if (removed > 0) {
-                HLogger.Error($"[InitManager] {removed} null module slot(s) removed from '{name}'. Fix the inspector list.");
+                HLogger.Error($"[SceneFlowManager] {removed} null module slot(s) removed from '{name}'. Fix the inspector list.");
             }
             modules.Sort((a, b) => a.Order.CompareTo(b.Order));
         }
@@ -92,14 +92,14 @@ namespace HGame.Flow {
 
             // 종전에는 상태를 먼저 확정한 뒤 유효성을 검사해
             if (!_IsSupportedPhase(phase)) {
-                HLogger.Error($"[InitManager] SwitchGamePhaseAsync received an unsupported phase '{phase}'. State unchanged.");
+                HLogger.Error($"[SceneFlowManager] SwitchGamePhaseAsync received an unsupported phase '{phase}'. State unchanged.");
                 return;
             }
 
             // 모듈 훅 안에서 다시 Game*Async 를 호출하면 이 메서드가 재진입된다.
             // A<->B 교대 트리거처럼 사이클이 있으면 재진입 깊이가 무한히 쌓이므로 상한에서 거부한다.
             if (transitionDepth >= MAX_TRANSITION_DEPTH) {
-                HLogger.Error($"[InitManager] SwitchGamePhaseAsync to '{phase}' rejected — reentrant transition depth exceeded {MAX_TRANSITION_DEPTH}. Check for a cycle between module hooks.");
+                HLogger.Error($"[SceneFlowManager] SwitchGamePhaseAsync to '{phase}' rejected — reentrant transition depth exceeded {MAX_TRANSITION_DEPTH}. Check for a cycle between module hooks.");
                 return;
             }
             var previousPhase = this.phase;
@@ -107,7 +107,7 @@ namespace HGame.Flow {
             if (transitionDepth > 1) {
                 // 재진입 상태 — 외곽 루프는 이 전환이 끝난 뒤 OperationCanceledException 으로
                 // 조용히 종료되며 잔여 모듈에 진입하지 못한다. 그 사실을 진단 가능하게 남긴다.
-                HLogger.Log($"[InitManager] Reentrant phase transition to '{phase}' triggered from within '{previousPhase}' module hook (depth={transitionDepth}). Outer loop's remaining modules will be skipped once superseded.");
+                HLogger.Log($"[SceneFlowManager] Reentrant phase transition to '{phase}' triggered from within '{previousPhase}' module hook (depth={transitionDepth}). Outer loop's remaining modules will be skipped once superseded.");
             }
 
             try {
@@ -148,7 +148,7 @@ namespace HGame.Flow {
                 catch (System.Exception e) {
                     // 종전에는 비취소 예외가 catch 를 통과해 탈출하면서도 phase 는 새 페이즈를
                     // 주장했다 — Phase 를 읽는 모든 코드가 전환 성공으로 오판했다.
-                    HLogger.Error($"[InitManager] Phase transition to '{phase}' failed: {e}");
+                    HLogger.Error($"[SceneFlowManager] Phase transition to '{phase}' failed: {e}");
                     if (ReferenceEquals(phaseCts, cts)) this.phase = previousPhase;
                     throw;
                 }
@@ -184,6 +184,19 @@ namespace HGame.Flow {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 InitManager 를 SceneFlowManager 로 개칭
+ *
+ * # 변경
+ * - 클래스명 InitManager<TSelf> -> SceneFlowManager<TSelf>, 파일명 동기화 (guid 보존). 로그 태그도 [SceneFlowManager] 로 바꿨다.
+ * - 모듈 계열(BaseInitModule, IInitModule, InitContext, InitPhaseType)과 폴더 InitModule 은 이름을 유지한다.
+ *
+ * # 이유
+ * - 이 매니저는 초기화만이 아니라 진행 · 일시정지 · 재개 · 종료까지 씬 흐름 전체를 다룬다. 이름이 역할보다 좁았다.
+ *
+ * # 주의
+ * - 이 클래스를 상속한 외부 코드는 베이스 이름을 함께 바꿔야 한다. 공개 API(Game*Async, Phase, PhaseEntered)는 그대로다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.08.07 재진입 가드 + 전환 완료 이벤트 추가 (케이스 리포트 RE-1/RE-2/TST-1)
  *
