@@ -38,7 +38,7 @@ namespace HCore.Scene {
             Action onComplete = null,
             SceneKey? loadingKey = null);
 
-        // 출발 씬을 내리는 전환. 씬 전환 라우터가 있으면 트랜지션 단계를 거친다.
+        // 출발 씬을 내리는 전환. 연출(트랜지션)은 이 계약에 없다.
         UniTask<bool> TransitSceneAsync(SceneKey to, LoadSceneMode mode = LoadSceneMode.Single);
         #endregion
 
