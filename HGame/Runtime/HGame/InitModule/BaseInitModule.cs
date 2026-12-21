@@ -1,11 +1,11 @@
 #if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * InitManager 페이즈 전환 훅을 제공하는 초기화 모듈 베이스 클래스입니다.
+ * SceneFlowManager 페이즈 전환 훅을 제공하는 초기화 모듈 베이스 클래스입니다.
  *
  * 특징 / 지원기능 ::
  * + 페이즈별 OnEnter 훅 7종을 virtual 로 제공. 필요한 훅만 override.
- * + order 값으로 InitManager 내 실행 순서를 결정 (오름차순).
+ * + order 값으로 SceneFlowManager 내 실행 순서를 결정 (오름차순).
  *
  * 주의사항 ::
  * + OnEnterResume / OnEnterExit 은 IInitModule 계약에 없는 베이스 전용 확장 훅입니다.
