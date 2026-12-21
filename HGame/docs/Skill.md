@@ -457,4 +457,4 @@ public class SkillAttackUpSO : BaseSkillSO {
 | 희귀도 확률 조정 | `SkillConst.RarityWeights` (`:3-8`) — 합이 100 일 필요는 없다 |
 | 제안 개수 변경 | `SkillConst.SKILL_CHOICE_COUNT` (`:10`) + `selectedSkills` 초기 용량 (`SkillManager.cs:27`) |
 | 새 스탯 축 | `SkillStats` 필드 + 프로퍼티 + `AddXxxStacks` + `ResetAll` + `SkillConst` 계수 |
-| 레벨업 중 게임 일시정지 | `_ProcessLevelUpQueueAsync` 의 주석 처리된 두 줄 (`SkillManager.cs:116, 127`) — `InitManager.GamePauseAsync` / `GameRunAsync` 연결 지점 |
+| 레벨업 중 게임 일시정지 | `_ProcessLevelUpQueueAsync` 의 주석 처리된 두 줄 (`SkillManager.cs:116, 127`) — `SceneFlowManager.GamePauseAsync` / `GameRunAsync` 연결 지점 |
