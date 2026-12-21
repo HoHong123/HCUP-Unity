@@ -46,7 +46,7 @@
 
 ## 어디부터 볼까
 
-1. `Runtime/HGame/InitModule/InitManager.cs` - 페이즈 전환 상태머신. 이 패키지의 중심이다
+1. `Runtime/HGame/InitModule/SceneFlowManager.cs` - 페이즈 전환 상태머신. 이 패키지의 중심이다
 2. [`docs/InitModule.md`](docs/InitModule.md) - 위 코드의 계약과 롤백 규약
 3. `Samples~/InitModule` - 실제 배선 예
 
@@ -56,7 +56,7 @@
 
 1. **장르 불문 범용 엔진이 아니다.** 반복 사용된 게임 제작 패턴을 정리한 것이라, 구조가 일반론보다
    "이 팀이 관리하기 쉬운 쪽"으로 치우쳐 있다.
-2. **페이즈 전환은 직렬화해야 한다.** 새 전환은 이전 전환의 CTS 를 취소하고 모듈 사이마다 취소를 검사하며, 훅 안에서의 재진입은 깊이 8 에서 거부한다 (`InitManager.cs:101-140`). 규약은 [`docs/InitModule.md`](docs/InitModule.md) 에서 먼저 읽을 것.
+2. **페이즈 전환은 직렬화해야 한다.** 새 전환은 이전 전환의 CTS 를 취소하고 모듈 사이마다 취소를 검사하며, 훅 안에서의 재진입은 깊이 8 에서 거부한다 (`SceneFlowManager.cs:101-140`). 규약은 [`docs/InitModule.md`](docs/InitModule.md) 에서 먼저 읽을 것.
 3. **시스템 사이 배선은 자동이 아니다.** `InitModule` 은 다른 5개 시스템을 모른다. 계약과 정리 대상은 [Runtime README](Runtime/README.md) 의 "주의할 점" 절에 있다.
 
 ---
@@ -76,7 +76,7 @@
 ### 2026-08-04 :: `GameModule/` 을 `InitModule/` 로 개칭
 
 - 이전: 폴더 `GameModule/`, 타입 `GameManager<TSelf>` / `BaseGameModule` / `GameContext` / `GamePhaseType` 이었다.
-- 현재: `InitModule/` 폴더의 `InitManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType` 이다. 페이즈 전환 API 이름(`GamePrepareAsync` 등)은 그대로 유지했다.
+- 현재: `InitModule/` 폴더의 `SceneFlowManager<TSelf>` / `BaseInitModule` / `InitContext` / `InitPhaseType` 이다. 페이즈 전환 API 이름(`GamePrepareAsync` 등)은 그대로 유지했다.
 
 ### 2026-05-05 :: 오디오 도메인을 `HAudio` 로 분리 (v1.0.3)
 
