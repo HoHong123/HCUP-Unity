@@ -1,7 +1,7 @@
 # SingletonBehaviour&lt;T&gt;
 
 > 소속: `HCUP.HCore` (`Runtime/Core/SingletonBehaviour.cs`, 87행)
-> 파생 클래스: 패키지 내 12종 이상 (`AudioManager`, `InitManager<TSelf>`, `PopupManager<T>`, `SpinnerManager`, `HLogConsole`, `DialogueManager`, `LocalizationManager`, `MapManager`, `SkillManager`, `CameraManager`, `WorldEventManager`, `BaseSceneManager`, `WebExternalReceiverManager`)
+> 파생 클래스: 패키지 내 12종 이상 (`AudioManager`, `SceneFlowManager<TSelf>`, `PopupManager<T>`, `SpinnerManager`, `HLogConsole`, `DialogueManager`, `LocalizationManager`, `MapManager`, `SkillManager`, `CameraManager`, `WorldEventManager`, `BaseSceneManager`, `WebExternalReceiverManager`)
 
 ---
 
@@ -70,7 +70,7 @@ public class SingletonBehaviour<T> : BehaviourBase where T : SingletonBehaviour<
 // 준수 예 - Scene/BaseSceneManager.cs:42-52
 protected override void Awake() {
     base.Awake();
-    // base 가 중복 인스턴스를 Destroy 한 경우 초기화를 진행하지 않는다 (InitManager 와 동일 규약).
+    // base 가 중복 인스턴스를 Destroy 한 경우 초기화를 진행하지 않는다 (SceneFlowManager 와 동일 규약).
     if (instance != this) return;
     ...
 }
