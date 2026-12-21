@@ -4,12 +4,14 @@
 
 ### 주요 변경
 
+- `InitManager<TSelf>` 를 `SceneFlowManager<TSelf>` 로 개칭했습니다 (2026-12-22). 이 매니저는 초기화만이 아니라 진행 · 일시정지 · 재개 · 종료까지 씬 흐름 전체를 다룹니다. 파일 guid 는 보존되어 기존 씬/프리팹 참조는 유지됩니다. 모듈 계열(`BaseInitModule`, `IInitModule`, `InitContext`, `InitPhaseType`)과 폴더 `InitModule` 은 이름을 유지합니다.
 - `GameModule` 을 `InitModule` 로 개칭했습니다. 폴더(`Runtime/HGame/InitModule`, `Samples~/InitModule`)와 클래스(`BaseGameModule` → `BaseInitModule`, `IGamePhaseModule` → `IInitModule`, `GameManager<TSelf>` → `InitManager<TSelf>`, `GameContext` → `InitContext`, `GamePhaseType` → `InitPhaseType`)를 함께 정리했습니다. 파일 guid 는 보존되어 기존 씬/프리팹 참조는 유지됩니다.
 - 구현체와 호출부가 없던 `IGameInitRequire` 인터페이스를 삭제했습니다.
 - 파일명과 타입명이 불일치하던 `IGamePhase.cs` 를 `IInitModule.cs` 로 정리했습니다.
 
 ### 마이그레이션 / 주의
 
+- `InitManager<TSelf>` 를 상속하던 코드는 `SceneFlowManager<TSelf>` 로 치환하십시오. 공개 API(`Game*Async`, `Phase`, `PhaseEntered`)는 변경 없습니다.
 - `BaseGameModule` / `IGamePhaseModule` / `GameManager<TSelf>` / `GameContext` / `GamePhaseType` 을 코드에서 직접 참조하던 경우 `BaseInitModule` / `IInitModule` / `InitManager<TSelf>` / `InitContext` / `InitPhaseType` 으로 치환하십시오. 페이즈 전환 메서드명(`GamePrepareAsync` 등)은 변경 없습니다.
 - `OnEnterResume` / `OnEnterExit` 은 여전히 `IInitModule` 계약에 없는 베이스 전용 확장 훅입니다.
 
