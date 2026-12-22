@@ -1,8 +1,8 @@
 ﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * 씬 키(int)와 실제 Scene 이름을 매핑하는 ScriptableObject입니다.
- * 씬 이름 문자열 의존성을 제거하고 열거형 기반 씬 관리 시스템을 구성하기 위해 사용됩니다.
+ * 씬 키(int)와 실제 Scene 이름을 매핑하는 카탈로그의 추상 베이스입니다.
+ * 항목 저장과 인스펙터 표기는 파생 클래스(EnumSceneCatalogSO<TKey>)가 맡고, 이 클래스는 조회 사전과 int 조회 API 를 가집니다.
  *
  * 구조 ::
  * 씬 키(int) -> SceneRef -> SceneName (BuildSettings) / AddressKey (Addressable)
@@ -12,6 +12,10 @@
  * - 프로젝트에서 사용하는 씬을 Catalog 형태로 관리
  * - 씬 키(int) 기반 씬 로딩 지원
  * - 항목마다 빌드 목록 씬 또는 어드레서블 씬을 선택
+ *
+ * 사용 ::
+ * - 프로젝트가 씬 키 열거형으로 EnumSceneCatalogSO<TKey> 를 상속한 클래스를 만들고 그 에셋을 씬 매니저에 연결합니다.
+ * - SceneLoader · 씬 매니저는 이 베이스 타입만 압니다.
  * =========================================================
  */
 #endif
@@ -22,20 +26,8 @@ using UnityEngine;
 using HDiagnosis.Logger;
 
 namespace HCore.Scene {
-    [CreateAssetMenu(menuName = "HCUP/Scene/Scene Catalog")]
-    public sealed class SceneCatalogSO : ScriptableObject {
-        #region Nested
-        [Serializable]
-        private struct Entry {
-            public int Key;
-            public SceneRef Scene;
-        }
-        #endregion
-
+    public abstract class SceneCatalogSO : ScriptableObject {
         #region Fields
-        [SerializeField] 
-        List<Entry> entries = new();
-
         Dictionary<int, SceneRef> scenes;
         Dictionary<string, int> keysByName;
         #endregion
@@ -65,48 +57,55 @@ namespace HCore.Scene {
         }
         #endregion
 
+        #region Protected - Entries
+        /// <summary> 직렬화된 항목을 (씬 키, SceneRef) 쌍으로 돌려줍니다. 사전을 만들 때와 인스펙터 검증 때만 돕니다. </summary>
+        protected abstract IEnumerable<KeyValuePair<int, SceneRef>> EnumerateEntries();
+        #endregion
+
         #region Private - Build
         private void _EnsureBuilt() {
             if (scenes != null) return;
-            scenes = new Dictionary<int, SceneRef>(entries.Count);
-            keysByName = new Dictionary<string, int>(entries.Count, StringComparer.Ordinal);
+            scenes = new Dictionary<int, SceneRef>();
+            keysByName = new Dictionary<string, int>(StringComparer.Ordinal);
 
             // 조용히 스킵하면 SceneLoader 가 "매핑되지 않음" 으로 오진한다 - 실제 원인은 깨진 SceneRef 다.
-            foreach (var entry in entries) {
-                if (entry.Scene == null) {
-                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' has no SceneRef assigned.");
+            foreach (KeyValuePair<int, SceneRef> entry in EnumerateEntries()) {
+                int key = entry.Key;
+                SceneRef scene = entry.Value;
+                if (scene == null) {
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{key}' has no SceneRef assigned.");
                     continue;
                 }
 
-                var sceneName = entry.Scene.SceneName;
+                var sceneName = scene.SceneName;
                 if (string.IsNullOrEmpty(sceneName)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' has a SceneRef with an empty scene name. Assign its SceneAsset; Addressable entries need it too, because unload and active scene lookup use the scene name.");
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{key}' has a SceneRef with an empty scene name. Assign its SceneAsset; Addressable entries need it too, because unload and active scene lookup use the scene name.");
                     continue;
                 }
 
-                if (entry.Scene.IsAddressable && string.IsNullOrEmpty(entry.Scene.AddressKey)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' is Addressable but has an empty address key. Enter the scene's address from its Addressables group.");
+                if (scene.IsAddressable && string.IsNullOrEmpty(scene.AddressKey)) {
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{key}' is Addressable but has an empty address key. Enter the scene's address from its Addressables group.");
                     continue;
                 }
 
                 // 중복 키는 앞 항목을 쓴다. 정본에 못 들어간 항목은 이름 색인에도 넣지 않아 두 사전을 맞춘다.
-                if (!scenes.TryAdd(entry.Key, entry.Scene)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': duplicate scene key '{entry.Key}'. The first entry wins. Give each catalog entry its own scene key.");
+                if (!scenes.TryAdd(key, scene)) {
+                    HLogger.Error($"[SceneCatalog] '{name}': duplicate scene key '{key}'. The first entry wins. Give each catalog entry its own scene key.");
                     continue;
                 }
 
-                if (!keysByName.TryAdd(sceneName, entry.Key)) {
+                if (!keysByName.TryAdd(sceneName, key)) {
                     int firstKey = keysByName[sceneName];
-                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{firstKey}' and '{entry.Key}'. Reverse lookup uses '{firstKey}'. Map each scene to one scene key.");
+                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{firstKey}' and '{key}'. Reverse lookup uses '{firstKey}'. Map each scene to one scene key.");
                 }
             }
         }
         #endregion
 
 #if UNITY_EDITOR
-        #region Private - Validation
-        private void OnValidate() {
-            foreach (var entry in entries) entry.Scene?.SyncNameFromAsset();
+        #region Protected - Validation
+        protected virtual void OnValidate() {
+            foreach (KeyValuePair<int, SceneRef> entry in EnumerateEntries()) entry.Value?.SyncNameFromAsset();
             scenes = null;
             keysByName = null;
         }
@@ -118,6 +117,19 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 추상 베이스로 분리
+ *
+ * # 변경
+ * - 클래스를 abstract 로 바꾸고 entries 필드 · Entry 구조체 · CreateAssetMenu 를 EnumSceneCatalogSO<TKey> 로 옮겼다.
+ * - 사전 빌드와 OnValidate 는 파생 클래스의 EnumerateEntries 로 항목을 받는다. OnValidate 는 protected virtual 이 됐다.
+ *
+ * # 이유
+ * - 인스펙터에 씬 키를 정수 대신 프로젝트 열거형 이름으로 보이게 한다. Unity 는 열린 제네릭 타입 필드를 받지 못해 SceneLoader · 씬 매니저가 참조할 비제네릭 베이스가 필요하다.
+ *
+ * # 주의
+ * - 베이스는 에셋으로 만들 수 없다. 기존 에셋은 파생 클래스 스크립트로 다시 연결해야 한다 (열거형도 정수로 저장돼 항목 값은 그대로 읽힌다).
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.23 이름 사전을 키 색인으로
  *
