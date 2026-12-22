@@ -45,7 +45,6 @@ flowchart TD
     subgraph Scene
     B["BaseSceneManager : SingletonBehaviour&lt;BaseSceneManager&gt;, ISceneControl"]
     C["SceneLoader (static)"]
-    D["SceneLoader.SceneLoaderCore (private static)"]
     E["SceneCatalogSO"]
     F["SceneRef"]
     end
@@ -56,14 +55,13 @@ flowchart TD
     A -->|"int key / string"| B
     A -.->|"정적 직접 호출도 가능"| C
     B -->|"Awake — Initialize(releaseRef, devRef)"| C
-    C -->|"_ResolveSceneName"| E
+    C -->|"_ResolveSceneRef / _TryResolveKeyByName"| E
     E --> F
-    C -->|"in-flight 가드 · LoadProgress · 이벤트"| D
-    D -->|"LoadSceneAsync / UnloadSceneAsync"| G
+    C -->|"in-flight 가드 · LoadProgress · 이벤트 · _LoadAsync / _UnloadSceneAsync"| G
 ```
 
-`SceneLoader` 는 정적이므로 `BaseSceneManager` 없이도 문자열 API 를 쓸 수 있다. 다만 **씬 키(int) API
-는 `Initialize` 로 카탈로그가 주입돼 있어야 성립**한다(`SceneLoader.cs:286-291`).
+`SceneLoader` 는 정적이므로 `BaseSceneManager` 없이도 직접 부를 수 있다. 다만 **키 API 와 이름 API 모두
+`Initialize` 로 카탈로그가 주입돼 있어야 성립**한다(`SceneLoader.cs:286-291`).
 
 ---
 
@@ -99,14 +97,16 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    Q["_ResolveSceneName(key)"] --> B{"BaseCatalog == null"}
+    Q["_ResolveSceneRef(key)"] --> B{"BaseCatalog == null"}
     B -->|예| X["에러 로그 → null 반환"]
     B -->|아니오| O{"OverrideCatalog 가 key 를 가지고 있나"}
-    O -->|예| R1["override 의 씬 이름"]
+    O -->|예| R1["override 의 SceneRef"]
     O -->|아니오| C{"BaseCatalog 가 key 를 가지고 있나"}
-    C -->|예| R2["base 의 씬 이름"]
+    C -->|예| R2["base 의 SceneRef"]
     C -->|아니오| X2["'not mapped' 에러 → null"]
 ```
+
+이름 API 의 이름 -> 씬 키 해석(`_TryResolveKeyByName`)도 같은 순서(override -> base)를 따른다. 그다음 위 키 경로를 탄다.
 
 `BaseSceneManager` 는 `UNITY_EDITOR || DEBUG` 에서만 `useDevRef` 토글과 `devRef` 슬롯을 노출하고,
 켜져 있으면 `devRef` 를 override 로 넘긴다(`BaseSceneManager.cs:31-51`). 릴리즈 빌드에서는 필드 자체가
@@ -152,34 +152,33 @@ Reload 비활성(Enter Play Mode Options) 환경에서 **이전 플레이 세션
 sequenceDiagram
     participant C as 호출자
     participant L as SceneLoader
-    participant K as SceneLoaderCore
-    participant S as SceneManager
+    participant S as SceneManager / Addressables
 
     C->>L: LoadSceneAsync(key, mode, onProgress, onComplete, loadingKey)
-    L->>L: _ResolveSceneName(key) — 실패면 UniTask.FromResult(false)
-    L->>L: loadingKey 해석 실패면 Warning 후 로딩씬 없이 진행
-    L->>L: isLoading 이면 Error 후 false
-    L->>L: isLoading = true
-    L->>K: LoadSceneAsync(sceneName, ...)
+    L->>L: _ResolveSceneRef(key) - 실패면 false
+    L->>L: loadingKey 도 _ResolveSceneRef - 실패면 false (대상 키와 같은 규칙)
+    L->>L: _LoadSceneAsync - isLoading 이면 Error 후 false, 아니면 isLoading = true
     alt loadingScene 지정
-        K->>K: mode != Single 이면 Warning 후 무시
-        K->>S: LoadSceneAsync(loadingScene) — null 이면 Error 후 false
+        L->>L: mode != Single 이면 Warning 후 무시
+        L->>S: _LoadAsync(loadingScene, Single) - 실패면 false
     end
-    K->>S: LoadSceneAsync(sceneName, mode)
-    Note over K,S: null 이면 빌드 세팅 미등록 — Error 후 false
-    K->>K: allowSceneActivation = false
+    L->>S: _LoadAsync(target, mode) - SceneRef 가 빌드 목록 / 어드레서블 경로를 정한다
+    Note over L,S: 빌드 목록: null 이면 빌드 세팅 미등록 - Error 후 false
+    L->>L: allowSceneActivation = false
     loop progress < 0.9
-        K->>C: onProgress(progress) — 값이 변할 때만
+        L->>C: onProgress(progress) - 값이 변할 때만
     end
-    K->>C: onProgress(1f)
-    K->>K: finally 로 allowSceneActivation = true
-    K->>S: await asyncOp
-    K->>C: onComplete()
+    L->>C: onProgress(1f)
+    L->>L: finally 로 allowSceneActivation = true
+    L->>S: await asyncOp
+    L->>C: onComplete()
     L->>L: finally 로 LoadProgress = 0f, isLoading = false
     L->>C: OnSceneLoaded 발행 (_InvokeSafely)
 ```
 
-핵심 세 가지가 전부 `SceneLoaderCore.LoadSceneAsync`(`:24-75`)에 있다.
+이름 API(`LoadSceneAsync(string ...)` 등)는 카탈로그에서 이름을 씬 키로 바꾼 뒤 위 키 경로를 탄다 (`_TryResolveKeyByName`).
+
+핵심 세 가지가 `_LoadSceneAsync` 와 `_LoadBuildSettingsSceneAsync` 에 있다.
 
 1. **`finally` 로 `allowSceneActivation = true` 를 보장한다**(`:68-70`). `onProgress` 는 사용자 코드고,
    예외가 이 구간을 빠져나가면 플래그가 `false` 로 남아 **이후 모든 씬 전환이 영구 정지**한다.
@@ -264,7 +263,7 @@ await BaseSceneManager.Instance.UnloadSceneAsync((int)SceneKey.InGameTutorial);
 ### 계약
 
 1. **씬 키(int) API 는 `Initialize` 이후에만 쓸 수 있다.** `BaseCatalog` 가 `null` 이면 에러 로그 후
-   `null` 반환 → `false`(`SceneLoader.cs:286-291`). 문자열 API 는 카탈로그 없이도 동작한다.
+   `null` 반환 → `false`(`SceneLoader.cs:286-291`). 문자열 API 도 이름을 씬 키로 바꿔 같은 경로를 타므로 같은 조건이다.
 2. **동시 로드는 거부된다.** 두 번째 `LoadSceneAsync` 는 `false` 를 받는다(`:223-226`). 이 가드는
    **문자열 `LoadSceneAsync` 에만** 있다 — `UnloadSceneAsync` 는 로드 중에도 그대로 진행된다.
 3. **`loadingScene` 로드는 `Single` 모드다.** 지정하면 현재 씬이 먼저 언로드된다.
