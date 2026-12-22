@@ -1,15 +1,15 @@
 ﻿#if UNITY_EDITOR
 /* =========================================================
  * @Jason - PKH
- * SceneKey와 실제 Scene 이름을 매핑하는 ScriptableObject입니다.
+ * 씬 키(int)와 실제 Scene 이름을 매핑하는 ScriptableObject입니다.
  * 씬 이름 문자열 의존성을 제거하고 열거형 기반 씬 관리 시스템을 구성하기 위해 사용됩니다.
  *
  * 구조 ::
- * SceneKey -> SceneRef -> SceneName (BuildSettings) / AddressKey (Addressable)
+ * 씬 키(int) -> SceneRef -> SceneName (BuildSettings) / AddressKey (Addressable)
  *
  * 특징 ::
  * - 프로젝트에서 사용하는 씬을 Catalog 형태로 관리
- * - SceneKey 기반 씬 로딩 지원
+ * - 씬 키(int) 기반 씬 로딩 지원
  * - 항목마다 빌드 목록 씬 또는 어드레서블 씬을 선택
  * =========================================================
  */
@@ -26,7 +26,7 @@ namespace HCore.Scene {
         #region Nested
         [Serializable]
         private struct Entry {
-            public SceneKey Key;
+            public int Key;
             public SceneRef Scene;
         }
         #endregion
@@ -35,24 +35,24 @@ namespace HCore.Scene {
         [SerializeField] 
         List<Entry> entries = new();
 
-        Dictionary<SceneKey, SceneRef> scenes;
+        Dictionary<int, SceneRef> scenes;
         Dictionary<string, Entry> entriesByName;
         #endregion
 
         #region Public - Resolve
-        public bool TryResolve(SceneKey key, out string sceneName) {
+        public bool TryResolve(int key, out string sceneName) {
             sceneName = TryResolveRef(key, out SceneRef sceneRef) ? sceneRef.SceneName : null;
             return sceneName != null;
         }
 
-        /// <summary> SceneKey 의 SceneRef 를 찾습니다. 로드 경로(빌드 목록 / 어드레서블)는 SceneRef 가 가집니다. </summary>
-        public bool TryResolveRef(SceneKey key, out SceneRef sceneRef) {
+        /// <summary> 씬 키의 SceneRef 를 찾습니다. 로드 경로(빌드 목록 / 어드레서블)는 SceneRef 가 가집니다. </summary>
+        public bool TryResolveRef(int key, out SceneRef sceneRef) {
             _EnsureBuilt();
             return scenes.TryGetValue(key, out sceneRef);
         }
 
-        /// <summary> 씬 이름을 SceneKey 로 역조회합니다. 같은 이름이 여러 키에 매핑되면 앞의 키를 씁니다. </summary>
-        public bool TryResolveKey(string sceneName, out SceneKey key) {
+        /// <summary> 씬 이름을 씬 키로 역조회합니다. 같은 이름이 여러 키에 매핑되면 앞의 키를 씁니다. </summary>
+        public bool TryResolveKey(string sceneName, out int key) {
             _EnsureBuilt();
             bool isFound = entriesByName.TryGetValue(sceneName, out Entry entry);
             key = entry.Key;
@@ -71,36 +71,36 @@ namespace HCore.Scene {
         #region Private - Build
         private void _EnsureBuilt() {
             if (scenes != null) return;
-            scenes = new Dictionary<SceneKey, SceneRef>(entries.Count);
+            scenes = new Dictionary<int, SceneRef>(entries.Count);
             entriesByName = new Dictionary<string, Entry>(entries.Count, StringComparer.Ordinal);
 
             // 조용히 스킵하면 SceneLoader 가 "매핑되지 않음" 으로 오진한다 - 실제 원인은 깨진 SceneRef 다.
             foreach (var entry in entries) {
                 if (entry.Scene == null) {
-                    HLogger.Error($"[SceneCatalog] '{name}': SceneKey '{entry.Key}' has no SceneRef assigned.");
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' has no SceneRef assigned.");
                     continue;
                 }
 
                 var sceneName = entry.Scene.SceneName;
                 if (string.IsNullOrEmpty(sceneName)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': SceneKey '{entry.Key}' has a SceneRef with an empty scene name. Assign its SceneAsset; Addressable entries need it too, because unload and active scene lookup use the scene name.");
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' has a SceneRef with an empty scene name. Assign its SceneAsset; Addressable entries need it too, because unload and active scene lookup use the scene name.");
                     continue;
                 }
 
                 if (entry.Scene.IsAddressable && string.IsNullOrEmpty(entry.Scene.AddressKey)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': SceneKey '{entry.Key}' is Addressable but has an empty address key. Enter the scene's address from its Addressables group.");
+                    HLogger.Error($"[SceneCatalog] '{name}': Scene key '{entry.Key}' is Addressable but has an empty address key. Enter the scene's address from its Addressables group.");
                     continue;
                 }
 
                 // 중복 키는 last-wins 로 조용히 덮어써지고 있었다. 편집 실수를 드러낸다.
                 if (scenes.ContainsKey(entry.Key)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': duplicate SceneKey '{entry.Key}'. The last entry wins.");
+                    HLogger.Error($"[SceneCatalog] '{name}': duplicate scene key '{entry.Key}'. The last entry wins.");
                 }
 
                 scenes[entry.Key] = entry.Scene;
                 if (!entriesByName.TryAdd(sceneName, entry)) {
-                    SceneKey firstKey = entriesByName[sceneName].Key;
-                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{firstKey}' and '{entry.Key}'. Reverse lookup uses '{firstKey}'. Map each scene to one SceneKey.");
+                    int firstKey = entriesByName[sceneName].Key;
+                    HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{firstKey}' and '{entry.Key}'. Reverse lookup uses '{firstKey}'. Map each scene to one scene key.");
                 }
             }
         }
@@ -121,6 +121,18 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 int 씬 키
+ *
+ * # 변경
+ * - Entry.Key 와 사전 키 타입을 SceneKey 에서 int 로 바꿨다.
+ *
+ * # 이유
+ * - 씬 키 목록은 프로젝트마다 다르다. 패키지가 열거형을 가지면 프로젝트가 패키지 파일을 고쳐야 한다.
+ *
+ * # 주의
+ * - 열거형도 정수로 직렬화됐으므로 기존 카탈로그 에셋의 값은 그대로 읽힌다. 인스펙터에는 이름 대신 정수가 보인다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.10.03 어드레서블 씬 항목 지원
  *
