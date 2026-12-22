@@ -272,18 +272,18 @@ namespace HCore.Scene {
         // 반환 bool = "요청이 실제로 수행되었는가". 종전에는 매핑 실패가 CompletedTask 로
         // 위장되어 호출자가 성공과 실패를 구분할 수 없었다.
         public static UniTask<bool> LoadSceneAsync(
-            SceneKey key,
+            int key,
             LoadSceneMode mode = LoadSceneMode.Single,
             Action<float> onProgress = null,
             Action onComplete = null,
-            SceneKey? loadingKey = null) {
+            int? loadingKey = null) {
             var sceneRef = _ResolveSceneRef(key);
             if (sceneRef == null) return UniTask.FromResult(false);   // 매핑 실패가 LoadSceneAsync(null) 로 진행되지 않도록 차단
             return _LoadSceneAsync(SceneLocation.FromRef(sceneRef), mode, onProgress, onComplete, _ResolveLoadingLocation(loadingKey));
         }
 
         public static UniTask<bool> UnloadSceneAsync(
-            SceneKey key,
+            int key,
             Action<float> onProgress = null,
             Action onComplete = null) {
             var sceneRef = _ResolveSceneRef(key);
@@ -294,7 +294,7 @@ namespace HCore.Scene {
         public static UniTask<bool> ReloadActiveSceneAsync(
             Action<float> onProgress = null,
             Action onComplete = null,
-            SceneKey? loadingKey = null)
+            int? loadingKey = null)
             => _ReloadActiveSceneAsync(onProgress, onComplete, _ResolveLoadingLocation(loadingKey));
         #endregion
 
@@ -336,23 +336,23 @@ namespace HCore.Scene {
         #endregion
 
         #region Scene Key Resolve
-        /// <summary> SceneKey 를 씬 이름으로 바꿉니다 (Override -> Base). 실패 원인은 로그로 남깁니다. </summary>
-        public static bool TryResolveSceneName(SceneKey key, out string sceneName) {
+        /// <summary> 씬 키를 씬 이름으로 바꿉니다 (Override -> Base). 실패 원인은 로그로 남깁니다. </summary>
+        public static bool TryResolveSceneName(int key, out string sceneName) {
             sceneName = _ResolveSceneRef(key)?.SceneName;
             return sceneName != null;
         }
 
-        /// <summary> SceneKey 를 SceneRef 로 바꿉니다 (Override -> Base). 로드 경로 확인용입니다. 실패 원인은 로그로 남깁니다. </summary>
-        public static bool TryResolveSceneRef(SceneKey key, out SceneRef sceneRef) {
+        /// <summary> 씬 키를 SceneRef 로 바꿉니다 (Override -> Base). 로드 경로 확인용입니다. 실패 원인은 로그로 남깁니다. </summary>
+        public static bool TryResolveSceneRef(int key, out SceneRef sceneRef) {
             sceneRef = _ResolveSceneRef(key);
             return sceneRef != null;
         }
 
         /// <summary>
-        /// SceneKey 의 씬을 지금 로드할 수 있는지 확인합니다. 빌드 목록 씬은 목록 포함 여부, 어드레서블 씬은 주소 등록 여부를 봅니다.
+        /// 씬 키의 씬을 지금 로드할 수 있는지 확인합니다. 빌드 목록 씬은 목록 포함 여부, 어드레서블 씬은 주소 등록 여부를 봅니다.
         /// 전환 잠금을 건 뒤 로드 전에 부르는 사전 검사용입니다. 실패 원인은 로그로 남깁니다.
         /// </summary>
-        public static UniTask<bool> CanLoadSceneAsync(SceneKey key) {
+        public static UniTask<bool> CanLoadSceneAsync(int key) {
             var sceneRef = _ResolveSceneRef(key);
             if (sceneRef == null) return UniTask.FromResult(false);
             if (sceneRef.IsAddressable) return _HasAddressableSceneAsync(sceneRef.AddressKey);
@@ -362,8 +362,8 @@ namespace HCore.Scene {
             return UniTask.FromResult(false);
         }
 
-        /// <summary> 씬 이름을 SceneKey 로 바꿉니다 (Override -> Base). 카탈로그에 없는 씬은 false 이며 로그를 남기지 않습니다. </summary>
-        public static bool TryResolveSceneKey(string sceneName, out SceneKey key) {
+        /// <summary> 씬 이름을 씬 키로 바꿉니다 (Override -> Base). 카탈로그에 없는 씬은 false 이며 로그를 남기지 않습니다. </summary>
+        public static bool TryResolveSceneKey(string sceneName, out int key) {
             key = default;
             if (BaseCatalog == null) return false;
             if (OverrideCatalog != null && OverrideCatalog.TryResolveKey(sceneName, out key)) return true;
@@ -374,10 +374,10 @@ namespace HCore.Scene {
 
         #region Download API
         /// <summary>
-        /// SceneKey 의 씬을 로드하기 전에 받아야 할 바이트 수를 돌려줍니다. 빌드 목록 씬과 이미 캐시된 번들은 0 입니다.
+        /// 씬 키의 씬을 로드하기 전에 받아야 할 바이트 수를 돌려줍니다. 빌드 목록 씬과 이미 캐시된 번들은 0 입니다.
         /// 확인에 실패하면 null 이며 원인은 로그로 남깁니다.
         /// </summary>
-        public static UniTask<long?> GetDownloadSizeAsync(SceneKey key) {
+        public static UniTask<long?> GetDownloadSizeAsync(int key) {
             var sceneRef = _ResolveSceneRef(key);
             if (sceneRef == null) return UniTask.FromResult<long?>(null);
             if (!sceneRef.IsAddressable) return UniTask.FromResult<long?>(NO_DOWNLOAD_BYTES);
@@ -386,10 +386,10 @@ namespace HCore.Scene {
         }
 
         /// <summary>
-        /// SceneKey 의 씬이 쓰는 번들을 미리 받아 캐시에 둡니다. 씬은 로드하지 않고, 받은 번들은 메모리에서 해제합니다.
+        /// 씬 키의 씬이 쓰는 번들을 미리 받아 캐시에 둡니다. 씬은 로드하지 않고, 받은 번들은 메모리에서 해제합니다.
         /// 씬 로드 잠금을 쓰지 않으므로 다른 씬에 머무는 동안 받을 수 있습니다. 빌드 목록 씬은 받을 것이 없어 바로 true 입니다.
         /// </summary>
-        public static UniTask<bool> DownloadSceneAsync(SceneKey key, Action<float> onProgress = null) {
+        public static UniTask<bool> DownloadSceneAsync(int key, Action<float> onProgress = null) {
             var sceneRef = _ResolveSceneRef(key);
             if (sceneRef == null) return UniTask.FromResult(false);
             if (!sceneRef.IsAddressable) {
@@ -511,7 +511,7 @@ namespace HCore.Scene {
         }
 
         // 로딩씬 해석 실패를 무시하고 진행하면 로딩 화면 없이 전환되어 원인 추적이 어렵다. 경고 후 로딩씬 없이 진행한다.
-        private static SceneLocation? _ResolveLoadingLocation(SceneKey? loadingKey) {
+        private static SceneLocation? _ResolveLoadingLocation(int? loadingKey) {
             if (!loadingKey.HasValue) return null;
 
             var loadingRef = _ResolveSceneRef(loadingKey.Value);
@@ -521,10 +521,10 @@ namespace HCore.Scene {
             return null;
         }
 
-        private static SceneRef _ResolveSceneRef(SceneKey key) {
-            // 프로젝트 표준 API(SceneKey)를 쓰려면, BaseCatalog는 "반드시" 있어야 정상 플로우가 성립함.
+        private static SceneRef _ResolveSceneRef(int key) {
+            // 프로젝트 표준 API(씬 키)를 쓰려면, BaseCatalog는 "반드시" 있어야 정상 플로우가 성립함.
             if (BaseCatalog == null) {
-                HLogger.Error("[SceneLoader] BaseCatalog must be assigned before using SceneKey APIs.");
+                HLogger.Error("[SceneLoader] BaseCatalog must be assigned before using scene key APIs.");
                 return null;
             }
 
@@ -534,7 +534,7 @@ namespace HCore.Scene {
             if (BaseCatalog.TryResolveRef(key, out var baseRef))
                 return baseRef;
 
-            HLogger.Error($"[SceneLoader] SceneKey '{key}' is not mapped in catalogs.");
+            HLogger.Error($"[SceneLoader] Scene key '{key}' is not mapped in catalogs.");
             return null;
         }
 #if HCUP_ADDRESSABLES
@@ -653,6 +653,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 int 씬 키
+ *
+ * # 변경
+ * - 키 API(로드 · 언로드 · 재로드 · 해석 · 다운로드)의 키 타입을 SceneKey 에서 int 로 바꿨다. 로그 문구의 SceneKey 를 scene key 로 바꿨다.
+ *
+ * # 이유
+ * - 씬 키 목록은 프로젝트마다 다르다. 패키지가 열거형을 가지면 프로젝트가 패키지 파일을 고쳐야 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.22 옛 트랜지션 문구 정리
  *
