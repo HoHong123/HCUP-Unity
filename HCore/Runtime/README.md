@@ -14,7 +14,7 @@ HCore 는 **패키지의 나머지 전부가 딛고 서는 기반 어셈블리**
 | 묶음 | 파일 | 성격 | 문서 |
 |---|---|---|---|
 | **Core** | 4 / 413행 | 싱글톤 기반 타입, 서비스 로케이터, PlayerPrefs 래퍼, Transform 확장 | 이 문서 + [SingletonBehaviour](../docs/SingletonBehaviour.md) |
-| **Scene** | 6+1 / 694행 | `SceneKey` 기반 씬 전환 시스템 | [Scene.md](../docs/Scene.md) |
+| **Scene** | 6+1 / 694행 | 씬 키(int) 기반 씬 전환 시스템 | [Scene.md](../docs/Scene.md) |
 | **Time** | 3 / 454행 | UTC 기준 쿨타임·날짜 판정·시간 포맷. 네임스페이스 `HCore.HTime` | 이 문서 |
 | **Web** | 3 / 124행 | 외부(WebGL/Native) 메시지 수신 배선. 네임스페이스 `HCore.Web` | 이 문서 |
 
@@ -36,9 +36,8 @@ Time·Web 은 상호 의존 없는 유틸리티 묶음이라 이 문서 안의 �
 | `Scene/SceneLoader.cs` | 326 | 씬 로드/언로드/재로드 정적 진입점 → [Scene.md](../docs/Scene.md) |
 | `Scene/BaseSceneManager.cs` | 101 | `SingletonBehaviour` 파사드 + `SceneLoader.Initialize` |
 | `Scene/ISceneControl.cs` | 61 | 씬 제어 계약 (`UniTask<bool>` 반환 규약) |
-| `Scene/SceneCatalogSO.cs` | 99 | `SceneKey → 씬 이름` 매핑 SO |
+| `Scene/SceneCatalogSO.cs` | 99 | `씬 키(int) → 씬 이름` 매핑 SO |
 | `Scene/SceneRef.cs` | 37 | `SceneAsset` ↔ `sceneName` 동기화 |
-| `Scene/SceneKey.cs` | 27 | 씬 식별 enum |
 | `Scene/Demo/SceneTester.cs` | 43 | 데모. 대기 후 다음 씬 전환. 파일 전체 `#if UNITY_EDITOR` |
 | `Time/CooldownTimer.cs` | 200 | 코루틴 기반 UTC 쿨타임 타이머 |
 | `Time/DateChecker.cs` | 141 | UTC 날짜 변경 판정 + 암호화 저장 |
