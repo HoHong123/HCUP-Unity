@@ -40,10 +40,6 @@ namespace HCore.Scene {
 #endif
 
         bool isChangingScene;
-        bool hasCachedActiveKey;
-        int cachedActiveHandle;
-        int cachedCatalogVersion;
-        int cachedActiveKey;
         #endregion
 
         #region Properties
@@ -168,24 +164,6 @@ namespace HCore.Scene {
 
         protected void _RaiseSceneTransited(int to) => OnSceneTransited?.Invoke(to);
 
-        /// <summary> 활성 씬의 카탈로그 키를 찾는다. 카탈로그에 없는 씬이면 false. </summary>
-        // 활성 씬과 카탈로그가 그대로면 정수 비교로 캐시를 쓴다. 바뀌었을 때만 카탈로그 역조회를 한다.
-        protected bool _TryGetActiveSceneKey(out int key) {
-            UnityScene active = SceneManager.GetActiveScene();
-            if (hasCachedActiveKey && active.handle == cachedActiveHandle && SceneLoader.CatalogVersion == cachedCatalogVersion) {
-                key = cachedActiveKey;
-                return true;
-            }
-
-            if (!SceneLoader.TryResolveSceneKey(active.name, out key)) return false;
-
-            hasCachedActiveKey = true;
-            cachedActiveHandle = active.handle;
-            cachedCatalogVersion = SceneLoader.CatalogVersion;
-            cachedActiveKey = key;
-            return true;
-        }
-
         /// <summary> Additive 로 올린 key 씬을 활성 씬으로 지정한다. 실패하면 오류 로그. </summary>
         protected void _ActivateScene(int key) {
             if (!SceneLoader.TryResolveSceneName(key, out string sceneName)) return;
@@ -214,6 +192,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 쓰지 않는 활성 씬 키 캐시 제거
+ *
+ * # 변경
+ * - _TryGetActiveSceneKey 와 캐시 필드 4개(hasCachedActiveKey · cachedActiveHandle · cachedCatalogVersion · cachedActiveKey)를 지웠다.
+ *
+ * # 이유
+ * - 씬 전환 트랜지션 간선(출발, 목적)을 찾던 함수다. 트랜지션을 지운 뒤 호출처가 없었고, 쓰던 SceneLoader.TryResolveSceneKey · CatalogVersion 도 함께 지웠다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.22 int 씬 키, 전환 잠금 이름 변경
  *
