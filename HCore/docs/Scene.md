@@ -29,7 +29,8 @@
 | `SceneLoader.cs` (304) | 실제 로드/언로드/재로드. 정적 상태·in-flight 가드·이벤트 발행 |
 | `BaseSceneManager.cs` (101) | `SingletonBehaviour` 파사드. `SceneLoader.Initialize` 호출 + 6개 API 위임 |
 | `ISceneControl.cs` (60) | 씬 제어 계약. `UniTask<bool>` 반환 규약의 근거 문서 |
-| `SceneCatalogSO.cs` (83) | `씬 키(int) → 씬 이름` 매핑 ScriptableObject |
+| `SceneCatalogSO.cs` | `씬 키(int) → SceneRef` 조회 사전을 가진 추상 베이스. SceneLoader · 씬 매니저가 참조하는 타입 |
+| `EnumSceneCatalogSO.cs` | 항목 키를 프로젝트 열거형(`TKey`)으로 저장하는 제네릭 파생. 인스펙터에 키가 이름으로 보인다 |
 | `SceneRef.cs` (37) | `SceneAsset`(에디터) ↔ `sceneName`(런타임) 동기화 |
 | `Demo/SceneTester.cs` (19) | 대기 후 다음 씬 전환. 데모 씬 3종 동봉 |
 
@@ -69,7 +70,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    K["씬 키 (int, 프로젝트 enum 을 변환)"] --> E["SceneCatalogSO.Entry"]
+    K["씬 키 (프로젝트 enum, 정수로 직렬화)"] --> E["EnumSceneCatalogSO&lt;TKey&gt;.Entry"]
     E --> R["SceneRef"]
     R --> N["sceneName (string)"]
     R -.->|"UNITY_EDITOR 전용"| A["UnityEditor.SceneAsset"]
@@ -81,14 +82,14 @@ flowchart LR
 
 ### 카탈로그 인덱싱
 
-`TryResolve` 최초 호출 시 `entries` 를 `Dictionary<int, SceneRef>` 으로 굽고 캐시한다
-(`SceneCatalogSO.cs:47-71`). 편집 실수는 조용히 넘기지 않는다.
+`TryResolve` 최초 호출 시 파생 클래스의 `EnumerateEntries` 로 항목을 받아 `Dictionary<int, SceneRef>` 으로 굽고 캐시한다
+(`SceneCatalogSO._EnsureBuilt`). 열거형 키는 이때 `Convert.ToInt32` 로 정수가 된다. 편집 실수는 조용히 넘기지 않는다.
 
 | 상황 | 처리 | 근거 |
 |---|---|---|
 | `Entry.Scene == null` | 에러 로그 후 스킵 | `SceneCatalogSO.cs:53-56` |
 | `SceneRef.SceneName` 이 빈 문자열 | 에러 로그 후 스킵 | `:59-62` |
-| 씬 키 중복 | 에러 로그 후 **last-wins 로 덮어씀** | `:65-69` |
+| 씬 키 중복 | 에러 로그 후 **앞 항목을 쓰고** 뒤 항목은 이름 색인에도 넣지 않음 | `_EnsureBuilt` |
 
 첫 두 케이스를 조용히 스킵하면 `SceneLoader` 가 "매핑되지 않음" 으로 오진한다 — 실제 원인은 깨진
 `SceneRef` 다. 그래서 로그를 남긴다(`:51` 주석).
@@ -303,7 +304,7 @@ await BaseSceneManager.Instance.UnloadSceneAsync((int)SceneKey.InGameTutorial);
 
 | 하고 싶은 것 | 손댈 곳 |
 |---|---|
-| 프로젝트 씬 목록 정의 | 프로젝트 쪽 씬 키 enum + `SceneCatalogSO` 에셋 생성 (`HCUP/Scene/Scene Catalog`) |
+| 프로젝트 씬 목록 정의 | 프로젝트 쪽 씬 키 enum + `EnumSceneCatalogSO<TKey>` 를 상속한 sealed 클래스(`CreateAssetMenu` 포함) + 그 에셋 생성 |
 | 개발용 씬 세트 분기 | `BaseSceneManager.useDevRef` + `devRef` (에디터·DEBUG 전용) |
 | 로드 전후 자원 정리 | `SceneLoader.OnSceneLoaded` / `OnSceneUnloaded` 구독 |
 | 로딩 화면 연출 | `onProgress` 콜백 또는 `SceneLoader.LoadProgress` 폴링 |
