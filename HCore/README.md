@@ -74,6 +74,13 @@
 
 ## 히스토리
 
+### 2026-12-22 :: 씬 키를 int 로, 전환 잠금 이름 변경
+
+- 이전: `SceneKey` 열거형이 `Scene/SceneKey.cs` 에 고정 값으로 있었고, 씬 API 가 그 타입을 받았다. 전환 잠금은 `IsTransiting` 이었다.
+- 현재: `SceneLoader` · `SceneCatalogSO` · `ISceneControl` · `BaseSceneManager` 의 키 타입이 `int` 다. 키 열거형은 프로젝트가 정의하고 `int` 로 바꿔 넘긴다. `SceneKey.cs` 는 패키지에서 뺐다.
+  - 열거형도 정수로 직렬화됐으므로 기존 카탈로그 에셋의 값은 그대로 읽힌다.
+  - 전환 잠금 이름: `IsTransiting` -> `IsChangingScene`, `_TryBeginTransit` / `_EndTransit` -> `_TryBeginSceneChange` / `_EndSceneChange`. 연출(트랜지션)과 헷갈리지 않게 했다.
+
 ### 2026-12-22 :: 씬 전환 트랜지션 제거, 카탈로그 밖 씬 이름 거부
 
 - 이전: `Scene/Transition/` 에 라우터 · 간선 SO · 컨트롤러 · Cover/Reveal 단계 체계가 있었고, `BaseSceneManager` 가 라우터를 들고 로더 씬 경로까지 짰다. `SceneLoader` 의 이름 기반 API 는 카탈로그에 없는 씬 이름을 빌드 목록 씬으로 보고 로드했다.
