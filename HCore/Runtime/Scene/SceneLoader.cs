@@ -292,7 +292,7 @@ namespace HCore.Scene {
             // 빌드 세팅 미등록 씬이면 Unity 는 자체 오류만 남기고 null 을 반환한다.
             AsyncOperation asyncOp = SceneManager.LoadSceneAsync(sceneName, mode);
             if (asyncOp == null) {
-                HLogger.Error($"[SceneLoader] Scene '{sceneName}' could not be loaded. Check Build Settings.");
+                HLogger.Error($"[SceneLoader] Scene '{sceneName}' could not be loaded because it is not in the build settings. Add it to the build profile scene list, or set the catalog entry to Addressable.");
                 return false;
             }
             asyncOp.allowSceneActivation = false;
