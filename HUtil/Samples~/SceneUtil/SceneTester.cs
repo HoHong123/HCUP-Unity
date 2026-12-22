@@ -3,7 +3,7 @@ using System.Collections;
 using UnityEngine;
 
 public class SceneTester : MonoBehaviour {
-    public SceneKey NextScene;
+    public int NextScene;
     public float WaitTime;
 
     private void Start() {
