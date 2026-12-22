@@ -152,7 +152,7 @@ namespace HCore.Scene {
 
                 HLogger.Error(
                     $"[SceneLoader] Address '{location.AddressKey}' loaded scene '{loadedSceneName}', but the catalog expects '{location.SceneName}'. " +
-                    $"Active scene selection, unload and transition lookup use the catalog name and will fail. Point the address and the SceneAsset at the same scene.");
+                    $"Active scene selection, unload and active scene key lookup use the catalog name and will fail. Point the address and the SceneAsset at the same scene.");
             }
 #endif
 
@@ -350,7 +350,7 @@ namespace HCore.Scene {
 
         /// <summary>
         /// SceneKey 의 씬을 지금 로드할 수 있는지 확인합니다. 빌드 목록 씬은 목록 포함 여부, 어드레서블 씬은 주소 등록 여부를 봅니다.
-        /// 되돌릴 수 없는 연출 전에 부르는 사전 검사용입니다. 실패 원인은 로그로 남깁니다.
+        /// 전환 잠금을 건 뒤 로드 전에 부르는 사전 검사용입니다. 실패 원인은 로그로 남깁니다.
         /// </summary>
         public static UniTask<bool> CanLoadSceneAsync(SceneKey key) {
             var sceneRef = _ResolveSceneRef(key);
@@ -653,6 +653,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 옛 트랜지션 문구 정리
+ *
+ * # 변경
+ * - 어드레서블 씬 이름 불일치 오류 문구의 "transition lookup" 을 "active scene key lookup" 으로, CanLoadSceneAsync summary 의 "연출 전" 을 "로드 전" 으로 바꿨다.
+ *
+ * # 이유
+ * - 씬 전환 트랜지션 체계를 지웠다. 남은 문구가 없는 기능을 가리켰다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.22 카탈로그 밖 씬 이름의 빌드 목록 우회 제거
  *
