@@ -7,7 +7,7 @@
 
 ## 요약
 
-씬 전환 계층은 **문자열 씬 이름을 `SceneKey` enum 뒤로 숨기고, 모든 API 가 `UniTask<bool>` 을
+씬 전환 계층은 **문자열 씬 이름을 정수 씬 키 뒤로 숨기고(키 열거형은 프로젝트가 소유), 모든 API 가 `UniTask<bool>` 을
 반환하는 구조**다. `bool` 은 "요청이 실제로 수행되었는가" 를 뜻하며, 매핑 실패·미등록 씬·중복 로드
 요청·언로드 대상 부재를 호출자가 전부 구분할 수 있다(`ISceneControl.cs:10-13`).
 
@@ -29,9 +29,8 @@
 | `SceneLoader.cs` (304) | 실제 로드/언로드/재로드. 정적 상태·in-flight 가드·이벤트 발행 |
 | `BaseSceneManager.cs` (101) | `SingletonBehaviour` 파사드. `SceneLoader.Initialize` 호출 + 6개 API 위임 |
 | `ISceneControl.cs` (60) | 씬 제어 계약. `UniTask<bool>` 반환 규약의 근거 문서 |
-| `SceneCatalogSO.cs` (83) | `SceneKey → 씬 이름` 매핑 ScriptableObject |
+| `SceneCatalogSO.cs` (83) | `씬 키(int) → 씬 이름` 매핑 ScriptableObject |
 | `SceneRef.cs` (37) | `SceneAsset`(에디터) ↔ `sceneName`(런타임) 동기화 |
-| `SceneKey.cs` (27) | 씬 식별 enum. 프로젝트마다 수정 대상 |
 | `Demo/SceneTester.cs` (19) | 대기 후 다음 씬 전환. 데모 씬 3종 동봉 |
 
 ---
@@ -54,7 +53,7 @@ flowchart TD
     G["SceneManager"]
     end
 
-    A -->|"SceneKey / string"| B
+    A -->|"int key / string"| B
     A -.->|"정적 직접 호출도 가능"| C
     B -->|"Awake — Initialize(releaseRef, devRef)"| C
     C -->|"_ResolveSceneName"| E
@@ -63,7 +62,7 @@ flowchart TD
     D -->|"LoadSceneAsync / UnloadSceneAsync"| G
 ```
 
-`SceneLoader` 는 정적이므로 `BaseSceneManager` 없이도 문자열 API 를 쓸 수 있다. 다만 **`SceneKey` API
+`SceneLoader` 는 정적이므로 `BaseSceneManager` 없이도 문자열 API 를 쓸 수 있다. 다만 **씬 키(int) API
 는 `Initialize` 로 카탈로그가 주입돼 있어야 성립**한다(`SceneLoader.cs:286-291`).
 
 ---
@@ -72,7 +71,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    K["SceneKey (enum int)"] --> E["SceneCatalogSO.Entry"]
+    K["씬 키 (int, 프로젝트 enum 을 변환)"] --> E["SceneCatalogSO.Entry"]
     E --> R["SceneRef"]
     R --> N["sceneName (string)"]
     R -.->|"UNITY_EDITOR 전용"| A["UnityEditor.SceneAsset"]
@@ -84,14 +83,14 @@ flowchart LR
 
 ### 카탈로그 인덱싱
 
-`TryResolve` 최초 호출 시 `entries` 를 `Dictionary<SceneKey, string>` 으로 굽고 캐시한다
+`TryResolve` 최초 호출 시 `entries` 를 `Dictionary<int, SceneRef>` 으로 굽고 캐시한다
 (`SceneCatalogSO.cs:47-71`). 편집 실수는 조용히 넘기지 않는다.
 
 | 상황 | 처리 | 근거 |
 |---|---|---|
 | `Entry.Scene == null` | 에러 로그 후 스킵 | `SceneCatalogSO.cs:53-56` |
 | `SceneRef.SceneName` 이 빈 문자열 | 에러 로그 후 스킵 | `:59-62` |
-| `SceneKey` 중복 | 에러 로그 후 **last-wins 로 덮어씀** | `:65-69` |
+| 씬 키 중복 | 에러 로그 후 **last-wins 로 덮어씀** | `:65-69` |
 
 첫 두 케이스를 조용히 스킵하면 `SceneLoader` 가 "매핑되지 않음" 으로 오진한다 — 실제 원인은 깨진
 `SceneRef` 다. 그래서 로그를 남긴다(`:51` 주석).
@@ -240,19 +239,19 @@ private static void _InvokeSafely(Action handlers, string eventName) {
 ```csharp
 // 1) 부트스트랩 씬에 BaseSceneManager 를 두면 Awake 에서 SceneLoader.Initialize 가 끝난다.
 
-// 2) SceneKey 로 전환 — 로딩 씬을 끼워 넣는다
+// 2) 씬 키로 전환 - 로딩 씬을 끼워 넣는다. SceneKey 는 프로젝트가 정의한 enum 이다.
 bool ok = await BaseSceneManager.Instance.LoadSceneAsync(
-    SceneKey.Game,
+    (int)SceneKey.Game,
     LoadSceneMode.Single,
     onProgress: p => progressBar.value = p,
-    loadingKey: SceneKey.Loading);
+    loadingKey: (int)SceneKey.Loading);
 if (!ok) { /* 매핑 실패 · 미등록 · 중복 요청 중 하나 */ }
 
 // 3) 정리 훅 — 씬 언로드 직전 자원 반납 등
 SceneLoader.OnSceneUnloaded += _ReleaseSceneAssets;
 
 // 4) 추가 로드 씬 내리기
-await BaseSceneManager.Instance.UnloadSceneAsync(SceneKey.InGameTutorial);
+await BaseSceneManager.Instance.UnloadSceneAsync((int)SceneKey.InGameTutorial);
 ```
 
 `loadingKey` 는 `LoadSceneMode.Single` 에서만 동작한다. Additive 에 넘기면 경고 후 무시된다
@@ -264,7 +263,7 @@ await BaseSceneManager.Instance.UnloadSceneAsync(SceneKey.InGameTutorial);
 
 ### 계약
 
-1. **`SceneKey` API 는 `Initialize` 이후에만 쓸 수 있다.** `BaseCatalog` 가 `null` 이면 에러 로그 후
+1. **씬 키(int) API 는 `Initialize` 이후에만 쓸 수 있다.** `BaseCatalog` 가 `null` 이면 에러 로그 후
    `null` 반환 → `false`(`SceneLoader.cs:286-291`). 문자열 API 는 카탈로그 없이도 동작한다.
 2. **동시 로드는 거부된다.** 두 번째 `LoadSceneAsync` 는 `false` 를 받는다(`:223-226`). 이 가드는
    **문자열 `LoadSceneAsync` 에만** 있다 — `UnloadSceneAsync` 는 로드 중에도 그대로 진행된다.
@@ -296,8 +295,8 @@ await BaseSceneManager.Instance.UnloadSceneAsync(SceneKey.InGameTutorial);
 11. **`BaseSceneManager` 는 `Assert` 를 쓴다**(`BaseSceneManager.cs:47`). `UNITY_EDITOR || DEBUG` 블록
     안이라 릴리즈에서는 블록째 사라지므로 실해는 없으나, 같은 상황을 `SceneLoader` 는 `HLogger` 로
     처리하고 있어 방식이 갈린다.
-12. **`SceneKey` 는 패키지에 고정 값으로 들어 있다**(`SceneKey.cs:12-26`). 프로젝트마다 수정이
-    전제된 enum 이 서브모듈 안에 있어, 값 추가가 서브모듈 커밋을 강제한다.
+12. (2026-12-22 해소) 예전에는 `SceneKey` enum 이 패키지 안에 고정 값으로 있었다. 지금은 씬 API 가 int 키를 받고
+    키 열거형은 프로젝트가 소유한다.
 
 ---
 
@@ -305,7 +304,7 @@ await BaseSceneManager.Instance.UnloadSceneAsync(SceneKey.InGameTutorial);
 
 | 하고 싶은 것 | 손댈 곳 |
 |---|---|
-| 프로젝트 씬 목록 정의 | `SceneKey` enum + `SceneCatalogSO` 에셋 생성 (`HCUP/Scene/Scene Catalog`) |
+| 프로젝트 씬 목록 정의 | 프로젝트 쪽 씬 키 enum + `SceneCatalogSO` 에셋 생성 (`HCUP/Scene/Scene Catalog`) |
 | 개발용 씬 세트 분기 | `BaseSceneManager.useDevRef` + `devRef` (에디터·DEBUG 전용) |
 | 로드 전후 자원 정리 | `SceneLoader.OnSceneLoaded` / `OnSceneUnloaded` 구독 |
 | 로딩 화면 연출 | `onProgress` 콜백 또는 `SceneLoader.LoadProgress` 폴링 |
