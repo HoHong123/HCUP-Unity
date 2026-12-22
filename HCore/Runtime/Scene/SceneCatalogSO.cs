@@ -6,6 +6,7 @@
  *
  * 구조 ::
  * 씬 키(int) -> SceneRef -> SceneName (BuildSettings) / AddressKey (Addressable)
+ * 씬 이름 -> 씬 키(int) -> SceneRef (이름 사전은 키만 가리키는 색인)
  *
  * 특징 ::
  * - 프로젝트에서 사용하는 씬을 Catalog 형태로 관리
@@ -36,7 +37,7 @@ namespace HCore.Scene {
         List<Entry> entries = new();
 
         Dictionary<int, SceneRef> scenes;
-        Dictionary<string, Entry> entriesByName;
+        Dictionary<string, int> keysByName;
         #endregion
 
         #region Public - Resolve
@@ -54,17 +55,13 @@ namespace HCore.Scene {
         /// <summary> 씬 이름을 씬 키로 역조회합니다. 같은 이름이 여러 키에 매핑되면 앞의 키를 씁니다. </summary>
         public bool TryResolveKey(string sceneName, out int key) {
             _EnsureBuilt();
-            bool isFound = entriesByName.TryGetValue(sceneName, out Entry entry);
-            key = entry.Key;
-            return isFound;
+            return keysByName.TryGetValue(sceneName, out key);
         }
 
         /// <summary> 씬 이름으로 SceneRef 를 찾습니다. 이름 기반 로드가 어드레서블 씬을 주소로 로드할 때 씁니다. </summary>
         public bool TryResolveRefByName(string sceneName, out SceneRef sceneRef) {
-            _EnsureBuilt();
-            bool isFound = entriesByName.TryGetValue(sceneName, out Entry entry);
-            sceneRef = entry.Scene;
-            return isFound;
+            sceneRef = null;
+            return TryResolveKey(sceneName, out int key) && scenes.TryGetValue(key, out sceneRef);
         }
         #endregion
 
@@ -72,7 +69,7 @@ namespace HCore.Scene {
         private void _EnsureBuilt() {
             if (scenes != null) return;
             scenes = new Dictionary<int, SceneRef>(entries.Count);
-            entriesByName = new Dictionary<string, Entry>(entries.Count, StringComparer.Ordinal);
+            keysByName = new Dictionary<string, int>(entries.Count, StringComparer.Ordinal);
 
             // 조용히 스킵하면 SceneLoader 가 "매핑되지 않음" 으로 오진한다 - 실제 원인은 깨진 SceneRef 다.
             foreach (var entry in entries) {
@@ -92,14 +89,14 @@ namespace HCore.Scene {
                     continue;
                 }
 
-                // 중복 키는 last-wins 로 조용히 덮어써지고 있었다. 편집 실수를 드러낸다.
-                if (scenes.ContainsKey(entry.Key)) {
-                    HLogger.Error($"[SceneCatalog] '{name}': duplicate scene key '{entry.Key}'. The last entry wins.");
+                // 중복 키는 앞 항목을 쓴다. 정본에 못 들어간 항목은 이름 색인에도 넣지 않아 두 사전을 맞춘다.
+                if (!scenes.TryAdd(entry.Key, entry.Scene)) {
+                    HLogger.Error($"[SceneCatalog] '{name}': duplicate scene key '{entry.Key}'. The first entry wins. Give each catalog entry its own scene key.");
+                    continue;
                 }
 
-                scenes[entry.Key] = entry.Scene;
-                if (!entriesByName.TryAdd(sceneName, entry)) {
-                    int firstKey = entriesByName[sceneName].Key;
+                if (!keysByName.TryAdd(sceneName, entry.Key)) {
+                    int firstKey = keysByName[sceneName];
                     HLogger.Error($"[SceneCatalog] '{name}': scene '{sceneName}' is mapped by both '{firstKey}' and '{entry.Key}'. Reverse lookup uses '{firstKey}'. Map each scene to one scene key.");
                 }
             }
@@ -111,7 +108,7 @@ namespace HCore.Scene {
         private void OnValidate() {
             foreach (var entry in entries) entry.Scene?.SyncNameFromAsset();
             scenes = null;
-            entriesByName = null;
+            keysByName = null;
         }
         #endregion
 #endif
@@ -121,6 +118,19 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 이름 사전을 키 색인으로
+ *
+ * # 변경
+ * - 이름 사전 값을 Entry 에서 씬 키(int)로 바꿨다. 이름 조회는 키를 얻은 뒤 키 사전에서 SceneRef 를 찾는다.
+ * - 중복 키는 뒤 항목 대신 앞 항목을 쓰고, 정본에 못 들어간 항목은 이름 색인에서도 뺀다.
+ *
+ * # 이유
+ * - SceneRef 를 가진 곳을 키 사전 하나로 둔다. 두 사전이 같은 값을 따로 들면 중복 처리 규칙이 어긋나도 드러나지 않는다 (키는 뒤 항목, 이름은 앞 항목이 이기고 있었다).
+ *
+ * # 주의
+ * - 키가 겹치면 이기는 항목이 뒤에서 앞으로 바뀌었다. 겹치는 키는 에러 로그가 남는 편집 실수다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.22 int 씬 키
  *
