@@ -36,9 +36,7 @@ namespace HCore.Scene {
         const long NO_DOWNLOAD_BYTES = 0;
         // Unity 씬 로드는 allowSceneActivation 이 false 면 이 값에서 멈춘다.
         const float SCENE_ACTIVATION_READY_PROGRESS = 0.9f;
-#if HCUP_ADDRESSABLES
-        const float ADDRESSABLE_STALL_WARNING_SECONDS = 10f;
-#endif
+        const float PROGRESS_STALL_WARNING_SECONDS = 10f;
         #endregion
 
         #region Fields
@@ -302,16 +300,7 @@ namespace HCore.Scene {
             // onProgress 는 사용자 코드다. 예외가 이 구간을 빠져나가면 allowSceneActivation 이
             // false 로 남아 이후 모든 씬 전환이 영구 정지한다 - finally 로 활성화를 보장한다.
             try {
-                float lastReported = PROGRESS_NOT_REPORTED;
-                while (asyncOp.progress < SCENE_ACTIVATION_READY_PROGRESS) {
-                    float progress = asyncOp.progress;
-                    // 0.9 스톨 구간에서 값이 변하지 않아도 매 프레임 호출되던 것을 억제한다.
-                    if (progress != lastReported) {
-                        lastReported = progress;
-                        onProgress?.Invoke(progress);
-                    }
-                    await UniTask.Yield();
-                }
+                await _ReportProgressAsync(() => asyncOp.progress, () => asyncOp.progress >= SCENE_ACTIVATION_READY_PROGRESS, sceneName, onProgress);
                 onProgress?.Invoke(PROGRESS_COMPLETE);
             }
             finally {
@@ -382,6 +371,29 @@ namespace HCore.Scene {
 
             onComplete?.Invoke();
             return true;
+        }
+
+        // 빌드 목록 · 어드레서블 로드와 미리 받기가 함께 쓰는 진행률 루프. 값이 바뀔 때만 보고하고, 멈추면 경고만 반복한다.
+        // 씬 로드는 취소할 수 없어 중도 포기하지 않는다. 늦게 끝난 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
+        private static async UniTask _ReportProgressAsync(Func<float> readProgress, Func<bool> isFinished, string target, Action<float> onProgress) {
+            float lastReported = PROGRESS_NOT_REPORTED;
+            float lastProgressTime = Time.realtimeSinceStartup;
+            while (!isFinished()) {
+                float progress = readProgress();
+                float now = Time.realtimeSinceStartup;
+                if (progress != lastReported) {
+                    lastReported = progress;
+                    lastProgressTime = now;
+                    onProgress?.Invoke(progress);
+                }
+                else if (now - lastProgressTime >= PROGRESS_STALL_WARNING_SECONDS) {
+                    lastProgressTime = now;
+                    HLogger.Warning(
+                        $"[SceneLoader] Scene operation for '{target}' has made no progress for {PROGRESS_STALL_WARNING_SECONDS}s at {progress:P0}. " +
+                        $"It cannot be cancelled and ends only when it completes or fails. For an Addressable scene, set Request Timeout on its Addressables group (0 means no timeout) so stalled downloads fail.");
+                }
+                await UniTask.Yield();
+            }
         }
         #endregion
 
@@ -485,27 +497,9 @@ namespace HCore.Scene {
             return isSucceeded;
         }
 
-        // 진행률은 원격 번들 다운로드를 포함한다. Addressables 작업은 취소할 수 없어 멈춤은 경고만 반복한다.
-        // 중도 포기하면 늦게 끝난 씬 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
+        // 어드레서블 진행률은 원격 번들 다운로드를 포함한다. 마지막 1 은 성공했을 때만 보고한다.
         private static async UniTask _WaitAddressableOperationAsync(AsyncOperationHandle handle, string addressKey, Action<float> onProgress) {
-            float lastReported = PROGRESS_NOT_REPORTED;
-            float lastProgressTime = Time.realtimeSinceStartup;
-            while (!handle.IsDone) {
-                float progress = handle.PercentComplete;
-                float now = Time.realtimeSinceStartup;
-                if (progress != lastReported) {
-                    lastReported = progress;
-                    lastProgressTime = now;
-                    onProgress?.Invoke(progress);
-                }
-                else if (now - lastProgressTime >= ADDRESSABLE_STALL_WARNING_SECONDS) {
-                    lastProgressTime = now;
-                    HLogger.Warning(
-                        $"[SceneLoader] Addressable operation for '{addressKey}' has made no progress for {ADDRESSABLE_STALL_WARNING_SECONDS}s at {progress:P0}. " +
-                        $"It cannot be cancelled and ends only when Addressables completes or fails the request. Set Request Timeout on the scene's Addressables group (0 means no timeout) so stalled downloads fail.");
-                }
-                await UniTask.Yield();
-            }
+            await _ReportProgressAsync(() => handle.PercentComplete, () => handle.IsDone, addressKey, onProgress);
             if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(PROGRESS_COMPLETE);
         }
 
@@ -545,6 +539,19 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 진행률 루프 하나로
+ *
+ * # 변경
+ * - 빌드 목록 로드와 어드레서블 작업(로드 · 미리 받기)의 진행률 루프를 _ReportProgressAsync 하나로 합쳤다. 끝나는 조건과 진행률 원천은 호출부가 넘긴다.
+ * - 멈춤 경고 상수를 ADDRESSABLE_STALL_WARNING_SECONDS 에서 PROGRESS_STALL_WARNING_SECONDS 로 바꾸고 #if HCUP_ADDRESSABLES 밖으로 뺐다.
+ *
+ * # 이유
+ * - 값이 바뀔 때만 보고하는 같은 시퀀스가 두 경로에 따로 있었다.
+ *
+ * # 주의
+ * - 빌드 목록 로드도 10초 동안 진행이 없으면 경고한다. 마지막 1 보고는 조건이 달라 호출부에 남겼다 (빌드 목록은 항상, 어드레서블은 성공 때만).
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.23 로드 경로를 카탈로그 SceneRef 하나로 정리
  *
