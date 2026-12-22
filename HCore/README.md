@@ -74,6 +74,13 @@
 
 ## 히스토리
 
+### 2026-12-23 :: 씬 카탈로그 열거형 키
+
+- 이전: `SceneCatalogSO` 가 `int` 키 항목을 직접 저장하는 구체 클래스였고, 인스펙터에 씬 키가 정수로 보였다.
+- 현재: `SceneCatalogSO` 는 조회 사전과 `int` 조회 API 만 가진 추상 베이스다. 항목은 `EnumSceneCatalogSO<TKey>` 가 프로젝트 열거형으로 저장하고, 프로젝트가 sealed 파생 클래스를 만들어 에셋을 만든다.
+  - SceneLoader · 씬 매니저 · `ISceneControl` 의 API 는 바뀌지 않았다.
+  - 기존 `int` 카탈로그 에셋은 파생 클래스 스크립트로 다시 연결해야 한다. 열거형도 정수로 저장되므로 항목 값은 그대로 읽힌다.
+
 ### 2026-12-23 :: SceneLoader 로드 경로 정리, 카탈로그 이름 색인
 
 - 이전: `SceneLoader` 가 `SceneLocation` 구조체와 `SceneLoaderCore` 중첩 클래스로 경로를 감쌌고, 이름 API 는 키 API 와 따로 override / base 를 골랐다. 로딩씬 키가 없으면 경고 후 로딩씬 없이 진행했다. `SceneCatalogSO` 의 이름 사전은 `SceneRef` 를 따로 들었다.
