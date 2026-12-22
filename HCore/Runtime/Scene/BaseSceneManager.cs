@@ -5,7 +5,7 @@
  *
  * 특징 ::
  * - SingletonBehaviour 기반 씬 매니저. SceneLoader 초기화를 맡습니다.
- * - SceneKey 기반 로드 · 언로드 · 전환 API. TransitSceneAsync 는 출발 씬을 내리고 성공하면 OnSceneTransited 를 발행합니다.
+ * - 씬 키(int) 기반 로드 · 언로드 · 전환 API. TransitSceneAsync 는 출발 씬을 내리고 성공하면 OnSceneTransited 를 발행합니다.
  * - 파생 클래스는 protected 부품(잠금, 사전 검사, 활성 씬 지정, 이벤트 발행)으로 자기 전환 경로(로더 씬 등)를 짤 수 있습니다.
  *
  * 추가 기능 ::
@@ -39,20 +39,20 @@ namespace HCore.Scene {
         protected SceneCatalogSO devRef;
 #endif
 
-        bool isTransiting;
+        bool isChangingScene;
         bool hasCachedActiveKey;
         int cachedActiveHandle;
         int cachedCatalogVersion;
-        SceneKey cachedActiveKey;
+        int cachedActiveKey;
         #endregion
 
         #region Properties
-        public bool IsTransiting => isTransiting;
+        public bool IsChangingScene => isChangingScene;
         #endregion
 
         #region Events
         /// <summary> TransitSceneAsync 가 성공하면 목적 씬 키로 발행한다. 실패 · 거부된 전환에서는 발행하지 않는다. </summary>
-        public event Action<SceneKey> OnSceneTransited;
+        public event Action<int> OnSceneTransited;
         #endregion
 
         #region Protected - Unity Life Cycle
@@ -71,11 +71,11 @@ namespace HCore.Scene {
 
         #region Public - Load Scene
         public virtual UniTask<bool> LoadSceneAsync(
-            SceneKey key,
+            int key,
             LoadSceneMode mode = LoadSceneMode.Single,
             Action<float> onProgress = null,
             Action onComplete = null,
-            SceneKey? loadingKey = null)
+            int? loadingKey = null)
             => SceneLoader.LoadSceneAsync(key, mode, onProgress, onComplete, loadingKey);
 
         public virtual UniTask<bool> LoadSceneAsync(
@@ -91,7 +91,7 @@ namespace HCore.Scene {
         public virtual UniTask<bool> ReloadActiveSceneAsync(
             Action<float> onProgress = null,
             Action onComplete = null,
-            SceneKey? loadingKey = null)
+            int? loadingKey = null)
             => SceneLoader.ReloadActiveSceneAsync(onProgress, onComplete, loadingKey);
 
         public virtual UniTask<bool> ReloadActiveSceneAsync(
@@ -103,7 +103,7 @@ namespace HCore.Scene {
 
         #region Public - Unload Scene
         public virtual UniTask<bool> UnloadSceneAsync(
-            SceneKey key,
+            int key,
             Action<float> onProgress = null,
             Action onComplete = null)
             => SceneLoader.UnloadSceneAsync(key, onProgress, onComplete);
@@ -120,8 +120,8 @@ namespace HCore.Scene {
         /// 활성 씬에서 to 로 전환합니다. 전환이 끝나면 출발 씬은 내려갑니다 (Single 은 Unity 가, Additive 는 이 매니저가).
         /// 성공하면 OnSceneTransited 를 발행합니다. 출발 씬을 남기는 로드는 LoadSceneAsync 를 씁니다.
         /// </summary>
-        public virtual async UniTask<bool> TransitSceneAsync(SceneKey to, LoadSceneMode mode = LoadSceneMode.Single) {
-            if (!_TryBeginTransit(to)) return false;
+        public virtual async UniTask<bool> TransitSceneAsync(int to, LoadSceneMode mode = LoadSceneMode.Single) {
+            if (!_TryBeginSceneChange(to)) return false;
 
             try {
                 if (!await _CanStartTransitAsync(to)) return false;
@@ -133,28 +133,28 @@ namespace HCore.Scene {
                 return success;
             }
             finally {
-                _EndTransit();
+                _EndSceneChange();
             }
         }
         #endregion
 
         #region Protected - Transit Parts
-        /// <summary> 전환 잠금을 건다. 이미 전환 중이면 거부 로그와 함께 false. 성공하면 반드시 _EndTransit 과 짝을 맞춘다. </summary>
-        protected bool _TryBeginTransit(SceneKey to) {
-            if (isTransiting) {
+        /// <summary> 전환 잠금을 건다. 이미 전환 중이면 거부 로그와 함께 false. 성공하면 반드시 _EndSceneChange 과 짝을 맞춘다. </summary>
+        protected bool _TryBeginSceneChange(int to) {
+            if (isChangingScene) {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another transit is in flight. Wait for the current transit to finish.");
                 return false;
             }
 
             // 사전 검사가 비동기라 잠금을 먼저 건다. 검사 중에 들어온 두 번째 전환도 거부된다.
-            isTransiting = true;
+            isChangingScene = true;
             return true;
         }
 
-        protected void _EndTransit() => isTransiting = false;
+        protected void _EndSceneChange() => isChangingScene = false;
 
         /// <summary> 다른 로드가 진행 중이거나 to 를 로드할 수 없으면 false. 원인은 로그로 남긴다. </summary>
-        protected async UniTask<bool> _CanStartTransitAsync(SceneKey to) {
+        protected async UniTask<bool> _CanStartTransitAsync(int to) {
             if (SceneLoader.IsLoading) {
                 HLogger.Error($"[SceneManager] TransitSceneAsync('{to}') rejected: another scene load is in flight. Retry after it finishes.");
                 return false;
@@ -166,11 +166,11 @@ namespace HCore.Scene {
             return false;
         }
 
-        protected void _RaiseSceneTransited(SceneKey to) => OnSceneTransited?.Invoke(to);
+        protected void _RaiseSceneTransited(int to) => OnSceneTransited?.Invoke(to);
 
         /// <summary> 활성 씬의 카탈로그 키를 찾는다. 카탈로그에 없는 씬이면 false. </summary>
         // 활성 씬과 카탈로그가 그대로면 정수 비교로 캐시를 쓴다. 바뀌었을 때만 카탈로그 역조회를 한다.
-        protected bool _TryGetActiveSceneKey(out SceneKey key) {
+        protected bool _TryGetActiveSceneKey(out int key) {
             UnityScene active = SceneManager.GetActiveScene();
             if (hasCachedActiveKey && active.handle == cachedActiveHandle && SceneLoader.CatalogVersion == cachedCatalogVersion) {
                 key = cachedActiveKey;
@@ -187,7 +187,7 @@ namespace HCore.Scene {
         }
 
         /// <summary> Additive 로 올린 key 씬을 활성 씬으로 지정한다. 실패하면 오류 로그. </summary>
-        protected void _ActivateScene(SceneKey key) {
+        protected void _ActivateScene(int key) {
             if (!SceneLoader.TryResolveSceneName(key, out string sceneName)) return;
 
             UnityScene scene = SceneManager.GetSceneByName(sceneName);
@@ -200,7 +200,7 @@ namespace HCore.Scene {
         #endregion
 
         #region Private
-        private async UniTask<bool> _TransitAdditiveAsync(SceneKey to) {
+        private async UniTask<bool> _TransitAdditiveAsync(int to) {
             UnityScene departingScene = SceneManager.GetActiveScene();
             if (!await SceneLoader.LoadSceneAsync(to, LoadSceneMode.Additive)) return false;
 
@@ -214,6 +214,20 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.22 int 씬 키, 전환 잠금 이름 변경
+ *
+ * # 변경
+ * - 키 인자 · 이벤트 · 활성 키 캐시(cachedActiveKey)를 SceneKey 에서 int 로 바꿨다. SceneKey 열거형은 패키지에서 뺐다.
+ * - 전환 잠금 이름: isTransiting / IsTransiting -> isChangingScene / IsChangingScene, _TryBeginTransit / _EndTransit -> _TryBeginSceneChange / _EndSceneChange.
+ *
+ * # 이유
+ * - 씬 키 목록은 프로젝트마다 다르다. 패키지가 열거형을 가지면 프로젝트가 패키지 파일을 고쳐야 한다.
+ * - "Transit" 잠금이 "Transition"(연출)과 한 글자 차이라 헷갈렸다. 잠금은 씬 변경 중 여부라는 뜻이 드러나게 이름을 바꿨다.
+ *
+ * # 주의
+ * - 파생 클래스는 자기 열거형을 int 로 바꿔 넘긴다. 로그의 키는 정수로 찍힌다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.22 트랜지션과 로더 경로 제거, 씬 전환 완료 이벤트
  *
