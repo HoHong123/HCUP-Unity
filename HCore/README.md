@@ -74,6 +74,13 @@
 
 ## 히스토리
 
+### 2026-12-23 :: SceneLoader 로드 경로 정리, 카탈로그 이름 색인
+
+- 이전: `SceneLoader` 가 `SceneLocation` 구조체와 `SceneLoaderCore` 중첩 클래스로 경로를 감쌌고, 이름 API 는 키 API 와 따로 override / base 를 골랐다. 로딩씬 키가 없으면 경고 후 로딩씬 없이 진행했다. `SceneCatalogSO` 의 이름 사전은 `SceneRef` 를 따로 들었다.
+- 현재: 모든 로드 · 언로드가 카탈로그의 `SceneRef` 를 받는 private 함수 하나로 간다. 이름 API 는 이름을 씬 키로 바꾼 뒤 키 API 를 탄다. 로딩씬 키가 없으면 요청이 실패한다.
+  - 지운 공개 멤버 (호출처 0건): `SceneLoader.TryResolveSceneRef` · `TryResolveSceneKey` · `CatalogVersion` · `IsInitialized` · `BaseCatalog` · `OverrideCatalog`, `BaseSceneManager._TryGetActiveSceneKey`.
+  - `SceneCatalogSO` 이름 사전은 씬 키만 가리키는 색인이다. 키가 겹치면 앞 항목을 쓰고, 밀린 항목은 이름으로도 찾지 않는다.
+
 ### 2026-12-22 :: 씬 키를 int 로, 전환 잠금 이름 변경
 
 - 이전: `SceneKey` 열거형이 `Scene/SceneKey.cs` 에 고정 값으로 있었고, 씬 API 가 그 타입을 받았다. 전환 잠금은 `IsTransiting` 이었다.
