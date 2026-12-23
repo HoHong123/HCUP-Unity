@@ -28,11 +28,12 @@ namespace HGame.Flow {
         [HTitle("Flow")]
         [SerializeField]
         protected bool autoPrepareOnEnable = true;
+        [HReadOnly]
         [SerializeField]
-        protected InitPhaseType phase = InitPhaseType.None;
+        protected FlowPhaseType phase = FlowPhaseType.None;
         [SerializeField]
         [Tooltip("Modules (children or same GameObject)")]
-        List<BaseInitModule> modules = new();
+        List<BaseFlowModule> modules = new();
 
         // 모듈 훅 안에서 다른 Game*Async 를 호출하는 재진입 깊이가 이 값을 넘으면
         // A<->B 교대 트리거 같은 순환 재귀를 강제 차단한다.
@@ -43,10 +44,10 @@ namespace HGame.Flow {
         bool hasStarted;
         int transitionDepth;
 
-        public InitPhaseType Phase => phase;
+        public FlowPhaseType Phase => phase;
 
         // 성공적으로 완료된 전환만 알린다 - 취소·예외 경로에서는 호출하지 않는다.
-        public event System.Action<InitPhaseType> PhaseEntered;
+        public event System.Action<FlowPhaseType> PhaseEntered;
 
 
         protected override void Awake() {
@@ -74,20 +75,20 @@ namespace HGame.Flow {
             phaseCts?.Cancel();
             phaseCts?.Dispose();
             phaseCts = null;
-            phase = InitPhaseType.None;
+            phase = FlowPhaseType.None;
         }
 
 
-        public virtual UniTask GamePrepareAsync() => SwitchGamePhaseAsync(InitPhaseType.Prepare);
-        public virtual UniTask GameStartAsync() => SwitchGamePhaseAsync(InitPhaseType.Start);
-        public virtual UniTask GameRunAsync() => SwitchGamePhaseAsync(InitPhaseType.Running);
-        public virtual UniTask GamePauseAsync() => SwitchGamePhaseAsync(InitPhaseType.Pause);
-        public virtual UniTask GameResumeAsync() => SwitchGamePhaseAsync(InitPhaseType.Resume);
-        public virtual UniTask GameOverAsync() => SwitchGamePhaseAsync(InitPhaseType.Over);
-        public virtual UniTask GameExitAsync() => SwitchGamePhaseAsync(InitPhaseType.Exit);
+        public virtual UniTask GamePrepareAsync() => SwitchGamePhaseAsync(FlowPhaseType.Prepare);
+        public virtual UniTask GameStartAsync() => SwitchGamePhaseAsync(FlowPhaseType.Start);
+        public virtual UniTask GameRunAsync() => SwitchGamePhaseAsync(FlowPhaseType.Running);
+        public virtual UniTask GamePauseAsync() => SwitchGamePhaseAsync(FlowPhaseType.Pause);
+        public virtual UniTask GameResumeAsync() => SwitchGamePhaseAsync(FlowPhaseType.Resume);
+        public virtual UniTask GameOverAsync() => SwitchGamePhaseAsync(FlowPhaseType.Over);
+        public virtual UniTask GameExitAsync() => SwitchGamePhaseAsync(FlowPhaseType.Exit);
 
 
-        protected async UniTask SwitchGamePhaseAsync(InitPhaseType phase) {
+        protected async UniTask SwitchGamePhaseAsync(FlowPhaseType phase) {
             if (Phase == phase) return;
 
             // 종전에는 상태를 먼저 확정한 뒤 유효성을 검사해
@@ -120,34 +121,34 @@ namespace HGame.Flow {
                 var ct = cts.Token;
                 // 관측 중인 토큰의 소스를 즉시 Dispose 하면 이후 등록에서 ObjectDisposedException 이 난다.
                 // Cancel 신호만 먼저 보내고 실제 해제는 한 프레임 뒤로 미룬다.
-                _DisposeLater(previousCts);
+                _DisposeLater(previousCts).Forget();
 
-                System.Func<BaseInitModule, UniTask> enterPhase = phase switch {
-                    InitPhaseType.Prepare => m => m.OnEnterPrepare(context, ct),
-                    InitPhaseType.Start => m => m.OnEnterStart(context, ct),
-                    InitPhaseType.Running => m => m.OnEnterRun(context, ct),
-                    InitPhaseType.Pause => m => m.OnEnterPause(context, ct),
-                    InitPhaseType.Resume => m => m.OnEnterResume(context, ct),
-                    InitPhaseType.Over => m => m.OnEnterOver(context, ct),
-                    InitPhaseType.Exit => m => m.OnEnterExit(context, ct),
+                System.Func<BaseFlowModule, UniTask> enterPhase = phase switch {
+                    FlowPhaseType.Prepare => m => m.OnEnterPrepare(context, ct),
+                    FlowPhaseType.Start => m => m.OnEnterStart(context, ct),
+                    FlowPhaseType.Running => m => m.OnEnterRun(context, ct),
+                    FlowPhaseType.Pause => m => m.OnEnterPause(context, ct),
+                    FlowPhaseType.Resume => m => m.OnEnterResume(context, ct),
+                    FlowPhaseType.Over => m => m.OnEnterOver(context, ct),
+                    FlowPhaseType.Exit => m => m.OnEnterExit(context, ct),
                     _ => null,
                 };
 
                 try {
                     foreach (var m in modules) {
                         // 이전 페이즈 루프가 새 전환의 Cancel 을 무시하고 계속 주행하면
-                        // 두 상태머신이 동시에 돈다 — 모듈 사이마다 취소를 검사한다.
+                        // 두 상태머신이 동시에 돈다. 모듈 사이마다 취소를 검사한다.
                         ct.ThrowIfCancellationRequested();
                         await enterPhase(m);
                     }
                     PhaseEntered?.Invoke(phase);
                 }
                 catch (System.OperationCanceledException) {
-                    // 새 페이즈 전환에 의해 대체된 루프의 정상 종료 경로 — 상위로 전파하지 않는다.
+                    // 새 페이즈 전환에 의해 대체된 루프의 정상 종료 경로, 상위로 전파하지 않는다.
                 }
                 catch (System.Exception e) {
-                    // 종전에는 비취소 예외가 catch 를 통과해 탈출하면서도 phase 는 새 페이즈를
-                    // 주장했다 — Phase 를 읽는 모든 코드가 전환 성공으로 오판했다.
+                    // 종전에는 비취소 예외가 catch 를 통과해 탈출하면서도 phase 는 새 페이즈를 주장했다.
+                    // Phase 를 읽는 모든 코드가 전환 성공으로 오판했다.
                     HLogger.Error($"[SceneFlowManager] Phase transition to '{phase}' failed: {e}");
                     if (ReferenceEquals(phaseCts, cts)) this.phase = previousPhase;
                     throw;
@@ -158,23 +159,19 @@ namespace HGame.Flow {
             }
         }
 
-        private static bool _IsSupportedPhase(InitPhaseType phase) => phase switch {
-            InitPhaseType.Prepare => true,
-            InitPhaseType.Start => true,
-            InitPhaseType.Running => true,
-            InitPhaseType.Pause => true,
-            InitPhaseType.Resume => true,
-            InitPhaseType.Over => true,
-            InitPhaseType.Exit => true,
+        private static bool _IsSupportedPhase(FlowPhaseType phase) => phase switch {
+            FlowPhaseType.Prepare => true,
+            FlowPhaseType.Start => true,
+            FlowPhaseType.Running => true,
+            FlowPhaseType.Pause => true,
+            FlowPhaseType.Resume => true,
+            FlowPhaseType.Over => true,
+            FlowPhaseType.Exit => true,
             _ => false,
         };
 
-        private static void _DisposeLater(CancellationTokenSource target) {
+        private static async UniTaskVoid _DisposeLater(CancellationTokenSource target) {
             if (target == null) return;
-            _DisposeNextFrameAsync(target).Forget();
-        }
-
-        private static async UniTaskVoid _DisposeNextFrameAsync(CancellationTokenSource target) {
             await UniTask.NextFrame();
             target.Dispose();
         }
