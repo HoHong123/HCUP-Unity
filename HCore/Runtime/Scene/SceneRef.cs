@@ -25,6 +25,11 @@ using HDiagnosis.Logger;
 namespace HCore.Scene {
     [Serializable]
     public sealed class SceneRef {
+#if UNITY_EDITOR
+        [SerializeField]
+        UnityEditor.SceneAsset sceneAsset;
+#endif
+
         [SerializeField]
         SceneSourceType sourceType = SceneSourceType.BuildSettings;
         [SerializeField]
@@ -33,10 +38,6 @@ namespace HCore.Scene {
         [HReadOnly]
         [SerializeField]
         string addressKey;
-#if UNITY_EDITOR
-        [SerializeField]
-        UnityEditor.SceneAsset sceneAsset;
-#endif
 
         public SceneSourceType SourceType => sourceType;
         public string SceneName => sceneName;
@@ -53,6 +54,7 @@ namespace HCore.Scene {
                 sceneName = sceneAsset.name;
                 isChanged = true;
             }
+
             return _SyncAddressKey() || isChanged;
         }
 
