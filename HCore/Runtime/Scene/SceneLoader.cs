@@ -34,8 +34,7 @@ namespace HCore.Scene {
         const float PROGRESS_NOT_REPORTED = -1f;
         const float PROGRESS_COMPLETE = 1f;
         const long NO_DOWNLOAD_BYTES = 0;
-        // Unity 씬 로드는 allowSceneActivation 이 false 면 이 값에서 멈춘다.
-        const float SCENE_ACTIVATION_READY_PROGRESS = 0.9f;
+        const float SCENE_ACTIVATION_READY_PROGRESS = 0.9f; // Unity 씬 로드는 allowSceneActivation 이 false 면 이 값에서 멈춘다.
         const float PROGRESS_STALL_WARNING_SECONDS = 10f;
         #endregion
 
@@ -56,8 +55,6 @@ namespace HCore.Scene {
         #endregion
 
         #region In-Flight Guard
-        // 정적 LoadProgress 와 Unity 의 씬 활성화는 동시 로드를 표현할 수 없다.
-        // 두 번째 요청을 거부해 두 로드가 겹치는 것을 막는다 (재진입 포함).
         static bool isLoading;
         public static bool IsLoading => isLoading;
         #endregion
@@ -115,6 +112,7 @@ namespace HCore.Scene {
                 loading = _ResolveSceneRef(loadingKey.Value);
                 if (loading == null) return UniTask.FromResult(false);
             }
+
             return _LoadSceneAsync(target, mode, onProgress, onComplete, loading);
         }
 
@@ -127,6 +125,7 @@ namespace HCore.Scene {
 
             bool success = await _UnloadSceneAsync(sceneRef.SceneName, onProgress, onComplete);
             if (success) _InvokeSafely(OnSceneUnloaded, nameof(OnSceneUnloaded));
+
             return success;
         }
 
@@ -162,6 +161,7 @@ namespace HCore.Scene {
                 if (!_TryResolveKeyByName(loadingScene, out int resolvedLoadingKey)) return UniTask.FromResult(false);
                 loadingKey = resolvedLoadingKey;
             }
+
             return LoadSceneAsync(key, mode, onProgress, onComplete, loadingKey);
         }
 
@@ -182,6 +182,7 @@ namespace HCore.Scene {
                 if (!_TryResolveKeyByName(loadingScene, out int resolvedLoadingKey)) return UniTask.FromResult(false);
                 loadingKey = resolvedLoadingKey;
             }
+
             return ReloadActiveSceneAsync(onProgress, onComplete, loadingKey);
         }
         #endregion
@@ -297,8 +298,6 @@ namespace HCore.Scene {
             }
             asyncOp.allowSceneActivation = false;
 
-            // onProgress 는 사용자 코드다. 예외가 이 구간을 빠져나가면 allowSceneActivation 이
-            // false 로 남아 이후 모든 씬 전환이 영구 정지한다 - finally 로 활성화를 보장한다.
             try {
                 await _ReportProgressAsync(() => asyncOp.progress, () => asyncOp.progress >= SCENE_ACTIVATION_READY_PROGRESS, sceneName, onProgress);
                 onProgress?.Invoke(PROGRESS_COMPLETE);
@@ -312,7 +311,6 @@ namespace HCore.Scene {
         }
 
 #if HCUP_ADDRESSABLES
-        // 활성화 대기 씬은 이후 비동기 로드를 모두 막는다. onProgress 예외로 빠져나가도 finally 에서 완료를 기다려 활성화한다.
         private static async UniTask<bool> _LoadAddressableSceneAsync(SceneRef sceneRef, LoadSceneMode mode, Action<float> onProgress) {
             AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(sceneRef.AddressKey, mode, activateOnLoad: false);
             bool isActivated;
@@ -373,8 +371,6 @@ namespace HCore.Scene {
             return true;
         }
 
-        // 빌드 목록 · 어드레서블 로드와 미리 받기가 함께 쓰는 진행률 루프. 값이 바뀔 때만 보고하고, 멈추면 경고만 반복한다.
-        // 씬 로드는 취소할 수 없어 중도 포기하지 않는다. 늦게 끝난 로드가 활성화 대기로 남아 이후 로드를 막거나 Single 이면 현재 씬을 파괴한다.
         private static async UniTask _ReportProgressAsync(Func<float> readProgress, Func<bool> isFinished, string target, Action<float> onProgress) {
             float lastReported = PROGRESS_NOT_REPORTED;
             float lastProgressTime = Time.realtimeSinceStartup;
@@ -428,8 +424,6 @@ namespace HCore.Scene {
         #endregion
 
         #region Private
-        // 멀티캐스트 델리게이트는 구독자 하나가 던지면 뒤 구독자를 호출하지 않는다.
-        // 정리(clean-up) 성격의 이벤트에서 "일부만 정리되고 중단" 은 최악의 반쪽 상태다.
         private static void _InvokeSafely(Action handlers, string eventName) {
             if (handlers == null) return;
             foreach (Action handler in handlers.GetInvocationList()) {
@@ -441,6 +435,7 @@ namespace HCore.Scene {
                 }
             }
         }
+
 #if HCUP_ADDRESSABLES
         // 주소가 없으면 실패가 아니라 빈 목록으로 성공한다. 목록 개수로 판정한다.
         private static async UniTask<bool> _HasAddressableSceneAsync(string addressKey) {
@@ -458,6 +453,7 @@ namespace HCore.Scene {
                 HLogger.Error($"[SceneLoader] No Addressable scene is registered at address '{addressKey}'. Check the address in the scene catalog against the scene's Addressables group entry.");
             }
             Addressables.Release(handle);
+
             return hasLocation;
         }
 
@@ -472,11 +468,10 @@ namespace HCore.Scene {
                     $"Check the address in the scene catalog and that the Addressables content catalog is reachable.");
             }
             Addressables.Release(handle);
+
             return downloadBytes;
         }
 
-        // autoReleaseHandle 를 끄고 상태를 읽은 뒤 직접 해제한다. 원격 번들 캐시(기본 켜짐) 가 있으면 해제해도 받은 번들은 디스크에 남는다.
-        // onProgress 예외로 빠져나가도 진행 중인 핸들을 해제하지 않도록 finally 에서 완료를 기다린다.
         private static async UniTask<bool> _DownloadAddressableSceneAsync(string addressKey, Action<float> onProgress) {
             AsyncOperationHandle handle = Addressables.DownloadDependenciesAsync(addressKey, autoReleaseHandle: false);
             bool isSucceeded;
@@ -494,16 +489,15 @@ namespace HCore.Scene {
                 }
                 Addressables.Release(handle);
             }
+
             return isSucceeded;
         }
 
-        // 어드레서블 진행률은 원격 번들 다운로드를 포함한다. 마지막 1 은 성공했을 때만 보고한다.
         private static async UniTask _WaitAddressableOperationAsync(AsyncOperationHandle handle, string addressKey, Action<float> onProgress) {
             await _ReportProgressAsync(() => handle.PercentComplete, () => handle.IsDone, addressKey, onProgress);
             if (handle.Status == AsyncOperationStatus.Succeeded) onProgress?.Invoke(PROGRESS_COMPLETE);
         }
 
-        // 초기화 전 체인 로드는 래퍼 예외 메시지만 남긴다. 가장 안쪽 원인을 함께 적는다.
         private static string _DescribeException(Exception exception) {
             if (exception == null) return "no exception was reported";
 
