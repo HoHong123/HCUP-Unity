@@ -68,10 +68,10 @@ namespace HCore.Scene {
             scenes = new Dictionary<int, SceneRef>();
             keysByName = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            // 조용히 스킵하면 SceneLoader 가 "매핑되지 않음" 으로 오진한다 - 실제 원인은 깨진 SceneRef 다.
             foreach (KeyValuePair<int, SceneRef> entry in EnumerateEntries()) {
                 int key = entry.Key;
                 SceneRef scene = entry.Value;
+
                 if (scene == null) {
                     HLogger.Error($"[SceneCatalog] '{name}': Scene key '{key}' has no SceneRef assigned.");
                     continue;
