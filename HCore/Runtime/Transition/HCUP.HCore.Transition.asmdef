@@ -1,0 +1,17 @@
+{
+    "name": "HCUP.HCore.Transition",
+    "rootNamespace": "HCore.Transition",
+    "references": [
+        "HCUP.HDiagnosis",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
