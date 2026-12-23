@@ -6,7 +6,7 @@
  */
 #endif
 
-public enum InitPhaseType {
+public enum FlowPhaseType {
     None,
     Prepare,
     Start,
