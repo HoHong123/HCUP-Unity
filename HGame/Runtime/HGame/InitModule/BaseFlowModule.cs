@@ -20,7 +20,7 @@ using UnityEngine;
 
 namespace HGame.Flow {
     [Serializable]
-    public abstract class BaseInitModule : MonoBehaviour, IInitModule {
+    public abstract class BaseFlowModule : MonoBehaviour, IInitModule {
         [SerializeField]
         int order = 0;
 
