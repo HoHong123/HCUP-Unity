@@ -104,10 +104,17 @@ namespace HCore.Scene {
 
 #if UNITY_EDITOR
         #region Protected - Validation
-        protected virtual void OnValidate() {
-            foreach (KeyValuePair<int, SceneRef> entry in EnumerateEntries()) entry.Value?.SyncNameFromAsset();
+        protected virtual void OnValidate() => SyncSceneRefs();
+
+        /// <summary> 모든 항목을 씬 에셋 · 어드레서블 그룹에 맞추고 바뀐 항목 수를 돌려줍니다. 조회 사전은 다시 만들게 비웁니다. </summary>
+        protected int SyncSceneRefs() {
+            int changedCount = 0;
+            foreach (KeyValuePair<int, SceneRef> entry in EnumerateEntries()) {
+                if (entry.Value != null && entry.Value.SyncFromAsset()) changedCount++;
+            }
             scenes = null;
             keysByName = null;
+            return changedCount;
         }
         #endregion
 #endif
@@ -117,6 +124,15 @@ namespace HCore.Scene {
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 SceneRef 동기화 함수 분리
+ *
+ * # 변경
+ * - OnValidate 본문을 SyncSceneRefs 로 옮겼다. 바뀐 항목 수를 돌려주고, 파생 클래스의 강제 동기화 버튼이 같은 함수를 부른다.
+ *
+ * # 이유
+ * - OnValidate 는 인스펙터에서 값을 고칠 때만 돈다. 어드레서블 그룹 주소만 바뀐 경우를 버튼으로 맞추게 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.23 추상 베이스로 분리
  *
