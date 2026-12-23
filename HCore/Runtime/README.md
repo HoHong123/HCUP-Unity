@@ -14,7 +14,7 @@ HCore 는 **패키지의 나머지 전부가 딛고 서는 기반 어셈블리**
 | 묶음 | 파일 | 성격 | 문서 |
 |---|---|---|---|
 | **Core** | 4 / 413행 | 싱글톤 기반 타입, 서비스 로케이터, PlayerPrefs 래퍼, Transform 확장 | 이 문서 + [SingletonBehaviour](../docs/SingletonBehaviour.md) |
-| **Scene** | 6+1 / 694행 | 씬 키(int) 기반 씬 전환 시스템 | [Scene.md](../docs/Scene.md) |
+| **Scene** | 7 / 1546행 | 씬 키(int) 기반 씬 전환 시스템. 키 열거형은 프로젝트가 카탈로그 제네릭으로 정한다 | [Scene.md](../docs/Scene.md) |
 | **Time** | 3 / 454행 | UTC 기준 쿨타임·날짜 판정·시간 포맷. 네임스페이스 `HCore.HTime` | 이 문서 |
 | **Web** | 3 / 124행 | 외부(WebGL/Native) 메시지 수신 배선. 네임스페이스 `HCore.Web` | 이 문서 |
 
@@ -33,12 +33,13 @@ Time·Web 은 상호 의존 없는 유틸리티 묶음이라 이 문서 안의 �
 | `Core/HServiceLocator.cs` | 106 | 타입 키 정적 서비스 레지스트리. `SubsystemRegistration` 리셋 |
 | `Core/PlayerPrefsHandler.cs` | 173 | Base64 키·값 인코딩 `PlayerPrefs` 래퍼. 손상 시 기본값 복구 |
 | `Core/TransformExtension.cs` | 46 | `Transform.DestroyAllChildren()` 확장 |
-| `Scene/SceneLoader.cs` | 326 | 씬 로드/언로드/재로드 정적 진입점 → [Scene.md](../docs/Scene.md) |
-| `Scene/BaseSceneManager.cs` | 101 | `SingletonBehaviour` 파사드 + `SceneLoader.Initialize` |
-| `Scene/ISceneControl.cs` | 61 | 씬 제어 계약 (`UniTask<bool>` 반환 규약) |
-| `Scene/SceneCatalogSO.cs` | 99 | `씬 키(int) → 씬 이름` 매핑 SO |
-| `Scene/SceneRef.cs` | 37 | `SceneAsset` ↔ `sceneName` 동기화 |
-| `Scene/Demo/SceneTester.cs` | 43 | 데모. 대기 후 다음 씬 전환. 파일 전체 `#if UNITY_EDITOR` |
+| `Scene/SceneLoader.cs` | 681 | 씬 로드 · 언로드 · 재로드 · 미리 받기 정적 진입점 → [Scene.md](../docs/Scene.md) |
+| `Scene/BaseSceneManager.cs` | 315 | `SingletonBehaviour` 파사드 + `SceneLoader.Initialize` + 전환(`TransitSceneAsync`) |
+| `Scene/ISceneControl.cs` | 80 | 씬 제어 계약 (`UniTask<bool>` 반환 규약) |
+| `Scene/SceneCatalogSO.cs` | 208 | 카탈로그 추상 베이스. `씬 키(int) → SceneRef` 조회 사전 |
+| `Scene/EnumSceneCatalogSO.cs` | 99 | 카탈로그 제네릭 파생. 항목 키를 프로젝트 열거형으로 저장, `Sync Scene Refs` 버튼 |
+| `Scene/SceneRef.cs` | 123 | 씬 로드 정보. 에디터에서 씬 이름 · 어드레서블 주소 동기화 |
+| `Scene/SceneSourceType.cs` | 40 | 로드 경로 열거형 (`BuildSettings` / `Addressable`) |
 | `Time/CooldownTimer.cs` | 200 | 코루틴 기반 UTC 쿨타임 타이머 |
 | `Time/DateChecker.cs` | 141 | UTC 날짜 변경 판정 + 암호화 저장 |
 | `Time/TimeUtil.cs` | 113 | 남은 시간 계산·포맷·UTC 날짜 비교 확장 메서드 |
@@ -67,7 +68,7 @@ flowchart TD
 
     SC["SceneLoader"]
     BSM["BaseSceneManager"]
-    SCAT["SceneCatalogSO / SceneRef / SceneKey"]
+    SCAT["SceneCatalogSO / EnumSceneCatalogSO / SceneRef"]
 
     CT["CooldownTimer"]
     TU["TimeUtil"]
@@ -326,7 +327,8 @@ timer.Start(TimeSpan.FromMinutes(30));
 timer.Dispose();   // 러너(this)가 파괴되기 전에
 
 // 5) 씬 전환 → ../docs/Scene.md
-await BaseSceneManager.Instance.LoadSceneAsync(SceneKey.Game, loadingKey: SceneKey.Loading);
+// 키 열거형(MySceneKey)과 카탈로그 클래스는 프로젝트가 정의한다
+await BaseSceneManager.Instance.TransitSceneAsync((int)MySceneKey.Game);
 ```
 
 ---
@@ -351,7 +353,7 @@ await BaseSceneManager.Instance.LoadSceneAsync(SceneKey.Game, loadingKey: SceneK
 
 ### 정리 대상
 
-7. **`Demo/` 가 Runtime 폴더 안에 있다.** `SceneTester.cs` 는 파일 전체가 `#if UNITY_EDITOR` 로 가드돼 빌드 컴파일에서 빠지지만(`SceneTester.cs:1`, `:43`), 전역 네임스페이스이고 `Test1~3.unity`, `TestScenes.asset` 은 같은 폴더에 남아 있다. 상세는 [Scene.md](../docs/Scene.md) "정리 대상" 절.
+7. **`Scene/Demo/` 폴더가 비어 있다.** 데모 파일은 지워졌고 `Demo.meta` 만 추적된다. Scene 의 나머지 정리 대상은 [Scene.md](../docs/Scene.md) "정리 대상" 절.
 
 ---
 
