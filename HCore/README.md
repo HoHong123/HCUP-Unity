@@ -74,6 +74,13 @@
 
 ## 히스토리
 
+### 2026-12-23 :: 씬 어드레서블 주소 자동 동기화
+
+- 이전: `SceneRef.addressKey` 는 직접 입력했다. 어드레서블 그룹에서 주소를 바꾸면 카탈로그 값을 따로 고쳐야 했다.
+- 현재: `SceneRef.SyncFromAsset` 이 Addressable 항목의 주소를 씬 에셋이 속한 그룹 주소로 덮는다. `addressKey` 는 읽기 전용이다. 카탈로그 하단 `Sync Scene Refs` 버튼으로 모든 항목을 강제로 다시 맞춘다.
+  - Addressable 인데 씬이 어떤 그룹에도 없으면 경고를 남기고 기존 값을 둔다. BuildSettings 항목은 건드리지 않는다.
+  - `HCUP.HCore.asmdef` 가 `Unity.Addressables.Editor` 를 참조한다. 조회 코드는 `UNITY_EDITOR` · `HCUP_ADDRESSABLES` 가드 안에만 있다.
+
 ### 2026-12-23 :: 씬 카탈로그 열거형 키
 
 - 이전: `SceneCatalogSO` 가 `int` 키 항목을 직접 저장하는 구체 클래스였고, 인스펙터에 씬 키가 정수로 보였다.
