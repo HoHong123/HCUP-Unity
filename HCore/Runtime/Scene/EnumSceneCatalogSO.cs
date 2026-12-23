@@ -9,6 +9,7 @@
  * 특징 ::
  * - 인스펙터에 씬 키가 열거형 이름으로 보입니다.
  * - 열거형은 정수로 직렬화되므로 int 카탈로그 에셋의 값을 그대로 읽습니다.
+ * - 인스펙터 하단 Sync Scene Refs 버튼이 모든 항목의 씬 이름 · 어드레서블 주소를 다시 맞춥니다.
  *
  * 사용 ::
  * - 프로젝트가 sealed 파생 클래스를 만들고 CreateAssetMenu 를 붙입니다. 예) class GameSceneCatalogSO : EnumSceneCatalogSO<SceneKey> { }
@@ -22,6 +23,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using HInspector;
+using HDiagnosis.Logger;
 
 namespace HCore.Scene {
     public abstract class EnumSceneCatalogSO<TKey> : SceneCatalogSO where TKey : Enum {
@@ -45,12 +48,39 @@ namespace HCore.Scene {
             }
         }
         #endregion
+
+#if UNITY_EDITOR
+        #region Editor - Buttons
+        // 어드레서블 그룹 주소만 바꾸면 OnValidate 가 돌지 않는다. 버튼으로 모든 항목을 다시 맞춘다.
+        [HButton("Sync Scene Refs")]
+        private void _EditorSyncSceneRefs() {
+            UnityEditor.Undo.RecordObject(this, "Sync Scene Refs");
+            int changedCount = SyncSceneRefs();
+            if (changedCount > 0) UnityEditor.EditorUtility.SetDirty(this);
+
+            HLogger.Log($"[SceneCatalog] '{name}': scene refs synced. Changed entries: {changedCount}.");
+        }
+        #endregion
+#endif
     }
 }
 
 #if UNITY_EDITOR
 /* =============================================================================
  *  Dev Log
+ * =============================================================================
+ * @Jason - PKH 2026.12.23 강제 동기화 버튼
+ *
+ * # 변경
+ * - [HButton("Sync Scene Refs")] 를 추가했다. SyncSceneRefs 를 부르고, 바뀐 항목이 있으면 에셋을 dirty 로 표시한다 (Undo 가능).
+ *
+ * # 이유
+ * - 어드레서블 그룹에서 주소만 바꾸면 카탈로그 OnValidate 가 돌지 않아 옛 주소가 남는다.
+ *
+ * # 주의
+ * - 버튼은 베이스가 아니라 이 클래스에 둔다. Odin 은 베이스 타입 멤버를 먼저 그려, 베이스에 두면 entries 위에 버튼이 놓인다.
+ * - 에셋을 저장하지 않는다. 저장은 사용자가 한다.
+ *
  * =============================================================================
  * @Jason - PKH 2026.12.23 최초 설계
  *
