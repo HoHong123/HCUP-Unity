@@ -24,7 +24,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 namespace HCore.Scene {
-    public abstract class EnumSceneCatalogSO<TKey> : SceneCatalogSO where TKey : struct, Enum {
+    public abstract class EnumSceneCatalogSO<TKey> : SceneCatalogSO where TKey : Enum {
         #region Nested
         [Serializable]
         private struct Entry {
@@ -40,7 +40,9 @@ namespace HCore.Scene {
 
         #region Protected - Entries
         protected override IEnumerable<KeyValuePair<int, SceneRef>> EnumerateEntries() {
-            foreach (Entry entry in entries) yield return new KeyValuePair<int, SceneRef>(Convert.ToInt32(entry.Key), entry.Scene);
+            foreach (Entry entry in entries) {
+                yield return new KeyValuePair<int, SceneRef>(Convert.ToInt32(entry.Key), entry.Scene);
+            }
         }
         #endregion
     }
