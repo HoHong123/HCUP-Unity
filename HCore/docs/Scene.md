@@ -76,9 +76,13 @@ flowchart LR
     R -.->|"UNITY_EDITOR 전용"| A["UnityEditor.SceneAsset"]
 ```
 
-`SceneRef` 는 에디터에서 `SceneAsset` 참조를 들고 있다가 `SyncNameFromAsset()` 으로 `sceneName` 필드에
-이름을 굽는다(`SceneRef.cs:31-34`). 굽는 시점은 `SceneCatalogSO.OnValidate`(`SceneCatalogSO.cs:76-79`)
-— 인스펙터에서 값이 바뀔 때다. **빌드에는 `sceneName` 문자열만 남는다.**
+`SceneRef` 는 에디터에서 `SceneAsset` 참조를 들고 있다가 `SyncFromAsset()` 으로 `sceneName` 을 굽고,
+Addressable 항목이면 씬 에셋이 속한 어드레서블 그룹의 주소로 `addressKey` 를 덮는다(`AddressableAssetSettings.FindAssetEntry(guid, true)`).
+`addressKey` 는 인스펙터에서 읽기 전용이다. Addressable 인데 씬이 어떤 그룹에도 없으면 경고를 남기고 값을 둔다.
+굽는 시점은 `SceneCatalogSO.OnValidate` (인스펙터에서 값이 바뀔 때)와 카탈로그 하단 `Sync Scene Refs` 버튼이다.
+그룹에서 주소만 바꾸면 `OnValidate` 가 돌지 않으므로 버튼으로 맞춘다. 조회 코드는 `UNITY_EDITOR` · `HCUP_ADDRESSABLES` 가드 안에 있어
+`HCUP.HCore.asmdef` 의 `Unity.Addressables.Editor` 참조는 플레이어 빌드에 남지 않는다.
+**빌드에는 `sceneName` 문자열만 남는다.**
 
 ### 카탈로그 인덱싱
 
