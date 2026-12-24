@@ -25,6 +25,9 @@ namespace HGame.Flow {
     public class SceneFlowManager<TSelf>:
         HCore.SingletonBehaviour<TSelf>
         where TSelf : SceneFlowManager<TSelf> {
+        // 모듈 훅 안에서 다른 Game*Async 를 호출하는 재진입 깊이가 이 값을 넘으면 A<->B 교대 트리거 같은 순환 재귀를 강제 차단한다.
+        const int MAX_TRANSITION_DEPTH = 8;
+
         [HTitle("Flow")]
         [SerializeField]
         protected bool autoPrepareOnEnable = true;
@@ -34,10 +37,6 @@ namespace HGame.Flow {
         [SerializeField]
         [Tooltip("Modules (children or same GameObject)")]
         List<BaseFlowModule> modules = new();
-
-        // 모듈 훅 안에서 다른 Game*Async 를 호출하는 재진입 깊이가 이 값을 넘으면
-        // A<->B 교대 트리거 같은 순환 재귀를 강제 차단한다.
-        const int MAX_TRANSITION_DEPTH = 8;
 
         InitContext context = new InitContext();
         CancellationTokenSource phaseCts;
